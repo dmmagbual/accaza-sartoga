@@ -21,13 +21,14 @@ function paymentDirectRows(order) {
 function paymentDirectAmount(order) {
   return Financial.money(paymentDirectRows(order).reduce((sum, row) => sum + Financial.money(row.amount), 0));
 }
-function paymentVerificationQueueRow(order, clearing, movementId, occurredAt) {
+function paymentVerificationQueueRow(order, amount, movementId, occurredAt, receipts) {
   const direct = paymentDirectRows(order), saleAt = Number(occurredAt || order.completedAt || order.receivedAt || order.timestamp || Date.now());
   return {
-    orderId: String(order.id), amount: Financial.money(clearing), total: Financial.money(order.total), saleAt, saleDate: financeDateFromTimestamp(saleAt),
+    orderId: String(order.id), amount: Financial.money(amount), total: Financial.money(order.total), saleAt, saleDate: financeDateFromTimestamp(saleAt),
     customer: financeText(order.name || "Walk-in", 120), staff: financeText(order.staff || order.onDuty || "", 120), shiftId: financeText(order.shiftId || "", 160) || null,
     channel: financeText(String(order.channel || "instore").toLowerCase(), 40), methods: direct.map((row) => financeText(row.method, 40)).filter(Boolean).join(", "),
     references: direct.map((row) => financeText(row.ref, 120)).filter(Boolean).join(", "), movementId, createdAt: Date.now(), schemaVersion: 1,
+    ...(receipts ? {postingMode: PaymentVerification.RECEIVING_ACCOUNT, accountIds: receipts.map((receipt) => receipt.account.replace(/^asset:cash_account:/, ""))} : {}),
   };
 }
 // Open-month posting time (audit D-05): a refund, void or pre-completion refund dated in a month that
@@ -58,7 +59,7 @@ async function verifiedReceivingAccount(db, data) {
   const chosen = financeText(data && data.receivingAccountId, 160);
   if (!chosen) return "";
   const account = (await db.ref(`/cfAccounts/${financeKey(chosen, "Receiving account")}`).get()).val();
-  if (!account || account.active === false) throw new HttpsError("invalid-argument", "Choose an active bank or e-wallet account the money was received into.");
+  if (!account || account.active === false || String(account.type || "").toLowerCase() === "cash") throw new HttpsError("invalid-argument", "Choose an active bank or e-wallet account the money was received into.");
   return chosen;
 }
 // One idempotent step (QuickBooks bank deposit): whenever a sale's payment is verified and its
@@ -98,6 +99,7 @@ async function paymentVerificationOpenAmount(db, id) {
 // accepted as received and are deliberately excluded.
 async function prepareActivePaymentReview(db, orderId, actor) {
   const id = financeKey(orderId, "Order ID"), found = await findOrder(db, id), order = found.order;
+  if (Financial.usesReceivingAccountForReview(order)) throw new HttpsError("failed-precondition", "This payment is already posted under direct account review.");
   if (found.node !== "orders" || order.status === "Archived") throw new HttpsError("failed-precondition", "Archived sales are accepted as received and are not moved back into payment review.");
   if (order.paymentStatus !== "cashier_verified") throw new HttpsError("failed-precondition", "Only a current cashier-verified payment awaiting manager review can be prepared.");
   if (String(order.paymentVerificationPolicy || "cashier_manager") !== "cashier_manager") throw new HttpsError("failed-precondition", "This payment does not use cashier-and-manager verification.");
@@ -135,6 +137,16 @@ async function settleVerifiedPayment(db, orderId, actor) {
   let found; try { found = await findOrder(db, id); } catch (error) { return null; }
   const order = found.order;
   if (order.voided === true || !VERIFIED_PAYMENT_STATUSES.has(String(order.paymentStatus || ""))) return null;
+  if (Financial.usesReceivingAccountForReview(order)) {
+    // A website sale can complete while a manager validates its previously unposted payment.
+    // If the completion event won the sale posting, finish the review against that journal.
+    const queue = (await db.ref(`/paymentVerificationQueue/${id}`).get()).val();
+    if (!queue || queue.postingMode !== PaymentVerification.RECEIVING_ACCOUNT) return null;
+    const sale = await directReviewSale(db, order), receipts = directReviewReceipts(sale, paymentDirectAmount(order));
+    const accountId = financeText(order.paymentReceivingAccountId, 160);
+    if (!accountId && receipts.some((receipt) => !receipt.account.startsWith("asset:cash_account:"))) return null;
+    return closeDirectPaymentReview(db, order, sale, receipts, accountId, actor, {});
+  }
   const state = await paymentVerificationOpenAmount(db, id), sale = state.sale, clearing = state.clearing;
   if (!(clearing > 0)) return null;
   // A cashier deposit already used payver_; after review reclassification the manager's deposit
@@ -157,6 +169,41 @@ async function settleVerifiedPayment(db, orderId, actor) {
   writes[`operationalAudit/${now}_payment_verified_${id}`] = operationalAuditRecord("verify_payment_posting", "order", id, actor, {movementId, amount: clearing, selfCheck: order.paymentSelfCheck === true, approvalId: order.paymentApprovalId || null});
   return commitFinancial(db, movementId, movement, actor, writes);
 }
+
+async function directReviewSale(db, order) {
+  if (!Financial.usesReceivingAccountForReview(order) || !Financial.recognizedSale(order)) return null;
+  const id = financeKey(order.id, "Order ID"), saleRef = db.ref(`/financialMovements/sale_${id}`), snap = await saleRef.get();
+  if (snap.exists()) return snap.val();
+  const [accounts, tax] = await Promise.all([db.ref("/cfAccounts").get(), db.ref("/taxSettings").get()]);
+  const result = await postOrderFinancial(db, order, accounts.val() || {}, {uid: "server", role: "server"}, tax.val() || {});
+  return result.movement || null;
+}
+
+function directReviewReceipts(sale, amount) {
+  const receipts = sale && sale.paymentReviewReceipts;
+  if (!Array.isArray(receipts) || !receipts.length || Financial.money(receipts.reduce((sum, receipt) => sum + receipt.amount, 0)) !== amount) {
+    throw new HttpsError("failed-precondition", "The posted receipts do not match this payment review. Use a controlled financial correction.");
+  }
+  return receipts;
+}
+
+function receivingAccountApprovalFingerprint(orderId, accountId) {
+  return crypto.createHash("sha256").update(JSON.stringify(["validate_payment", orderId, accountId])).digest("hex");
+}
+
+async function closeDirectPaymentReview(db, order, sale, receipts, accountId, actor, writes) {
+  writes[`paymentVerificationQueue/${order.id}`] = null;
+  const correction = accountId ? Financial.receivingAccountCorrection(order, receipts, accountId) : null;
+  if (!correction) {await db.ref().update(writes); return {verified: true};}
+  const movementId = `payaccount_${order.id}`, saleAt = Number(sale.occurredAt);
+  correction.occurredAt = await openPostingTime(db, saleAt);
+  if (correction.occurredAt !== saleAt) correction.originalSaleDate = financeDateFromTimestamp(saleAt);
+  correction.reference = order.id;
+  correction.approvalId = order.paymentApprovalId;
+  correction.approvedBy = order.managerValidatedName;
+  addOrderCashWrites(writes, correction, movementId, order, actor);
+  return commitFinancial(db, movementId, correction, actor, writes);
+}
 function paymentNotReceivedReason(data) {
   const code = financeText(data && data.reasonCode, 40), note = financeText(data && data.note, 300);
   if (!PAYMENT_NOT_RECEIVED_REASONS[code]) throw new HttpsError("invalid-argument", "Choose why the payment was not received.");
@@ -165,15 +212,16 @@ function paymentNotReceivedReason(data) {
 }
 // Payment not received: reverse the sale (dated like a void: the sale date when that month is open,
 // otherwise today) and move its cost to 6120. Stock stays out.
-async function commitUnpaidSale(db, node, order, amount, reason, actor, meta) {
+async function commitUnpaidSale(db, node, order, amount, reason, actor, meta, postedSale) {
   const id = financeKey(order.id, "Order ID"), movementId = `unpaid_${id}`;
   if ((await db.ref(`/financialMovements/${movementId}`).limitToFirst(1).get()).exists()) return {duplicate: true};
-  const sale = (await db.ref(`/financialMovements/sale_${id}`).get()).val();
+  const sale = postedSale || (await db.ref(`/financialMovements/sale_${id}`).get()).val();
   if (!sale) throw new HttpsError("failed-precondition", "This sale has not been posted to Finance Books yet. Post it first.");
   const saleAt = Number(sale.occurredAt || order.completedAt || order.timestamp || Date.now());
   const [taxSettingsSnap, categoriesSnap] = await Promise.all([db.ref("/taxSettings").get(), db.ref("/posSettings/invCategories").get()]);
   const cogs = await readCatalogKeyed(db, ["inventory"], (maps) => BooksBridge.cogsMovement(order, id, maps.inventory, categoriesSnap.val() || {}));
-  const movement = Financial.unpaidSalePosting(order, amount, Financial.effectiveTaxFor(taxSettingsSnap.val() || {}, saleAt), cogs && cogs.lines);
+  const originalSaleAt = Number(order.completedAt || order.receivedAt || order.timestamp || saleAt);
+  const movement = Financial.unpaidSalePosting(order, amount, Financial.effectiveTaxFor(taxSettingsSnap.val() || {}, originalSaleAt), cogs && cogs.lines, sale.paymentReviewReceipts);
   const open = await periodOpenFor(db, saleAt), now = Date.now();
   movement.occurredAt = open ? saleAt : now; if (!open) movement.originalSaleDate = financeDateFromTimestamp(saleAt);
   movement.reason = financeText(`${reason.label}${reason.note ? ` — ${reason.note}` : ""}`, 400);
@@ -183,6 +231,7 @@ async function commitUnpaidSale(db, node, order, amount, reason, actor, meta) {
   const writes = {...(meta.usedWrites || {}), [`${node}/${id}/unpaidSale`]: unpaidSale, [`paymentVerificationQueue/${id}`]: null,
     [`operationalAudit/${now}_payment_not_received_${id}`]: operationalAuditRecord("payment_not_received", "order", id, actor, {movementId, amount: unpaidSale.amount, reasonCode: reason.code, approvalId: meta.approvalId || null, selfCheck: meta.selfCheck === true})};
   writes[`${node}/${id}/paymentStatus`] = "not_received";
+  addOrderCashWrites(writes, movement, movementId, order, actor);
   return commitFinancial(db, movementId, movement, actor, writes);
 }
 // Catch-up for completed sales left unposted while their payment was unverified (12 sales,

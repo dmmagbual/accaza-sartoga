@@ -284,14 +284,14 @@ exports.manageAccountingPeriod = onCall(
     let period;
     try { period = AccountingPeriods.periodKey(data.period); } catch (error) { throw new HttpsError("invalid-argument", error.message); }
     if (!reason) throw new HttpsError("invalid-argument", "A clear reason is required for closing or reopening a period.");
-    // Closing is refused while the month still has payments in 1060 (Danilo, 2 Nov 2026). The queue is
+    // Closing is refused while the month still has unverified electronic receipts. The queue is
     // read again after the close commits: a payment for the month that lands between the two reads
-    // (a late offline sync) reopens the month automatically, so no month stays closed with 1060 open.
+    // (a late offline sync) reopens the month automatically.
     const readOpenPayments = async () => AccountingPeriods.openPaymentVerificationsForPeriod((/* download-ok: bounded open control subledger (unverified electronic payments only); a close check must see every row */await db.ref("/paymentVerificationQueue").get()).val() || {}, period);
     const closeRefusal = (open) => {
       if (open.count) {
         const sample = open.rows.slice(0, 5).map((row) => `${row.orderId} (${row.saleDate}, PHP ${row.amount.toFixed(2)})`).join("; ");
-        return {log: {reason: "payments_awaiting_verification", count: open.count, total: open.total}, message: `${period} still has ${open.count} payment(s) awaiting verification, PHP ${open.total.toFixed(2)} in 1060. Verify each one, or record it as not received, in Register Ops > Payments awaiting verification, then close the month. Closing now would post those receipts in the next month and the bank balance would not match the statement. ${sample}${open.count > 5 ? `; and ${open.count - 5} more` : ""}.`};
+        return {log: {reason: "payments_awaiting_verification", count: open.count, total: open.total}, message: `${period} still has ${open.count} payment(s) awaiting verification, PHP ${open.total.toFixed(2)}. Verify each one against the receiving account, or record it as not received, in Register Ops > Payments awaiting verification, then close the month. ${sample}${open.count > 5 ? `; and ${open.count - 5} more` : ""}.`};
       }
       if (open.unreadable.length) return {log: {reason: "unreadable_verification_rows", count: open.unreadable.length, orderIds: open.unreadable.slice(0, 20).map((row) => row.orderId)}, message: `${open.unreadable.length} payment(s) awaiting verification have no readable sale date or amount, so it is not known which month they belong to: ${open.unreadable.slice(0, 5).map((row) => row.orderId).join(", ")}${open.unreadable.length > 5 ? ` and ${open.unreadable.length - 5} more` : ""}. Verify each one, or record it as not received, in Register Ops > Payments awaiting verification before closing any month.`};
       return null;

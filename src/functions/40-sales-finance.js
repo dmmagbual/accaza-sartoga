@@ -394,8 +394,7 @@ async function findOrder(db, orderId) {
 }
 async function postOrderFinancial(db, order, accounts, actor, taxSettings) {
   const effectiveStatus = order && order.status === "Archived" ? order.prevStatus : order && order.status;
-  // A sale is a sale (Danilo, 29 Oct 2026): it posts when captured, verified or not. An unverified
-  // electronic payment is debited to 1060 and listed in the Payments Awaiting Verification queue.
+  // The sale and its open-review row are committed together for either posting policy.
   if (!order || !order.id || !["Completed", "Received"].includes(String(effectiveStatus || ""))) return {skipped: true};
   const occurredAt = Number(order.completedAt || order.receivedAt || order.timestamp || Date.now());
   // Effective-date wall: tax comes from /taxSettings and applies only to sales
@@ -413,7 +412,8 @@ async function postOrderFinancial(db, order, accounts, actor, taxSettings) {
   const writes = {};
   (movement.cashEntries || []).forEach((entry) => { entry.date = date; entry.party = order.name || "Walk-in"; entry.ref = order.id; entry.auto = true; writes[`cfLedger/${entry.id}`] = cashLedgerRecord(entry, `sale_${order.id}`, movement, actor); });
   const clearing = Financial.verificationClearing(movement);
-  if (clearing > 0) writes[`paymentVerificationQueue/${financeKey(order.id, "Order ID")}`] = paymentVerificationQueueRow(order, clearing, `sale_${order.id}`, occurredAt);
+  const receipts = movement.paymentReviewReceipts;
+  if (receipts || clearing > 0) writes[`paymentVerificationQueue/${financeKey(order.id, "Order ID")}`] = paymentVerificationQueueRow(order, receipts ? paymentDirectAmount(order) : clearing, `sale_${order.id}`, occurredAt, receipts);
   return commitFinancial(db, `sale_${order.id}`, movement, actor, writes);
 }
 function addOrderCashWrites(writes, movement, movementId, order, actor) {
@@ -434,14 +434,16 @@ async function fullOrderVoidMovement(db, order, accounts, settlementPayments, ta
   // netMovementCorrection only nets movements whose sourceId is this order, so
   // read exactly those through the sourceId index instead of the whole ledger.
   const movementSnap = await db.ref("/financialMovements").orderByChild("sourceId").equalTo(String(order.id || "")).get();
-  const movement = Financial.netMovementCorrection(Object.values(movementSnap.val() || {}), order.id, "order_void", "Fully reverse voided order");
+  const sourceMovements = Object.values(movementSnap.val() || {});
+  const movement = Financial.netMovementCorrection(sourceMovements, order.id, "order_void", "Fully reverse voided order");
   if (!movement) return null;
   const remaining = Financial.money(Math.max(0, Financial.money(order.total) - Financial.money(order.refundAmount)));
   const settlement = Financial.reversalPosting(order, remaining, "void", accounts || {}, settlementPayments, Financial.effectiveTaxFor(taxSettings, Number(order.completedAt || order.receivedAt || order.timestamp || Date.now())));
   // Cash Flow follows the ledger: while the order still holds money in 1060 the e-payment never
   // reached the bank, so the void moves only cash. Once banked (pre-rule sale or a cashier
   // deposit), the void reverses that bank inflow too.
-  movement.cashEntries = Financial.verificationBalance(Object.values(movementSnap.val() || {})) > 0 ? (settlement.cashEntries || []).filter((entry) => /cash/i.test(String(entry.method || ""))) : (settlement.cashEntries || []);
+  if (Financial.usesReceivingAccountForReview(order)) movement.cashEntries = Financial.cashEntriesForAccountLines(movement.lines, "Void reversal");
+  else movement.cashEntries = Financial.verificationBalance(sourceMovements) > 0 ? (settlement.cashEntries || []).filter((entry) => /cash/i.test(String(entry.method || ""))) : (settlement.cashEntries || []);
   movement.settlementPayments = settlement.settlementPayments || [];
   movement.warnings = settlement.warnings || [];
   return movement;
@@ -459,8 +461,9 @@ exports.onOrderFinancialPosting = onValueWritten(
     if (!OrderFinancialTrigger.requiresFinancialPosting(before, order)) return;
     const db = getDatabase(); const accounts = (await db.ref("/cfAccounts").get()).val() || {}; const taxSettings = (await db.ref("/taxSettings").get()).val() || {}; const actor = {uid: "server", role: "server"};
     await postOrderFinancial(db, order, accounts, actor, taxSettings);
-    // Only sales that were ever unverified can hold money in 1060; cash and confirmed sales skip the reads.
-    if (["pending", "cashier_verified"].includes(before.paymentStatus) || order.paymentStatus === "pending") await settleVerifiedPayment(db, order.id, actor);
+    // Direct website completion can race with validation. Older sales can still have an open 1060 entry.
+    const directWebsiteReview = order.channel === "online" && Financial.usesReceivingAccountForReview(order) && Financial.paymentAwaitingVerification(order);
+    if (["pending", "cashier_verified"].includes(before.paymentStatus) || order.paymentStatus === "pending" || directWebsiteReview) await settleVerifiedPayment(db, order.id, actor);
     await postPreCompletionCashRefund(db, order, actor);
     const beforeRefund = Financial.money(before.refundAmount), afterRefund = Financial.money(order.refundAmount);
     if (afterRefund > beforeRefund) {

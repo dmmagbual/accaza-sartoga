@@ -2,6 +2,7 @@
 
 const CASHIER_MANAGER = "cashier_manager";
 const MANAGER_ONLY = "manager_only";
+const RECEIVING_ACCOUNT = "receiving_account";
 
 function normalizedMethod(value) {return String(value || "").trim().toLowerCase();}
 function isCashMethod(value) {return normalizedMethod(value) === "cash";}
@@ -20,4 +21,4 @@ function paymentPolicy(payments, payMethods) {
   return direct.some((row) => methodPolicy(row.paymentMethod||row.method, payMethods) === MANAGER_ONLY) ? MANAGER_ONLY : CASHIER_MANAGER;
 }
 
-module.exports={CASHIER_MANAGER,MANAGER_ONLY,isCashMethod,isPlatformMethod,directPaymentRows,defaultPolicy,methodPolicy,paymentPolicy};
+module.exports={CASHIER_MANAGER,MANAGER_ONLY,RECEIVING_ACCOUNT,isCashMethod,isPlatformMethod,directPaymentRows,defaultPolicy,methodPolicy,paymentPolicy};

@@ -117,7 +117,14 @@ async function updateOrderStatusCommand(options) {
       [`orderStatusCommands/${requestId}/duplicate`]: result.duplicate,
       [`orderStatusCommands/${requestId}/fromStatus`]: result.fromStatus,
     };
-    if (!result.duplicate) writes[`orders/${orderId}`] = updatedOrder;
+    if (!result.duplicate) {
+      const path = `orders/${orderId}`;
+      if (updatedOrder.paymentPostingMode === require("./payment-verification").RECEIVING_ACCOUNT) {
+        ["status", "statusUpdatedAt", "statusUpdatedBy", "statusUpdatedRole", "statusCommandId"].forEach((field) => { writes[`${path}/${field}`] = updatedOrder[field]; });
+        writes[`${path}/statusHistory/${requestId}`] = updatedOrder.statusHistory[requestId];
+        if (targetStatus === "Rejected" || result.fromStatus === "Rejected") writes[`${path}/rejection`] = updatedOrder.rejection || null;
+      } else writes[`orders/${orderId}`] = updatedOrder;
+    }
     if (typeof shouldProjectOrder === "function" && typeof activeOrderProjection === "function") {
       const activeShift = (await db.ref("/posActiveShift").get()).val() || null;
       writes[`activeOrders/${orderId}`] = shouldProjectOrder(updatedOrder, activeShift) ? activeOrderProjection(updatedOrder) : null;

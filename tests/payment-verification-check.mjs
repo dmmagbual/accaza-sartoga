@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {createFakeDatabase} from './helpers/fake-rtdb.mjs';
 import {loadFunctions} from './helpers/functions-sandbox.mjs';
@@ -253,7 +254,7 @@ assert.equal(await orderNet('POS-W2', 'asset:cash_account:bdo'), 0, 'not receive
 // The move back into 1060 runs only after the separation-of-duties check.
 {
   const adj = fs.readFileSync(new URL('../src/functions/43g-order-adjustments.js', import.meta.url), 'utf8');
-  const block = adj.slice(adj.indexOf('if (data.action === "payment_not_received")'), adj.indexOf('claimManagerApproval(db, data, "payment_not_received"'));
+  const block = adj.slice(adj.indexOf('if (data.action === "payment_not_received")'), adj.indexOf('if (data.action === "prepare_payment_review")'));
   assert.ok(block.indexOf('paymentVerifierCheck(') > 0 && block.indexOf('paymentVerifierCheck(') < block.indexOf('prepareActivePaymentReview('), 'the sale crew is refused before any money moves');
 }
 // Manager validation posts a second, distinct deposit (payvalid_) once; audit names the approving manager.
@@ -274,4 +275,58 @@ assert.equal(await orderNet('POS-W3', 'asset:cash_account:bdo'), 0, 'void credit
 const w3Flow = Object.values(await read('cfLedger') || {}).filter((row) => row.ref === 'POS-W3');
 assert.equal(w3Flow.filter((row) => row.dir === 'out').reduce((sum, row) => Financial.money(sum + row.amount), 0), 560, 'void records the Cash Flow outflow for banked money');
 
-console.log('PASS: every POS sale posts when captured; unverified e-payments wait in 1060, move to the bank on verification (Dr bank / Cr 1060, sale date) or reverse as not received (credit note, cost to 6120); duties are separated, refunds/archive/void are guarded, and Admin matches Finance.');
+// The posting mode is stamped by the server on new orders. Historical records above still clear 1060.
+await db.ref('cfAccounts/wallet').set({name: 'Receiving wallet', type: 'ewallet'});
+const directOrder = (id, extra = {}) => sale(id, {paymentPostingMode: 'receiving_account', ...extra});
+const approve = (key, action, id, amount, extra = {}) => db.ref(`financialApprovals/${key}`).set({...approval(action, id, amount), ...extra});
+for (const order of [directOrder('POS-DIRECT-M'), directOrder('POS-DIRECT-C', {paymentStatus: 'cashier_verified', paymentVerificationPolicy: 'cashier_manager'}), directOrder('POS-DIRECT-N', {payment: 'Split', payments: [{method: 'Cash', amount: 200}, {method: 'Bank Transfer', amount: 360, ref: 'BN-1'}]})]) {
+  await db.ref(`orders/${order.id}`).set(order);
+  await trigger(order.id);
+  const movement = await read(`financialMovements/sale_${order.id}`), queue = await read(`paymentVerificationQueue/${order.id}`);
+  assert.equal(lines(movement, 'asset:payment_verification'), 0);
+  assert.equal(lines(movement, 'asset:cash_account:bdo'), queue.amount);
+  assert.equal(queue.postingMode, 'receiving_account');
+}
+await approve('AP_DIRECT_M', 'validate_payment', 'POS-DIRECT-M', 560);
+const verifyDirect = (id, key, accountId) => fx.processOrderAdjustment(req({action: 'manager_validate_payment', orderId: id, approvalId: key, receivingAccountId: accountId}));
+await verifyDirect('POS-DIRECT-M', 'AP_DIRECT_M', 'bdo');
+await verifyDirect('POS-DIRECT-M', 'AP_DIRECT_M');
+assert.equal(await read('paymentVerificationQueue/POS-DIRECT-M'), null);
+assert.equal(await read('financialMovements/payver_POS-DIRECT-M'), null);
+assert.equal(await orderNet('POS-DIRECT-M', 'asset:cash_account:bdo'), 560);
+await trigger('POS-DIRECT-M');
+assert.equal(await read('paymentVerificationQueue/POS-DIRECT-M'), null, 'sale retry cannot reopen review');
+
+await approve('AP_DIRECT_C', 'validate_payment', 'POS-DIRECT-C', 560, {changeHash: createHash('sha256').update(JSON.stringify(['validate_payment', 'POS-DIRECT-C', 'wallet'])).digest('hex')});
+await assert.rejects(verifyDirect('POS-DIRECT-C', 'AP_DIRECT_C', 'bdo'), /approval.*does not match/);
+await assert.rejects(verifyDirect('POS-DIRECT-C', 'AP_DIRECT_C'), /approval.*does not match/);
+await verifyDirect('POS-DIRECT-C', 'AP_DIRECT_C', 'wallet');
+await verifyDirect('POS-DIRECT-C', 'AP_DIRECT_C', 'wallet');
+assert.equal(await orderNet('POS-DIRECT-C', 'asset:cash_account:bdo'), 0);
+assert.equal(await orderNet('POS-DIRECT-C', 'asset:cash_account:wallet'), 560);
+assert.equal(await orderNet('POS-DIRECT-C', 'asset:payment_verification'), 0);
+assert.equal(await read('orders/POS-DIRECT-C/payments/0/receivingAccountId'), 'wallet');
+assert.equal(await read('paymentVerificationQueue/POS-DIRECT-C'), null);
+assert.equal((await read('financialMovements/payaccount_POS-DIRECT-C')).approvalId, 'AP_DIRECT_C');
+
+await approve('AP_DIRECT_N', 'payment_not_received', 'POS-DIRECT-N', 360);
+await fx.processOrderAdjustment(req({action: 'payment_not_received', orderId: 'POS-DIRECT-N', approvalId: 'AP_DIRECT_N', reasonCode: 'no_transfer_found'}));
+assert.equal(await orderNet('POS-DIRECT-N', 'asset:cash_account:bdo'), 0);
+assert.equal(await orderNet('POS-DIRECT-N', 'asset:register_cash'), 200);
+assert.equal(await orderNet('POS-DIRECT-N', 'asset:payment_verification'), 0);
+assert.equal(await read('paymentVerificationQueue/POS-DIRECT-N'), null);
+assert.equal((await read('cfLedger/cf_unpaid_POS-DIRECT-N_0')).amount, 360);
+
+// A website completion event can carry the previous review state after a manager has validated.
+const website = directOrder('WEB-DIRECT-RACE', {source: 'online', channel: 'online', status: 'Ready', paymentStatus: 'cashier_verified', paymentVerificationPolicy: 'cashier_manager'});
+await db.ref(`orders/${website.id}`).set(website);
+await approve('AP_WEB_RACE', 'validate_payment', website.id, 560, {changeHash: createHash('sha256').update(JSON.stringify(['validate_payment', website.id, 'wallet'])).digest('hex')});
+await verifyDirect(website.id, 'AP_WEB_RACE', 'wallet');
+await db.ref(`orders/${website.id}/status`).set('Completed');
+await fx.onOrderFinancialPosting({params: {orderId: website.id}, data: {before: {val: () => website}, after: {val: () => ({...website, status: 'Completed'})}}});
+assert.equal(await read(`orders/${website.id}/paymentStatus`), 'manager_validated');
+assert.equal(await read(`paymentVerificationQueue/${website.id}`), null);
+assert.equal(await orderNet(website.id, 'asset:cash_account:bdo'), 0);
+assert.equal(await orderNet(website.id, 'asset:cash_account:wallet'), 560);
+
+console.log('PASS: direct and legacy payment posting, independent verification, exact receiving-account and unpaid corrections, and retry safety.');
