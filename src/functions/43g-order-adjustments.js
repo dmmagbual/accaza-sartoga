@@ -33,8 +33,11 @@ exports.processOrderAdjustment = onCall(
       const updated=Object.assign({id:o.id},changed.snapshot.val()||{});await db.ref().update({[`activeOrders/${o.id}`]:activeOrderProjection(updated),[`operationalAudit/${now}_start_preparation_${o.id}`]:{action:"start_instore_preparation",sourceType:"order",sourceId:o.id,shiftId:o.shiftId,actorUid:actor.uid,actorRole:actor.role,ts:now,schemaVersion:1}});return{duplicate:false,preparationStatus:"preparing"};
     }
     if (data.action === "cashier_verify_payment") {
+      return withPaymentDecisionLock(db, o.id, actor, async () => {
+      found = await findOrder(db, o.id); o = found.order;
       if (["grabfood", "foodpanda"].includes(String(o.channel || "").toLowerCase())) throw new HttpsError("failed-precondition", "Platform orders are settled through their platform payout.");
       if (["cashier_verified", "manager_validated", "confirmed"].includes(o.paymentStatus)) return {alreadyVerified: true, paymentStatus: o.paymentStatus};
+      if (o.voided || o.unpaidSale || o.paymentStatus === "not_received") throw new HttpsError("failed-precondition", "This payment has already been reversed.");
       const payments = (Array.isArray(o.payments) && o.payments.length ? o.payments : [{method: o.payment, amount: o.total}]).map((row) => Object.assign({}, row));
       const direct = PaymentVerification.directPaymentRows(payments), posSettings = await readPosSettings(db, ["payMethods"]), verificationPolicy = PaymentVerification.paymentPolicy(payments, posSettings.payMethods);
       if (!direct.length) throw new HttpsError("failed-precondition", "This order has no direct GCash, Maya, or bank payment to verify.");
@@ -46,16 +49,29 @@ exports.processOrderAdjustment = onCall(
       if (nextStatus !== o.status) { verified.statusUpdatedAt = now; verified.statusUpdatedBy = actor.uid; }
       const writes = {[`${found.node}/${o.id}`]: verified, [`activeOrders/${o.id}`]: activeOrderProjection(verified), [`operationalAudit/${now}_cashier_verify_${o.id}`]: {action: "cashier_verify_payment", sourceType: "order", sourceId: o.id, amount: verified.cashierVerifiedAmount, actorUid: actor.uid, actorRole: actor.role, ts: now, schemaVersion: 1}};
       if (verified.ownerUid) writes[`customerOrders/${verified.ownerUid}/${o.id}/status`] = nextStatus;
-      // A sale already posted with this payment in 1060 moves it to the bank now.
       const receivingAccountId = await verifiedReceivingAccount(db, data), verifierCheck = await paymentVerifierCheck(db, o, actor.uid, actor.role);
-      verified.paymentReceivingAccountId = receivingAccountId || null; verified.paymentSelfCheck = verifierCheck.selfCheck;
+      const directPosting = Financial.usesReceivingAccountForReview(o);
+      if (!directPosting) verified.paymentReceivingAccountId = receivingAccountId || null;
+      verified.paymentSelfCheck = verifierCheck.selfCheck;
+      if (directPosting) {
+        const orderPath = `${found.node}/${o.id}`;
+        delete writes[orderPath];
+        const fields = ["payments", "paymentStatus", "paymentVerificationPolicy", "cashierVerifiedAt", "cashierVerifiedBy", "cashierVerifiedRole", "cashierVerifiedAmount", "paymentSelfCheck"];
+        if (nextStatus !== o.status) fields.push("status", "statusUpdatedAt", "statusUpdatedBy");
+        else if (verified.ownerUid) delete writes[`customerOrders/${verified.ownerUid}/${o.id}/status`];
+        fields.forEach((field) => { writes[`${orderPath}/${field}`] = verified[field]; });
+        await db.ref().update(writes);
+        return {verified: true, status: nextStatus, paymentStatus: "cashier_verified"};
+      }
       await db.ref().update(writes); const accounts = (await db.ref("/cfAccounts").get()).val() || {}, taxSettings = (await db.ref("/taxSettings").get()).val() || {}, posted = await postOrderFinancial(db, verified, accounts, {uid: "server", role: "server"}, taxSettings);
       await settleVerifiedPayment(db, o.id, actor);
       return {verified: true, status: nextStatus, paymentStatus: "cashier_verified", financialPosted: !posted.skipped, duplicate: posted.duplicate === true};
+      });
     }
     if (data.action === "manager_validate_payment") {
       return withPaymentDecisionLock(db, o.id, actor, async () => {
       found = await findOrder(db, o.id); o = found.order;
+      if (o.voided || o.unpaidSale) throw new HttpsError("failed-precondition", "This sale has already been reversed.");
       if (o.paymentStatus === "manager_validated" || o.paymentStatus === "confirmed") {await settleVerifiedPayment(db, o.id, actor);return {alreadyValidated: true};}
       const payments = (Array.isArray(o.payments) && o.payments.length ? o.payments : [{method: o.payment, amount: o.total}]).map((row) => Object.assign({}, row)), direct = PaymentVerification.directPaymentRows(payments), posSettings = await readPosSettings(db, ["payMethods"]), verificationPolicy = PaymentVerification.paymentPolicy(payments, posSettings.payMethods);
       if (!direct.length) throw new HttpsError("failed-precondition", "This order has no direct electronic payment to validate.");
@@ -66,16 +82,54 @@ exports.processOrderAdjustment = onCall(
       if (!(directAmount > 0)) throw new HttpsError("failed-precondition", "This order has no electronic payment awaiting validation.");
       const receivingAccountId = await verifiedReceivingAccount(db, data), pendingApproval = (await db.ref(`/financialApprovals/${financeKey(data.approvalId, "Privileged approval")}`).get()).val() || {};
       const verifierCheck = await paymentVerifierCheck(db, o, pendingApproval.approvedBy, pendingApproval.approvedRole);
+      const directPosting = Financial.usesReceivingAccountForReview(o);
+      if (directPosting && receivingAccountId && direct.length !== 1) throw new HttpsError("failed-precondition", "A destination change for multiple electronic tenders requires a controlled correction.");
       const approval = await claimManagerApproval(db, data, "validate_payment", o.id, directAmount, `validate_${o.id}`);
+      const postedSale = directPosting ? await directReviewSale(db, o) : null;
+      const receipts = directPosting && Financial.recognizedSale(o) ? directReviewReceipts(postedSale, directAmount) : null;
+      if (directPosting) {
+        const recordedAccount = receipts ? receipts[0].account : `asset:cash_account:${direct[0].receivingAccountId || ""}`;
+        const expectedHash = receivingAccountId ? receivingAccountApprovalFingerprint(o.id, receivingAccountId) : "";
+        const changesAccount = receivingAccountId && recordedAccount !== `asset:cash_account:${receivingAccountId}`;
+        if ((changesAccount || approval.record.changeHash) && (approval.record.changeHash || "") !== expectedHash) throw new HttpsError("failed-precondition", "The approval does not match the selected receiving account. Request a new approval.");
+      }
+      if (receipts && !receivingAccountId && receipts.some((receipt) => !receipt.account.startsWith("asset:cash_account:"))) throw new HttpsError("failed-precondition", "Choose the bank or wallet where the payment was received before validating an unmapped payment.");
+      if (receipts || (directPosting && receivingAccountId)) direct.forEach((row, index) => {
+        row.receivingAccountId = receivingAccountId || receipts[index].account.slice("asset:cash_account:".length);
+        if (receivingAccountId) delete row.receivingAccountName;
+      });
+      if (directPosting && !receipts && !receivingAccountId) {
+        const accounts = (await db.ref("/cfAccounts").get()).val() || {};
+        for (const row of direct) {
+          const accountId = Financial.accountForPayment(row, accounts), account = accounts[accountId];
+          if (!account || account.active === false || String(account.type || "").toLowerCase() === "cash") throw new HttpsError("failed-precondition", "Choose the bank or wallet where the payment was received before validating an unmapped payment.");
+          row.receivingAccountId = accountId;
+        }
+      }
       // Only after the manager approval is claimed: a receipt the cashier's check already banked
       // moves back into 1060 (one idempotent Dr 1060 / Cr bank) under the approving manager's name.
-      if (found.node === "orders" && o.paymentStatus === "cashier_verified" && Financial.money(o.refundAmount) <= 0) await prepareActivePaymentReview(db, o.id, {uid: approval.record.approvedBy, role: approval.record.approvedRole});
+      if (!directPosting && found.node === "orders" && o.paymentStatus === "cashier_verified" && Financial.money(o.refundAmount) <= 0) await prepareActivePaymentReview(db, o.id, {uid: approval.record.approvedBy, role: approval.record.approvedRole});
       const now = Date.now(), approvedBy = approval.record.approvedEmail || approval.record.approvedRole, website = o.source === "online" || o.channel === "online", nextStatus = website && String(o.status || "Pending") === "Pending" ? "Confirmed" : String(o.status || "Pending");
-      const validated = Object.assign({}, o, {paymentReceivingAccountId: receivingAccountId || null, paymentSelfCheck: verifierCheck.selfCheck, payments, paymentStatus: "manager_validated", paymentVerificationPolicy: verificationPolicy, managerValidatedAt: now, managerValidatedBy: approval.record.approvedBy, managerValidatedRole: approval.record.approvedRole, managerValidatedName: approvedBy, paymentApprovalId: approval.id, status: nextStatus});
+      const resolvedAccount = directPosting && !receipts && direct.length === 1 ? direct[0].receivingAccountId : receivingAccountId;
+      const validated = Object.assign({}, o, {paymentReceivingAccountId: resolvedAccount || null, paymentSelfCheck: verifierCheck.selfCheck, payments, paymentStatus: "manager_validated", paymentVerificationPolicy: verificationPolicy, managerValidatedAt: now, managerValidatedBy: approval.record.approvedBy, managerValidatedRole: approval.record.approvedRole, managerValidatedName: approvedBy, paymentApprovalId: approval.id, status: nextStatus});
       if (nextStatus !== o.status) { validated.statusUpdatedAt = now; validated.statusUpdatedBy = actor.uid; }
       const activeShift = (await db.ref("/posActiveShift").get()).val() || null;
       const writes = Object.assign({}, approval.usedWrites, {[`${found.node}/${o.id}`]: validated, [`activeOrders/${o.id}`]: shouldProjectOrder(validated, activeShift, now) ? activeOrderProjection(validated) : null, [`operationalAudit/${now}_manager_validate_${o.id}`]: {action: "manager_validate_payment", sourceType: "order", sourceId: o.id, actorUid: actor.uid, actorRole: actor.role, approvedBy: approval.record.approvedBy, approvedRole: approval.record.approvedRole, approvalId: approval.id, ts: now, schemaVersion: 1}});
       if (validated.ownerUid) writes[`customerOrders/${validated.ownerUid}/${o.id}/status`] = nextStatus;
+      if (directPosting) {
+        const orderPath = `${found.node}/${o.id}`;
+        delete writes[orderPath];
+        const fields = ["payments", "paymentReceivingAccountId", "paymentSelfCheck", "paymentStatus", "paymentVerificationPolicy", "managerValidatedAt", "managerValidatedBy", "managerValidatedRole", "managerValidatedName", "paymentApprovalId"];
+        if (nextStatus !== o.status) fields.push("status", "statusUpdatedAt", "statusUpdatedBy");
+        else if (validated.ownerUid) delete writes[`customerOrders/${validated.ownerUid}/${o.id}/status`];
+        fields.forEach((field) => { writes[`${orderPath}/${field}`] = validated[field]; });
+        if (receipts) await closeDirectPaymentReview(db, validated, postedSale, receipts, receivingAccountId, actor, writes);
+        else {
+          await db.ref().update(writes);
+          await settleVerifiedPayment(db, o.id, actor);
+        }
+        return {validated: true, paymentStatus: "manager_validated", approvedBy, financialPosted: !!postedSale};
+      }
       await db.ref().update(writes); const accounts = (await db.ref("/cfAccounts").get()).val() || {}, taxSettings = (await db.ref("/taxSettings").get()).val() || {}, posted = await postOrderFinancial(db, validated, accounts, {uid: "server", role: "server"}, taxSettings);
       await settleVerifiedPayment(db, o.id, actor);
       return {validated: true, paymentStatus: "manager_validated", approvedBy, financialPosted: !posted.skipped, duplicate: posted.duplicate === true};
@@ -86,9 +140,19 @@ exports.processOrderAdjustment = onCall(
       found = await findOrder(db, o.id); o = found.order;
       if (!Financial.recognizedSale(o) || !Financial.paymentAwaitingVerification(o)) throw new HttpsError("failed-precondition", "Only a completed sale whose payment is still awaiting verification can be recorded as not received.");
       if (Financial.money(o.refundAmount) > 0) throw new HttpsError("failed-precondition", "This manager-review sale already has a refund. Use a controlled financial correction so revenue, cash and the original refund are not reversed twice.");
+      if (Financial.usesReceivingAccountForReview(o) && Financial.money(o.preCompletionCashRefund && o.preCompletionCashRefund.amount) > 0) throw new HttpsError("failed-precondition", "This sale includes cash already returned to the customer. Use a controlled financial correction.");
       const reason = paymentNotReceivedReason(data);
       const pendingApproval = (await db.ref(`/financialApprovals/${financeKey(data.approvalId, "Privileged approval")}`).get()).val() || {};
       const verifierCheck = await paymentVerifierCheck(db, o, pendingApproval.approvedBy, pendingApproval.approvedRole);
+      if (Financial.usesReceivingAccountForReview(o)) {
+        const amount = paymentDirectAmount(o);
+        if (!(amount > 0) || amount > Financial.money(o.total)) throw new HttpsError("failed-precondition", "The electronic amount cannot be reversed automatically. Use a controlled financial correction.");
+        const approval = await claimManagerApproval(db, data, "payment_not_received", o.id, amount, `not_received_${o.id}`), approvedBy = approval.record.approvedEmail || approval.record.approvedRole;
+        const postedSale = await directReviewSale(db, o);
+        directReviewReceipts(postedSale, amount);
+        const result = await commitUnpaidSale(db, found.node, o, amount, reason, actor, {verifierUid: approval.record.approvedBy, verifierRole: approval.record.approvedRole, verifierName: approvedBy, approvalId: approval.id, selfCheck: verifierCheck.selfCheck, usedWrites: approval.usedWrites}, postedSale);
+        return {orderId: o.id, notReceived: true, amount, duplicate: result.duplicate === true, approvedBy};
+      }
       // A live cashier-verified sale whose receipt an older cashier step already banked moves back
       // into 1060 first (one idempotent Dr 1060 / Cr bank), exactly as manager validation does, so
       // "not received" never needs the retired "Move current reviews to 1060" batch (3 Nov 2026).
@@ -197,6 +261,7 @@ exports.processOrderAdjustment = onCall(
       return{duplicate:false,correctionId,refundAmount:refund,correctedOrderTotal:correctedTotal,movementId:movement?movementId:""};
     }
     if (o.unpaidSale && ["refund", "void", "cash_order_change_refund"].includes(data.action)) throw new HttpsError("failed-precondition", "This sale was already reversed because its payment was not received.");
+    if (data.action === "void" && Financial.usesReceivingAccountForReview(o) && Financial.paymentAwaitingVerification(o)) throw new HttpsError("failed-precondition", "Resolve the electronic payment review before voiding this sale. Record it as not received if the transfer is missing.");
     if (Financial.paymentAwaitingVerification(o) && ["refund", "cash_order_change_refund"].includes(data.action)) throw new HttpsError("failed-precondition", "Verify this payment first. A sale whose e-payment has not been verified cannot be refunded — verify it, or record it as not received.");
     const reason = financeText(data.reason, 300); if (!reason) throw new HttpsError("invalid-argument", "Reason is required."); const accounts = (await db.ref("/cfAccounts").get()).val() || {}, taxSettings = (await db.ref("/taxSettings").get()).val() || {}; await postOrderFinancial(db, o, accounts, {uid: "server", role: "server"}, taxSettings);
     const now = Date.now(), writes = {}, saleTax = Financial.effectiveTaxFor(taxSettings, Number(o.completedAt||o.receivedAt||o.timestamp||Date.now())); let movementId, movement;

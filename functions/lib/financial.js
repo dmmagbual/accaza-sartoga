@@ -50,6 +50,12 @@ function accountForPayment(payment,accounts){
   return accountForMethod(payment.paymentMethod||payment.method,accounts);
 }
 
+function activeReceivingAccount(payment, accounts) {
+  const id = accountForPayment(payment, accounts);
+  const account = id && accounts[id];
+  return account && account.active !== false && safe(account.type).toLowerCase() !== "cash" ? id : "";
+}
+
 /* Payment routing for an order nobody tenders by hand.
 
    An online order has no cashier to choose a receiving account, so the customer chooses the bank or
@@ -127,9 +133,9 @@ function unmappedOrderPayments(order, accounts) {
   order = order || {};
   const status = order.status === "Archived" ? order.prevStatus : order.status;
   const channel = safe(order.channel).toLowerCase();
-  // An unverified payment has no bank yet; its mapping is checked when it is verified.
-  if (order.voided || !["Completed", "Received"].includes(status) || paymentAwaitingVerification(order) || ["grabfood", "foodpanda"].includes(channel)) return [];
-  return paymentRows(order).filter((payment) => payment.method.toLowerCase() !== "cash" && !accountForPayment(payment, accounts || {}));
+  if (order.voided || !["Completed", "Received"].includes(status) || (paymentAwaitingVerification(order) && !usesReceivingAccountForReview(order)) || ["grabfood", "foodpanda"].includes(channel)) return [];
+  const resolve = paymentAwaitingVerification(order) ? activeReceivingAccount : accountForPayment;
+  return paymentRows(order).filter((payment) => payment.method.toLowerCase() !== "cash" && !resolve(payment, accounts || {}));
 }
 // BIR tax split. The server derives the effective tax from /taxSettings with an
 // effective-date wall (sales completed before effectiveAt keep their original
@@ -205,6 +211,25 @@ function orderOutputVat(order, tax) {
 }
 const PAYMENT_VERIFICATION_ACCOUNT = "asset:payment_verification";
 const UNPAID_SALES_LOSS_ACCOUNT = "expense:unpaid_sales_loss";
+const CASH_ACCOUNT_PREFIX = "asset:cash_account:";
+function usesReceivingAccountForReview(order) {
+  return !!order && order.paymentPostingMode === require("./payment-verification").RECEIVING_ACCOUNT;
+}
+
+function cashEntriesForAccountLines(lines, category) {
+  return lines.filter((entry) => entry.account.startsWith(CASH_ACCOUNT_PREFIX)).map((entry) => ({
+    accountId: entry.account.slice(CASH_ACCOUNT_PREFIX.length), dir: entry.debit > 0 ? "in" : "out",
+    amount: money(entry.debit || entry.credit), category, method: entry.label,
+  }));
+}
+
+function receivingAccountCorrection(order, receipts, accountId) {
+  const destination = `${CASH_ACCOUNT_PREFIX}${accountId}`;
+  const receipt = receipts[0];
+  if (!receipt || receipt.account === destination) return null;
+  const lines = [line(destination, receipt.amount, 0, receipt.method), line(receipt.account, 0, receipt.amount, receipt.method)];
+  return {type: "payment_receiving_account_correction", sourceType: "order", sourceId: safe(order.id), channel: safe(order.channel || "instore"), amount: receipt.amount, lines, cashEntries: cashEntriesForAccountLines(lines, "Payment receiving account correction")};
+}
 function paymentAwaitingVerification(order) {
   if (!order) return false;
   if (order.paymentStatus === "pending") return true;
@@ -270,22 +295,23 @@ function paymentReviewPosting(order, saleMovement) {
 // tax exactly like a refund, credit 1060 instead of cash, and move the sale's cost from COGS to
 // 6120 Unpaid Sales Loss (the goods left; stock stays deducted). On a split cash + e-payment sale only
 // the unpaid share is reversed, matching Admin's recognized share.
-function unpaidSalePosting(order, amount, tax, cogsLines) {
+function unpaidSalePosting(order, amount, tax, cogsLines, receipts) {
   order = order || {}; const value = money(amount); if (!(value > 0)) throw new Error("Unpaid amount must be positive.");
   const base = reversalPosting(order, value, "refund", {}, [{method: "Cash", amount: value}], tax);
-  const lines = base.lines.map((entry) => entry.account === "asset:register_cash" ? line(PAYMENT_VERIFICATION_ACCOUNT, 0, money(entry.credit), "Payment not received") : Object.assign({}, entry, {label: String(entry.label || "").replace(/Sales refund/g, "Unpaid sale")}));
+  const credits = receipts ? receipts.map((receipt) => line(receipt.account, 0, receipt.amount, receipt.method)) : [line(PAYMENT_VERIFICATION_ACCOUNT, 0, value, "Payment not received")];
+  const lines = base.lines.filter((entry) => entry.account !== "asset:register_cash").map((entry) => Object.assign({}, entry, {label: String(entry.label || "").replace(/Sales refund/g, "Unpaid sale")})).concat(credits);
   const share = money(order.total) > 0 ? Math.min(1, value / money(order.total)) : 1;
   let cost = 0;
   (cogsLines || []).forEach((entry) => {const debit = money(money(entry && entry.debit) * share), account = safe(entry && entry.account); if (debit > 0 && (/^coa:5\d{3}$/.test(account) || /^cogs:[a-z_]+$/.test(account))) {lines.push(line(account, 0, debit, "Unpaid sale cost moved to loss")); cost = money(cost + debit);}});
   if (cost > 0) lines.push(line(UNPAID_SALES_LOSS_ACCOUNT, cost, 0, "Cost of goods given without payment"));
   assertBalanced(lines);
-  return {type: "order_unpaid", sourceType: "order", sourceId: safe(order.id), channel: base.channel, amount: totals(lines).debit, lines, cashEntries: [], warnings: base.warnings || [], tax: base.tax, unpaidAmount: value, costMovedToLoss: cost};
+  return {type: "order_unpaid", sourceType: "order", sourceId: safe(order.id), channel: base.channel, amount: totals(lines).debit, lines, cashEntries: cashEntriesForAccountLines(credits, "Payment not received"), warnings: base.warnings || [], tax: base.tax, unpaidAmount: value, costMovedToLoss: cost};
 }
 function orderPosting(order, accounts, tax) {
   order = order || {}; const id = safe(order.id); if (!id) throw new Error("Order ID is required.");
   const channel = safe(order.channel || "instore").toLowerCase();
   const platform = channel === "grabfood" || channel === "foodpanda";
-  const lines = [], cashEntries = [], warnings = [];
+  const lines = [], cashEntries = [], warnings = [], paymentReviewReceipts = [];
   let taxStamp = null;
   if (platform) {
     const gross = money(order.grossPlatform != null ? order.grossPlatform : (order.subtotal != null ? order.subtotal : order.total));
@@ -324,17 +350,16 @@ function orderPosting(order, accounts, tax) {
   } else {
     const payments = paymentRows(order), total = money(order.total), discount = money(order.discount), loyaltyDiscount = money(order.loyaltyDiscount), prepaidRefund = money(order.preCompletionCashRefund && order.preCompletionCashRefund.amount);
     const gross = money(order.subtotal != null ? order.subtotal : total + discount + loyaltyDiscount);
-    // Danilo, 29 Oct 2026: a sale is a sale. A POS sale posts when it is captured; an electronic
-    // payment a manager has not verified yet waits in 1060 Payments Awaiting Verification and
-    // reaches the bank (and Cash Flow) only when it is verified.
     const unverified = paymentAwaitingVerification(order);
+    const directReview = unverified && usesReceivingAccountForReview(order);
     payments.forEach((payment, index) => {
       const isCash = payment.method.toLowerCase() === "cash";
-      if (!isCash && unverified) { lines.push(line(PAYMENT_VERIFICATION_ACCOUNT, payment.amount, 0, `${payment.method} awaiting verification`)); return; }
-      const accountId = isCash ? "" : accountForPayment(payment, accounts);
+      if (!isCash && unverified && !directReview) { lines.push(line(PAYMENT_VERIFICATION_ACCOUNT, payment.amount, 0, `${payment.method} awaiting verification`)); return; }
+      const accountId = isCash ? "" : directReview ? activeReceivingAccount(payment, accounts) : accountForPayment(payment, accounts);
       const asset = isCash ? "asset:register_cash" : (accountId ? `asset:cash_account:${accountId}` : `asset:unmapped_payment:${payment.method.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`);
       lines.push(line(asset, payment.amount, 0, payment.method));
-      if (!isCash && accountId) {const slug = payment.method.replace(/[^A-Za-z0-9]/g, "") || String(index); cashEntries.push({id: `cfauto_${id}_${slug}`, accountId, dir: "in", amount: payment.amount, category: `Sale · ${payment.method}`, method: payment.method});}
+      if (!isCash && directReview) paymentReviewReceipts.push({method: payment.method, account: asset, amount: payment.amount});
+      if (!isCash && accountId) {const slug = payment.method.replace(/[^A-Za-z0-9]/g, "") || String(index); cashEntries.push({id: `cfauto_${id}_${slug}${directReview ? `_${index}` : ""}`, accountId, dir: "in", amount: payment.amount, category: `Sale · ${payment.method}`, method: payment.method});}
       if (!isCash && !accountId) warnings.push(`No cash-flow account mapping for ${payment.method}.`);
     });
     const paid = totals(lines).debit;
@@ -370,7 +395,7 @@ function orderPosting(order, accounts, tax) {
     }
   }
   const sum = assertBalanced(lines);
-  return {type: "order_sale", sourceType: "order", sourceId: id, channel, amount: sum.credit, lines, cashEntries, warnings, tax: taxStamp};
+  return {type: "order_sale", sourceType: "order", sourceId: id, channel, amount: sum.credit, lines, cashEntries, warnings, tax: taxStamp, ...(paymentReviewReceipts.length ? {paymentReviewReceipts} : {})};
 }
 function reversalPosting(order, amount, kind, accounts, settlementPayments, tax) {
   order = order || {}; const value = money(amount); if (!(value > 0)) throw new Error("Reversal amount must be positive.");
@@ -592,4 +617,4 @@ function payableSettledAmount(row) {
 }
 function payableHasSettlement(row) { return !!row && (row.status === "paid" || payableSettledAmount(row) > 0.009); }
 
-module.exports = {rejectionRefundSources, rejectionRefundDuePosting, rejectionRefundPaidPosting, PAYMENT_VERIFICATION_ACCOUNT, UNPAID_SALES_LOSS_ACCOUNT, paymentAwaitingVerification, recognizedSale, unpaidAmount, verificationClearing, verificationBalance, verificationPosting, paymentReviewPosting, unpaidSalePosting, payableSettledAmount, payableHasSettlement, BALANCE_EPSILON, money, safe, methodKey, line, totals, assertBalanced, accountForMethod,accountForPayment,receivingAccountForMethodFallback,receivingAccountForCustomerChoice,receivingAccountForRow,accountNumber,accountForNumber,customerPaymentRow,CUSTOMER_PAYMENT_ROWS,METHOD_FOR_CUSTOMER_ROW,unmappedOrderPayments, effectiveTaxFor, taxSplit, orderTaxBase, orderExemptSales, orderOutputVat, orderPosting, reversalPosting, movement, reverseMovement, netMovementCorrection, postingDifference, orderNetSales, sourceNetSales, platformDiscountReclassification, platformPayoutPosting, quarterlyTaxFigures, quarterCloseGate};
+module.exports = {rejectionRefundSources, rejectionRefundDuePosting, rejectionRefundPaidPosting, PAYMENT_VERIFICATION_ACCOUNT, UNPAID_SALES_LOSS_ACCOUNT, paymentAwaitingVerification, usesReceivingAccountForReview, cashEntriesForAccountLines, receivingAccountCorrection, recognizedSale, unpaidAmount, verificationClearing, verificationBalance, verificationPosting, paymentReviewPosting, unpaidSalePosting, payableSettledAmount, payableHasSettlement, BALANCE_EPSILON, money, safe, methodKey, line, totals, assertBalanced, accountForMethod,accountForPayment,receivingAccountForMethodFallback,receivingAccountForCustomerChoice,receivingAccountForRow,accountNumber,accountForNumber,customerPaymentRow,CUSTOMER_PAYMENT_ROWS,METHOD_FOR_CUSTOMER_ROW,unmappedOrderPayments, effectiveTaxFor, taxSplit, orderTaxBase, orderExemptSales, orderOutputVat, orderPosting, reversalPosting, movement, reverseMovement, netMovementCorrection, postingDifference, orderNetSales, sourceNetSales, platformDiscountReclassification, platformPayoutPosting, quarterlyTaxFigures, quarterCloseGate};

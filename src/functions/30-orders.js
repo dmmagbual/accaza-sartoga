@@ -515,7 +515,7 @@ exports.createOnlineOrder = onCall(
       date: new Intl.DateTimeFormat("en-PH", {timeZone: "Asia/Manila", year: "numeric", month: "long", day: "numeric"}).format(nowDate),
       timestamp: now, lineItems: priced.lines.map(({cat, ...line}) => line), packages: priced.packages,
       extraCost: priced.extraCost, source: "online", pricingVersion: "server-v1", pricedAt: now,
-      channel: "online", paymentStatus: "pending", payments: [Object.assign({method: payment, amount: finalTotal}, receiving ? {receivingAccountId: receiving.id, receivingAccountName: receiving.name} : {})],
+      channel: "online", paymentStatus: "pending", paymentPostingMode: PaymentVerification.RECEIVING_ACCOUNT, payments: [Object.assign({method: payment, amount: finalTotal}, receiving ? {receivingAccountId: receiving.id, receivingAccountName: receiving.name} : {})],
     };
     const proofPath = `payment-proofs/${uid}/${orderId}.${proof.ext}`;
     const proofFile = getStorage().bucket(PROOF_BUCKET).file(proofPath);

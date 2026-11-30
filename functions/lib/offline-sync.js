@@ -243,6 +243,10 @@ async function syncOfflinePosSaleCommand(ctx) {
   // use the indexed "unsettled" subset instead of downloading every archived order.
   const settlementDefault = platform && !raw.settlementStatus ? {settlementStatus: "unsettled"} : {};
   const order = Object.assign({}, raw, settlementDefault, paymentControl, saleTimeOverride, {id: orderId, shiftId, total, lineItems: lines, clientTxnId: transactionId, syncState: "synced", syncedAt: existing && existing.syncedAt ? existing.syncedAt : now, syncedByUid: actor.uid, soldByUid: seller.uid, soldByStaffId: seller.staffId, soldBy: seller.staff, soldByRole: seller.role, recoveredBy: ctx.recovery ? ctx.recovery.managerUid : null, schemaVersion: Math.max(2, Number(raw.schemaVersion) || 0)}); delete order.cashierVerificationIntent;delete order.qrTicketClaimToken;
+  delete order.paymentPostingMode;
+  if (existing) {
+    if (existing.paymentPostingMode === PaymentVerification.RECEIVING_ACCOUNT) order.paymentPostingMode = existing.paymentPostingMode;
+  } else if (!platform && direct.length) order.paymentPostingMode = PaymentVerification.RECEIVING_ACCOUNT;
   // Serving queue (29 Sep 2026): the server, not the device, puts every newly accepted sale in the
   // serving queue. Management recovery of a past shift's sale is history, so it is not queued.
   delete order.service; if (!existing && !ctx.recovery && !lateClosed) order.service = OrderService.initialService(raw, now);

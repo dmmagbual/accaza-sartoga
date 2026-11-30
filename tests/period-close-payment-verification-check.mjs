@@ -77,7 +77,7 @@ for (const [label, source] of [['source', read('src/functions/20-portal-auth.js'
   const store = {'/paymentVerificationQueue': queue};
   const blocked = await harness(code, store, {action: 'close', period: '2026-10', reason: 'Month end'});
   assert.equal(blocked.error && blocked.error.code, 'failed-precondition', `${label}: closing October with open 1060 items is refused`);
-  assert.match(blocked.error.message, /4 payment\(s\) awaiting verification, PHP 135\.80 in 1060/);
+  assert.match(blocked.error.message, /4 payment\(s\) awaiting verification, PHP 135\.80/);
   assert.match(blocked.error.message, /Payments awaiting verification/);
   assert.match(blocked.error.message, /A \(2026-10-02, PHP 0\.10\); F \(2026-10-05, PHP 10\.00\); D \(2026-10-15, PHP 125\.50\); B \(2026-10-31, PHP 0\.20\)\./);
   assert.deepEqual(blocked.writes, [], `${label}: a refused close writes nothing`);
@@ -108,7 +108,7 @@ for (const [label, source] of [['source', read('src/functions/20-portal-auth.js'
   const late = await harness(code, store, {action: 'close', period: '2026-10', reason: 'Month end'});
   assert.equal(reads, 2, `${label}: the queue is read again after the close commits`);
   assert.equal(late.error && late.error.code, 'failed-precondition', `${label}: the late payment is reported`);
-  assert.match(late.error.message, /^2026-10 was reopened automatically\. 2026-10 still has 1 payment\(s\) awaiting verification, PHP 250\.00 in 1060/);
+  assert.match(late.error.message, /^2026-10 was reopened automatically\. 2026-10 still has 1 payment\(s\) awaiting verification, PHP 250\.00/);
   const period = store['/accountingPeriods/2026-10'];
   assert.equal(period.status, 'open', `${label}: the month is left open, never closed with 1060 items`);
   assert.equal(period.revision, 2, `${label}: close and automatic reopen are both in the period history`);
@@ -171,7 +171,7 @@ const scan = buildOperationalExceptions({paymentVerificationQueue: {O1: {orderId
 const cards = scan.exceptions.filter((row) => row.category === 'payment_verification_closed_month');
 assert.equal(cards.length, 1, 'one card per closed month, none for the open month');
 assert.equal(cards[0].severity, 'warning');
-assert.match(cards[0].title, /^2026-10 is closed but 1 payment dated in it is still awaiting verification \(₱99\.95 in 1060\)$/);
+assert.match(cards[0].title, /^2026-10 is closed but 1 payment dated in it is still awaiting verification \(₱99\.95\)$/);
 assert.match(cards[0].detail, /Reopen 2026-10 in Finance Books.*O1\.$/);
 const ops = read('src/functions/20-portal-operations.js');
 assert.ok(ops.includes('db.ref("/accountingPeriods").orderByChild("updatedAt").limitToLast(120).get()') && ops.includes('accountingPeriods: accountingPeriodsSnap.val() || {}'), 'the scan reads a bounded set of period records and passes them in');

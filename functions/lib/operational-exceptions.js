@@ -242,12 +242,12 @@ function buildOperationalExceptions(input, now = Date.now()) {
   const queueByOrder = input.paymentVerificationQueue || {};
   rows(input.activeOrders).filter((order) => order.paymentStatus === "cashier_verified").forEach((order) => {
     if (queueByOrder[order.id]) return;
-    exceptions.push(item("payment_verification_missing", "critical", `payment_review_missing_${order.id}`, `Cashier-verified payment ${order.id} is awaiting manager review but is missing from 1060`, "Open Register → Manager revalidation and validate the payment, or record it as not received in Payments awaiting verification. Either action moves the receipt back into 1060 first.", Number(order.completedAt || order.timestamp || now), "ops"));
+    exceptions.push(item("payment_verification_missing", "critical", `payment_review_missing_${order.id}`, `Cashier-verified payment ${order.id} is missing from the financial review queue`, "Open Register → Manager revalidation and review the payment. If the queue row is still missing, ask Finance to trace the sale journal.", Number(order.completedAt || order.timestamp || now), "ops"));
   });
   // Control check: the 1060 balance in Books must equal the open verification queue. A difference
   // means a payment is stuck (verified but not moved to the bank) or a queue row is missing.
   if (input.paymentVerificationQueue && input.booksMonthlyNet) {
-    const queued = round2(rows(input.paymentVerificationQueue).reduce((sum, row) => sum + (Number(row.amount) || 0), 0));
+    const queued = round2(rows(input.paymentVerificationQueue).filter((row) => row.postingMode !== "receiving_account").reduce((sum, row) => sum + (Number(row.amount) || 0), 0));
     const ledger = round2(Object.values(input.booksMonthlyNet || {}).reduce((sum, month) => sum + (Number(month && month["1060"]) || 0), 0));
     if (Math.abs(ledger - queued) > 0.009) exceptions.push(item("payment_verification_mismatch", "critical", "payment_verification_1060", `Payments Awaiting Verification (1060) is ₱${ledger.toFixed(2)} but open payments total ₱${queued.toFixed(2)}`, "A verified payment may not have moved to the bank, or an unverified payment is missing from the queue. Open Register → Payments awaiting verification and Finance Books → 1060 to find the order; report it if it does not clear.", now, "ops"));
   }
@@ -255,7 +255,7 @@ function buildOperationalExceptions(input, now = Date.now()) {
   // post the bank receipt in a later month, so the closed month's bank balance would not match the
   // statement. One card per closed month, not per sale.
   AccountingPeriods.paymentVerificationsInClosedPeriods(input.paymentVerificationQueue, input.accountingPeriods).forEach((group) => {
-    exceptions.push(item("payment_verification_closed_month", "warning", `payment_verification_closed_${group.period}`, `${group.period} is closed but ${group.count} payment${group.count === 1 ? "" : "s"} dated in it ${group.count === 1 ? "is" : "are"} still awaiting verification (₱${group.total.toFixed(2)} in 1060)`, `Verifying ${group.count === 1 ? "it" : "them"} now posts the bank receipt on the verification date, so ${group.period}'s bank balance would not match the statement. Reopen ${group.period} in Finance Books, verify each payment or record it as not received in Register Ops → Payments awaiting verification, then close the month again. ${group.orderIds.slice(0, 5).join(", ")}${group.count > 5 ? ` and ${group.count - 5} more` : ""}.`, now, "operations"));
+    exceptions.push(item("payment_verification_closed_month", "warning", `payment_verification_closed_${group.period}`, `${group.period} is closed but ${group.count} payment${group.count === 1 ? "" : "s"} dated in it ${group.count === 1 ? "is" : "are"} still awaiting verification (₱${group.total.toFixed(2)})`, `Reopen ${group.period} in Finance Books if its balances need a correction. Resolve each payment in Register Ops → Payments awaiting verification before closing the month again. ${group.orderIds.slice(0, 5).join(", ")}${group.count > 5 ? ` and ${group.count - 5} more` : ""}.`, now, "operations"));
   });
   rows(input.pendingShiftHandovers).forEach((handover) => {exceptions.push(item("shift_handover_pending", now - Number(handover.at || 0) > 86400000 ? "critical" : "warning", handover.id, `Shift of ${handover.staff || "a cashier"} has a provisional Z report`, "The server issues the final Z report as soon as every sale is confirmed, and at the latest when the next shift ends. A manager can finalize it sooner in Register Ops.", Number(handover.at || 0), "ops"));});
   // A final Z issued with open items, or re-issued after a late sale changed the cash result.

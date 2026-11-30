@@ -57,7 +57,7 @@ console.log('PASS: Accaza AI provider failures and backup answers surface in the
   if (quiet.length) throw new Error('routine payments awaiting verification must stay out of the Operations Center exception feed');
 }
 {
-  const ok = buildOperationalExceptions({paymentVerificationQueue: {a: {orderId: 'A', amount: 560, saleAt: now}}, booksMonthlyNet: {'2026-08': {'1060': 560}}}, now).exceptions.some((x) => x.category === 'payment_verification_mismatch');
+  const ok = buildOperationalExceptions({paymentVerificationQueue: {a: {orderId: 'A', amount: 560, saleAt: now}, b: {orderId: 'B', amount: 880, saleAt: now, postingMode: 'receiving_account'}}, booksMonthlyNet: {'2026-08': {'1060': 560}}}, now).exceptions.some((x) => x.category === 'payment_verification_mismatch');
   const bad = buildOperationalExceptions({paymentVerificationQueue: {}, booksMonthlyNet: {'2026-08': {'1060': 560}}}, now).exceptions.some((x) => x.category === 'payment_verification_mismatch');
   if (ok || !bad) throw new Error('1060 must reconcile to the open verification queue');
 }
