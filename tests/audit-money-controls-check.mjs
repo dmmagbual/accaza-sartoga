@@ -57,7 +57,7 @@ const sale = (id, txn, over) => Object.assign({id, shiftId: 'SH-A', clientTxnId:
   assert.equal(flagged.paymentReferenceCheck.duplicates[0].firstOrderId, 'POS-D09-1', 'it names the first sale');
   assert.equal(db.state.posPaymentReferenceChecks['POS-D09-2'].duplicates[0].ref, 'bdo-7788 ');
   const list = OE.buildOperationalExceptions({activeOrders: {}, orders: {}, offlinePosSync: {}, cashCustody: {}, financialMovements: {}, telemetry: {}, payMethods: [], cfAccounts: {}, posPaymentReferenceChecks: db.state.posPaymentReferenceChecks}, Date.now()).exceptions;
-  assert.ok(list.some((x) => x.category === 'payment_reference_reused'), 'Operations lists the reuse');
+  assert.ok(!list.some((x) => x.category === 'payment_reference_reused'), 'System Health omits reference reuse');
 }
 
 // ---------- D-15 / C-17 ----------
