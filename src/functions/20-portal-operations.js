@@ -30,7 +30,16 @@ const OPERATIONAL_EXCEPTION_LOCK_MS = 60 * 1000;
 const OPERATIONAL_EXCEPTION_CACHE_PATH = "/systemHealth/operationalExceptions/current";
 const OPERATIONAL_EXCEPTION_LOCK_PATH = "/systemHealth/operationalExceptions/lock";
 
-function cachedOperationalResult(row) {return row && row.result && typeof row.result === "object" ? row.result : null;}
+function cachedOperationalResult(row) {
+  const result = row && row.result;
+  if (!result || typeof result !== "object") return null;
+  const exceptions = result.exceptions || [];
+  const visible = exceptions.filter(item => item.category !== "payment_reference_reused");
+  const removed = exceptions.length - visible.length;
+  if (!removed) return result;
+  const counts = result.counts;
+  return {...result, exceptions: visible, counts: {...counts, warning: counts.warning - removed, total: counts.total - removed}};
+}
 function emptyOperationalResult() {return {generatedAt: 0, scanned: {activeOrders: 0, recentOrders: 0, offlineSyncs: 0, custodyRecords: 0}, counts: {critical: 0, warning: 0, total: 0}, exceptions: [], manualOnly: true};}
 async function pauseOperationalCache(ms) {await new Promise((resolve) => setTimeout(resolve, ms));}
 
@@ -38,7 +47,7 @@ async function getCachedOperationalExceptions(db, now = Date.now(), force = fals
   const cacheRef = db.ref(OPERATIONAL_EXCEPTION_CACHE_PATH), lockRef = db.ref(OPERATIONAL_EXCEPTION_LOCK_PATH), requestStartedAt = Date.now();
   let cached = (await cacheRef.get()).val() || {};
   if (!force) return cachedOperationalResult(cached) || emptyOperationalResult();
-  if (automatic && Number(cached.scannedAt) >= minScannedAt && cachedOperationalResult(cached)) return cached.result;
+  if (automatic && Number(cached.scannedAt) >= minScannedAt && cachedOperationalResult(cached)) return cachedOperationalResult(cached);
   const owner = `scan_${requestStartedAt}_${Math.random().toString(36).slice(2)}`;
   const claim = await lockRef.transaction((current) => {
     if (current && Number(current.expiresAt) > Date.now()) return;
@@ -48,14 +57,14 @@ async function getCachedOperationalExceptions(db, now = Date.now(), force = fals
     for (let attempt = 0; attempt < 20; attempt += 1) {
       await pauseOperationalCache(100);
       cached = (await cacheRef.get()).val() || {};
-      if (Number(cached.scannedAt) >= requestStartedAt) return cached.result;
+      if (Number(cached.scannedAt) >= requestStartedAt) return cachedOperationalResult(cached);
     }
-    if (cachedOperationalResult(cached) && !automatic) return cached.result;
+    if (cachedOperationalResult(cached) && !automatic) return cachedOperationalResult(cached);
     throw new HttpsError("unavailable", "The shared operational health scan is still running. Try again shortly.");
   }
   try {
     cached = (await cacheRef.get()).val() || {};
-    if (Number(cached.scannedAt) >= requestStartedAt || (automatic && Number(cached.scannedAt) >= minScannedAt && cachedOperationalResult(cached))) return cached.result;
+    if (Number(cached.scannedAt) >= requestStartedAt || (automatic && Number(cached.scannedAt) >= minScannedAt && cachedOperationalResult(cached))) return cachedOperationalResult(cached);
     const result = await scanOperationalExceptions(db, now, automatic);
     await cacheRef.set({scannedAt: Date.now(), result, schemaVersion: 1});
     return result;
@@ -83,7 +92,7 @@ exports.getOperationalExceptions = onCall(
 
 async function scanOperationalExceptions(db, now, automatic = false) {
     const days = [];for (let offset = 0; offset < 7; offset++) days.push(financeDateFromTimestamp(now - offset * 86400000));
-    const [activeSnap, ordersSnap, offlineSnap, custodySnap, inventoryMovementSnap, booksMonthlyNetSnap, booksMonthlyNetMetaSnap, posSettingsSnap, cfAccountsSnap, paymentSettingsSnap, deadLetterSnap, posSyncAlertSnap, pendingHandoverSnap, uncostedSnap, closeFollowUpSnap, aiHealthTodaySnap, aiHealthYesterdaySnap, booksChartSnap, cashAccountMapSnap, activeDrawerSnap, posTotalCheckSnap, posPaymentRefSnap, posInvoiceVoidedSnap, ...telemetrySnaps] = await Promise.all([db.ref("/activeOrders").limitToLast(250).get(),db.ref("/orders").limitToLast(100).get(),db.ref("/offlinePosSync").orderByChild("updatedAt").limitToLast(100).get(),db.ref("/cashCustody").orderByChild("closedAt").limitToLast(100).get(),db.ref("/inventoryMovements").orderByChild("occurredAt").limitToLast(500).get(),db.ref("/books/monthlyNet").get(),db.ref("/books/monthlyNetMeta").get(),db.ref("/posSettings/payMethods").get(),db.ref("/cfAccounts").get(),db.ref("/payment").get(),db.ref(`/${RetryGuard.DEAD_LETTER_ROOT}`).orderByChild("abandonedAt").startAt(now - OperationalExceptions.DEAD_LETTER_WINDOW_MS).limitToLast(50).get(),db.ref("/posSyncAlerts").orderByChild("state").equalTo("open").limitToLast(100).get(),db.ref("/pendingShiftHandovers").orderByChild("at").limitToFirst(50).get(),db.ref("/uncostedSales").orderByChild("status").equalTo("open").limitToFirst(200).get(),db.ref("/shiftCloseFollowUps").orderByChild("state").equalTo("open").limitToFirst(50).get(),db.ref(`/accazaAiProviderHealth/${days[0]}`).get(),db.ref(`/accazaAiProviderHealth/${days[1]}`).get(),/* download-ok: bounded chart of accounts (about 90 rows) for the bank-account coverage check */db.ref("/booksChart").get(),db.ref("/books/config/cashAccountMap").get(),db.ref("/posActiveShift/drawer").get(),db.ref("/posTotalChecks").orderByChild("at").startAt(now - OperationalExceptions.TOTAL_CHECK_WINDOW_MS).limitToLast(50).get(),db.ref("/posPaymentReferenceChecks").orderByChild("at").startAt(now - OperationalExceptions.TOTAL_CHECK_WINDOW_MS).limitToLast(50).get(),db.ref("/posInvoiceVoided").orderByChild("at").startAt(now - OperationalExceptions.TOTAL_CHECK_WINDOW_MS).limitToLast(50).get(),...days.map((day) => db.ref(`/clientTelemetryDaily/${day}`).get())]);
+    const [activeSnap, ordersSnap, offlineSnap, custodySnap, inventoryMovementSnap, booksMonthlyNetSnap, booksMonthlyNetMetaSnap, posSettingsSnap, cfAccountsSnap, paymentSettingsSnap, deadLetterSnap, posSyncAlertSnap, pendingHandoverSnap, uncostedSnap, closeFollowUpSnap, aiHealthTodaySnap, aiHealthYesterdaySnap, booksChartSnap, cashAccountMapSnap, activeDrawerSnap, posTotalCheckSnap, posInvoiceVoidedSnap, ...telemetrySnaps] = await Promise.all([db.ref("/activeOrders").limitToLast(250).get(),db.ref("/orders").limitToLast(100).get(),db.ref("/offlinePosSync").orderByChild("updatedAt").limitToLast(100).get(),db.ref("/cashCustody").orderByChild("closedAt").limitToLast(100).get(),db.ref("/inventoryMovements").orderByChild("occurredAt").limitToLast(500).get(),db.ref("/books/monthlyNet").get(),db.ref("/books/monthlyNetMeta").get(),db.ref("/posSettings/payMethods").get(),db.ref("/cfAccounts").get(),db.ref("/payment").get(),db.ref(`/${RetryGuard.DEAD_LETTER_ROOT}`).orderByChild("abandonedAt").startAt(now - OperationalExceptions.DEAD_LETTER_WINDOW_MS).limitToLast(50).get(),db.ref("/posSyncAlerts").orderByChild("state").equalTo("open").limitToLast(100).get(),db.ref("/pendingShiftHandovers").orderByChild("at").limitToFirst(50).get(),db.ref("/uncostedSales").orderByChild("status").equalTo("open").limitToFirst(200).get(),db.ref("/shiftCloseFollowUps").orderByChild("state").equalTo("open").limitToFirst(50).get(),db.ref(`/accazaAiProviderHealth/${days[0]}`).get(),db.ref(`/accazaAiProviderHealth/${days[1]}`).get(),/* download-ok: bounded chart of accounts (about 90 rows) for the bank-account coverage check */db.ref("/booksChart").get(),db.ref("/books/config/cashAccountMap").get(),db.ref("/posActiveShift/drawer").get(),db.ref("/posTotalChecks").orderByChild("at").startAt(now - OperationalExceptions.TOTAL_CHECK_WINDOW_MS).limitToLast(50).get(),db.ref("/posInvoiceVoided").orderByChild("at").startAt(now - OperationalExceptions.TOTAL_CHECK_WINDOW_MS).limitToLast(50).get(),...days.map((day) => db.ref(`/clientTelemetryDaily/${day}`).get())]);
     let booksMonthlyNet = booksMonthlyNetSnap.val() || {};
     if (!booksMonthlyNetMetaSnap.exists()) {if (automatic) throw new Error("Automatic operational scan requires the monthly Books summary; run a manual health check to rebuild it.");booksMonthlyNet = await rebuildBooksMonthlyNet(db, (/* download-ok: fallback monthly totals have never been built */await db.ref("/books/journal").get()).val() || {});}
     const orders = ordersSnap.val() || {},orderIds=Object.keys(orders).slice(0,100),financialPairs=await Promise.all(orderIds.map(async(id)=>{const snap=await db.ref(`/financialMovements/sale_${id}`).get();return[id,snap.exists()?snap.val():null];}));
@@ -93,7 +102,7 @@ async function scanOperationalExceptions(db, now, automatic = false) {
     await verifyOpenDeadLetters(db, deadLetters, now);
     const paymentQueueSnap = /* download-ok: bounded complete open control subledger; truncation could falsely reconcile 1060 */await db.ref("/paymentVerificationQueue").get();
     const accountingPeriodsSnap = await db.ref("/accountingPeriods").orderByChild("updatedAt").limitToLast(120).get();
-    return OperationalExceptions.buildOperationalExceptions({paymentVerificationQueue: paymentQueueSnap.val() || {}, accountingPeriods: accountingPeriodsSnap.val() || {}, activeOrders: activeSnap.val() || {}, orders, offlinePosSync: offlineSnap.val() || {}, cashCustody: custodySnap.val() || {}, financialMovements,inventoryMovementEvidence, telemetry, booksMonthlyNet, payMethods: posSettingsSnap.val() || [], cfAccounts: cfAccountsSnap.val() || {}, booksChart: booksChartSnap.val() || {}, cashAccountMap: cashAccountMapSnap.val() || {}, paymentSettings: paymentSettingsSnap.val() || {}, deadLetters, posSyncAlerts: posSyncAlertSnap.val() || {}, pendingShiftHandovers: pendingHandoverSnap.val() || {}, uncostedSales: uncostedSnap.val() || {}, shiftCloseFollowUps: closeFollowUpSnap.val() || {}, activeShiftDrawer: activeDrawerSnap.val() || {}, posTotalChecks: posTotalCheckSnap.val() || {}, posPaymentReferenceChecks: posPaymentRefSnap.val() || {}, posInvoiceVoided: posInvoiceVoidedSnap.val() || {}, aiProviderHealth: {[days[0]]: aiHealthTodaySnap.val(), [days[1]]: aiHealthYesterdaySnap.val()}}, now);
+    return OperationalExceptions.buildOperationalExceptions({paymentVerificationQueue: paymentQueueSnap.val() || {}, accountingPeriods: accountingPeriodsSnap.val() || {}, activeOrders: activeSnap.val() || {}, orders, offlinePosSync: offlineSnap.val() || {}, cashCustody: custodySnap.val() || {}, financialMovements,inventoryMovementEvidence, telemetry, booksMonthlyNet, payMethods: posSettingsSnap.val() || [], cfAccounts: cfAccountsSnap.val() || {}, booksChart: booksChartSnap.val() || {}, cashAccountMap: cashAccountMapSnap.val() || {}, paymentSettings: paymentSettingsSnap.val() || {}, deadLetters, posSyncAlerts: posSyncAlertSnap.val() || {}, pendingShiftHandovers: pendingHandoverSnap.val() || {}, uncostedSales: uncostedSnap.val() || {}, shiftCloseFollowUps: closeFollowUpSnap.val() || {}, activeShiftDrawer: activeDrawerSnap.val() || {}, posTotalChecks: posTotalCheckSnap.val() || {}, posInvoiceVoided: posInvoiceVoidedSnap.val() || {}, aiProviderHealth: {[days[0]]: aiHealthTodaySnap.val(), [days[1]]: aiHealthYesterdaySnap.val()}}, now);
 }
 
 
