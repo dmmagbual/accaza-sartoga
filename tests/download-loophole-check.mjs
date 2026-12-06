@@ -59,7 +59,7 @@ const ruleIndexes = (node) => { const m = read('database.rules.json').match(new 
   const fmChild = activeChildren('financialMovements');
   assert(fmChild.length >= 3, 'cash flow attaches financial movements via per-child listeners');
   hub.activate('payables'); await tick();
-  assert.deepEqual(activeChildren('financialMovements'), fmChild, 'switching between tabs with the same query keeps the listener');
+  assert.equal(activeChildren('financialMovements').length, 0, 'Admin Payables must not attach legacy financial movement history');
   assert.equal(activeChildren('cfLedger').length, 0, 'queries the new tab does not use are detached');
   hub.activate('cashflow'); await tick(); await tick();
   const archiveCallsBefore = historicalCalls.length;

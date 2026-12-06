@@ -20,8 +20,8 @@ const env=await initializeTestEnvironment({projectId,database:{rules}});
 try{
   await env.withSecurityRulesDisabled(async(context)=>{
     await set(ref(context.database()),{
-      admins:{owner:true,manager:'manager',staff:'staff',cashier:'staff',kitchen:'kitchen',disabled:{role:'disabled',active:false,disabled:true}},
-      adminPerms:{staff:{orders:true,pos:true,possettings:true,discrepancy:true,petty:true,availability:true},cashier:{pos:true},kitchen:{orders:true},disabled:{pos:true,registerOps:true}},
+      admins:{payablesOnly:'staff',owner:true,manager:'manager',staff:'staff',cashier:'staff',kitchen:'kitchen',disabled:{role:'disabled',active:false,disabled:true}},
+      adminPerms:{payablesOnly:{payables:true},staff:{orders:true,pos:true,possettings:true,discrepancy:true,petty:true,availability:true},cashier:{pos:true},kitchen:{orders:true},disabled:{pos:true,registerOps:true}},
       menuItems:{latte:{name:'Latte',cat:'coffee',priceS:100}},
       channelPrices:{grabfood:{latte:{S:130}}},
       availability:{Latte:true},
@@ -218,6 +218,15 @@ try{
   await assertFails(set(ref(owner,'cfLedger/forged'),{amount:999,ts:2}));
   await assertSucceeds(get(ref(staff,'cfAccounts/bank')));
   await assertSucceeds(get(ref(cashier,'cfAccounts/bank')));
+  const payablesOnly=env.authenticatedContext('payablesOnly').database();
+  await assertSucceeds(get(ref(payablesOnly,'cfAccounts/bank')));
+  await assertSucceeds(get(ref(payablesOnly,'payables/ap_one')));
+  await assertFails(update(ref(payablesOnly,'cfAccounts/bank'),{name:'Forbidden'}));
+  await assertFails(update(ref(payablesOnly,'payables/ap_one'),{amount:1}));
+  await assertFails(get(ref(payablesOnly,'orders/own')));
+  await env.withSecurityRulesDisabled(context=>set(ref(context.database(),'adminPerms/payablesOnly/payables'),false));
+  await assertFails(get(ref(payablesOnly,'cfAccounts/bank')));
+  await assertFails(get(ref(payablesOnly,'payables/ap_one')));
   // Channel prices: POS users must READ them to ring GrabFood/FoodPanda sales, but only managers or
   // staff granted Channel Pricing may CHANGE them. Read and write are deliberately separate authorities.
   await assertSucceeds(get(ref(cashier,'channelPrices/grabfood/latte')));

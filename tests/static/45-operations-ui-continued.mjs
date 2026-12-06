@@ -99,7 +99,7 @@ for(const marker of ['{id:"cashflow",label:"Cash Flow"}','Authoritative cash sta
 if(cashflowBooksHtml.includes('Banking actions · excluded from cash flow'))fail('Cash Flow still shows the Banking Actions card');
 for(const marker of ["posSwitchTab('cashflow',this)",'href="books.html?tab=cashflow"','id="tab-cashflow"','id="cashflowRoot"'])if(adminHtml.includes(marker))fail(`Retired Admin Cash Flow UI is still present: ${marker}`);
 for(const marker of ["posSwitchTab('pnl',this)",'id="tab-pnl"','id="pnlRoot"'])if(adminHtml.includes(marker))fail(`Retired Admin P&L UI is still present: ${marker}`);
-for(const marker of ["posSwitchTab('receivables',this)",'id="tab-receivables"','id="receivablesRoot"',"posSwitchTab('payables',this)",'id="tab-payables"','id="payablesRoot"'])if(adminHtml.includes(marker))fail(`Retired Admin AR/AP UI is still present: ${marker}`);
+for(const marker of ["posSwitchTab('receivables',this)",'id="tab-receivables"','id="receivablesRoot"'])if(adminHtml.includes(marker))fail(`Retired Admin AR/AP UI is still present: ${marker}`);
 
 Object.assign(context,{offlineQueueSource,offlineServerSource,posSource,editItemSource,formDialogSource,registerSource,undepositedSource,telemetrySource,operationsSource,firebaseDeployWorkflow,swCacheVersion,analyticsSource,payoutQueueCheck,grabPosDeductionsCheck,platformReferenceCheck,orderAdminSource,orderStatusSource,catalogAdminSource,exceptionSource,workspaceShellSource,shiftRegisterSource,backofficeCss,adminOrdersSource,paymentVerificationSource,packagesSource,financeSource,fixedAssetBooksHtml,inventoryRenderBlock,overviewCommandSource,moduleLoaderSource,customerReservationSource,adminReservationSource,cashflowBooksHtml});
 }

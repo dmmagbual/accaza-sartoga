@@ -62,7 +62,8 @@ for (const tab of tabsPerGroup.settings) {
 for (const locked of ['dedupe', 'possettings', 'payouts']) assert.ok(!serverKeys.includes(locked), `${locked} must not be grantable to staff`);
 assert.ok(alwaysHide.includes('payouts'), 'Platform Payouts stays locked for staff');
 assert.ok(alwaysHide.includes('operations'), 'Operations Center is management-only on the server and must stay locked');
-assert.ok(alwaysHide.includes('payables'), 'The Admin Payables shortcut must stay management-only');
+assert.equal(mapped.payables, 'payables', 'Admin Payables requires its own grant');
+assert.equal(coreDefaults.payables, false, 'Payables must be off by default');
 
 // Hidden tabs are not only hidden: direct and cross-link routing fails closed before data loads.
 const alwaysRoutes = evalIn(`(${grab(coreSource, /ADMIN_ALWAYS_ROUTES=(\{[^}]*\})/, 'always routes')})`);
@@ -78,6 +79,13 @@ assert.equal(canRoute('petty',{staff:true,perms:{purchases:true,petty:false}}),f
 assert.equal(canRoute('purchases',{staff:true,perms:{purchases:false,petty:true}}),false,'cash-payment-only staff must not open Purchases');
 assert.equal(canRoute('petty',{staff:true,perms:{purchases:false,petty:true}}),true,'cash-payment-only staff must open Cash Payments');
 assert.equal(canRoute('payables',{staff:true,perms:{purchases:true,petty:true,cashflow:true}}),false,'staff permissions must not imply Admin Payables access');
+assert.equal(canRoute('payables',{staff:true,perms:{payables:true}}),true,'payables-only staff can open Payables');
+assert.equal(canRoute('payables',{staff:true,ready:false,perms:{payables:true}}),false,'Payables waits for saved permissions');
+assert.equal(canRoute('payables',{perms:{payables:true}}),false,'Signed-out callers cannot open Payables');
+for(const tab of ['purchases','petty','staffaccounts'])assert.equal(canRoute(tab,{staff:true,perms:{payables:true}}),false,'Payables must not imply '+tab);
+assert.equal(canRoute('payables',{staff:true,perms:{payables:false}}),false,'Revoked Payables grant denies routing');
+const booksPages = evalIn(`(${grab(coreSource, /AccazaFinanceBooksPages=Object.freeze\((\{[^}]*\})\)/, 'Books redirects')})`);
+assert.equal(booksPages.payables,undefined,'Payables stays inside Admin');
 assert.equal(canRoute('availSection',{staff:true,ready:false,perms:{availability:true}}),false,'Menu Availability must stay closed while permissions load');
 assert.equal(canRoute('commentsSection',{staff:true,perms:{comments:false}}),false,'Comments must stay closed when its permission is denied');
 for(const tab of ['purchases','petty','payables'])assert.equal(canRoute(tab,{admin:true}),true,'management must open '+tab);
@@ -94,7 +102,8 @@ const cases = [
   [{orders: true, pos: true}, {saleshistory: true, undeposited: false, dashboard: false, liveoperations: false}],
   [{orders: false, petty: true}, {saleshistory: false, undeposited: true, dashboard: false}],
   [{dashboard: true, pos: true}, {dashboard: true}],
-  [{cashflow: true}, {undeposited: true, dashboard: false}],
+  [{cashflow: true}, {undeposited: true, dashboard: false, payables:false}],
+  [{payables:true}, {payables:true, purchases:false}],
   [{orders: true, saleshistory: false, dashboard: false, undeposited: true}, {saleshistory: false, dashboard: false, undeposited: true}],
 ];
 for (const [stored, expected] of cases) {
@@ -115,6 +124,7 @@ assert.ok(historySource.includes('requirePortalPermission(db, request, ["orders"
 const ruleLine = node => rules.split('\n').find(l => new RegExp(`^\\s+"${node}"`).test(l)) || '';
 const readOf = node => { const l = rules.split('\n').slice(rules.split('\n').findIndex(x => new RegExp(`^\\s+"${node}"`).test(x))).find(x => x.includes('".read"')); return l.slice(l.indexOf('".read"')).split('", "')[0]; };
 const perm = key => `root.child('adminPerms').child(auth.uid).child('${key}').val() === true`;
+assert.ok(readOf('cfAccounts').includes(perm('payables')), 'Payables-only staff can select the payment account');
 assert.ok(readOf('cfAccounts').includes(perm('undeposited')), 'Undeposited Collection needs the cash account list');
 assert.ok(readOf('activeOrders').includes(perm('liveoperations')) && readOf('posActiveShift').includes(perm('liveoperations')), 'Live Operations needs the live board and open shift');
 
