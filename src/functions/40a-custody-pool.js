@@ -44,6 +44,24 @@ async function custodyRowsForShift(db, shiftId) {
   if (own.exists()) rows[shiftId] = own.val();
   return custodyInKeyOrder(rows);
 }
+// Manual journals that move Undeposited Collection must move the custody subledger in the same commit,
+// exactly as a deposit does, so the control balance and cash custody cannot drift (7 Dec 2026).
+const UNDEPOSITED_POOL_NET_ACCOUNT = "asset:cash_awaiting_deposit";
+function journalPoolNet(lines) {
+  return Financial.money((lines || []).reduce((sum, line) => sum + (line && line.account === UNDEPOSITED_POOL_NET_ACCOUNT ? (Number(line.debit) || 0) - (Number(line.credit) || 0) : 0), 0));
+}
+async function journalCustodyWrites(db, {poolNet, writes, movement, commandId, occurredAt, label, claimSets}) {
+  if (!(Math.abs(poolNet) > 0.009)) return false;
+  await claimCustodyPool(db, commandId, claimSets);
+  if (poolNet < 0) {
+    const out = await poolCustodyOutflow(db, -poolNet);
+    if (out.shortfall > 0.009) throw new HttpsError("failed-precondition", `This entry removes ${(-poolNet).toFixed(2)} from Undeposited Collection but cash custody holds only ${Financial.money(-poolNet - out.shortfall).toFixed(2)}. Refresh and confirm the physical cash count; nothing was posted.`);
+    Object.assign(writes, out.writes);
+    movement.custodyAllocations = out.allocations;
+  } else Object.assign(writes, poolCustodyInflowRecord(`journal_${commandId}`, poolNet, label, occurredAt, commandId));
+  movement.custodyLinked = true;
+  return true;
+}
 async function poolCustodyOutflow(db, value) {
   const need0 = Financial.money(value); if (!(need0 > 0)) return {writes: {}, fromCustody: 0, shortfall: 0, allocations: {}};
   const custody = await openCustodyRows(db);
