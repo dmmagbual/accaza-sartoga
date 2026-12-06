@@ -159,7 +159,8 @@ const sources = Object.fromEntries(fs.readdirSync(functionsDir).filter((f) => f.
 const calls = (re) => Object.entries(sources).reduce((n, [, s]) => n + (s.match(re) || []).length, 0);
 /* Recurrence guard: a NEW caller changes these counts and must be reviewed for the claim. */
 /* 23 Oct 2026: +1 for Amend of a purchase paid from Undeposited Collection (43l), which claims first (checked below). */
-check(calls(/await poolCustodyOutflow\(/g) === 11, `poolCustodyOutflow call sites changed (${calls(/await poolCustodyOutflow\(/g)}); add the custody claim to the new path, then update this count.`);
+/* 7 Dec 2026: +2 for manual journals (journalCustodyWrites in 40a) and the outflow custody link (22-close-controls), each of which claims first (checked below). */
+check(calls(/await poolCustodyOutflow\(/g) === 13, `poolCustodyOutflow call sites changed (${calls(/await poolCustodyOutflow\(/g)}); add the custody claim to the new path, then update this count.`);
 check(calls(/await poolCustodyDeposit\(/g) === 1, 'poolCustodyDeposit call sites changed; add the custody claim to the new path, then update this count.');
 for (const [file, s] of Object.entries(sources)) {
   if (file === '40-sales-finance.js') continue;
@@ -167,6 +168,12 @@ for (const [file, s] of Object.entries(sources)) {
   if (touches) check(/claimCustodyPool\(|withCustodyPool\(/.test(s), `${file} changes custody remaining but never takes the custody claim.`);
 }
 const has = (file, text, message) => check(sources[file].includes(text), message);
+{
+  const j = sources['40a-custody-pool.js'], at = j.indexOf('async function journalCustodyWrites('), c1 = j.indexOf('await claimCustodyPool(db, commandId, claimSets);', at), o1 = j.indexOf('await poolCustodyOutflow(db, -poolNet)', at);
+  check(at > 0 && c1 > at && o1 > c1, 'A manual journal out of Undeposited Collection must claim the custody pool before reading custody.');
+  const r = sources['22-close-controls.js'], rat = r.indexOf('exports.reconcileUndepositedCustody'), rc = r.indexOf('await claimCustodyPool(db,`reconcile_undeposited_custody_', rat), ro = r.indexOf('await poolCustodyOutflow(db,amount)', rat);
+  check(rat > 0 && rc > rat && ro > rc, 'Linking an outflow journal to custody must claim the custody pool before reading custody.');
+}
 has('42d-financial-command-close.js', 'await claimCustodyPool(db,commandId,apClaimSets);const custodyOut=await poolCustodyOutflow(db,value);', 'A single bill payment from Undeposited Collection must claim before reading custody.');
 has('42d-financial-command-close.js', 'value=0;await claimCustodyPool(db,commandId,apClaimSets);', 'A cash deposit must claim before reading custody.');
 has('42d-financial-command-close.js', 'if(custodyId){await claimCustodyPool(db,commandId,apClaimSets);const custody=', 'Voiding a journal linked to recovered cash must claim before checking and deleting its custody row.');
