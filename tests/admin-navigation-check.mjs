@@ -32,8 +32,8 @@ for(const [group,tabs] of Object.entries(expected)){
 
 const allTabs=Object.values(expected).flat();
 assert(allTabs.length===38&&new Set(allTabs).size===38,'Every Admin destination must appear exactly once');
-for(const tab of allTabs.filter((name)=>!['availSection','commentsSection','payables'].includes(name)))assert(html.includes(`id="tab-${tab}"`),`Admin panel is missing for ${tab}`);
-assert(core.includes("payables:'payables'")&&navigation.includes("switchTab('payables',this)"),'Supplier Bills & Payables must reuse the existing Finance Books route');
+for(const tab of allTabs.filter((name)=>!['availSection','commentsSection'].includes(name)))assert(html.includes(`id="tab-${tab}"`),`Admin panel is missing for ${tab}`);
+assert(navigation.includes("posSwitchTab('payables',this)") && html.includes('id="tab-payables"'),'Payables must open the Admin panel');
 assert(core.includes("\"'availSection'\":'availability'")&&core.includes("\"'commentsSection'\":'comments'"),'Moved Availability and Comments must retain staff permission checks');
 assert(core.includes("if(id==='availSection')")&&core.includes("subscriptionHub.activate('availability')"),'Menu Availability must activate its lazy catalog and option-group data scope');
 assert(core.includes("subscriptionHub.activate('availability');renderAvailabilityAdmin();renderOptionManager()"),'Opening Menu Availability must refresh its items and option groups after activating their data scope');

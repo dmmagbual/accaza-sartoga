@@ -38,8 +38,8 @@ const purchaseWorkspace = read('src/admin/pos/11h-purchase-workspace.js');
 must(purchaseWorkspace, "var accountingDate=inv.date||window.AccazaDate.key();return {supplierId:inv.supplierId||'',supplier:inv.supplier||'',ref:purchaseSupplierRef(inv,inv.id),date:accountingDate",
   'An amended purchase must keep the original accounting date by default, never silently use today.');
 const purchaseActions = read('src/admin/pos/20-purchasing.js');
-must(purchaseActions, "window.location.href='books.html?tab=payables'",
-  'The Purchases Payables route must open the Finance Books Payables tab.');
+must(purchaseActions, "window.posSwitchTab('payables',document.getElementById('tabBtnPayables'))",
+  'The Purchases Payables route must open the Admin Payables tab.');
 
 /* Cash Payments must push stock purchases away, or it becomes the default for everything. */
 for (const file of ['assets/js/admin/register.js', 'src/admin/register/40-revolving-fund.js']) {
@@ -76,6 +76,8 @@ hub.subscribe('cfAccounts',snapshot=>{received=snapshot.val();});
 hub.activate('petty');
 hub.authorize();
 if(attached!==1||!received?.bdo||!received?.gcash)failures.push('A cold Cash Payments load must attach cfAccounts and receive every active payment channel.');
+hub.activate('payables');
+if(attached!==1)failures.push('Admin Payables must not attach the legacy Finance account listener.');
 hub.activate('reviews');
 if(detached!==1)failures.push('The Cash Payments account subscription must detach after leaving the page.');
 

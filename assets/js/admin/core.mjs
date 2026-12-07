@@ -5,8 +5,8 @@ import{requestManagerApproval}from"./manager-approval.mjs";
 import{installPortalAuth}from"./portal-auth.mjs";
 import{createOrderAdmin,shouldAlertOrder}from"./admin-orders.mjs?v=769";
 import{archiveOutcome}from"./order-display.mjs";
-import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=778";
-import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=778";
+import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=779";
+import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=779";
 import{createCustomerRegistry}from"./customer-registry.mjs";
 import{createReservationManager}from"./reservations.mjs";
 import{createAppCustomerSession}from"./app-customer-session.mjs";
@@ -1008,17 +1008,17 @@ window.selectLoginRole=function(role){
 };
 
 // Staff-level module access. Keys must match PORTAL_PERMISSION_KEYS in src/functions/20b-portal-accounts.js.
-var DEFAULT_STAFF_PERMS={dashboard:false,liveoperations:false,orders:true,reservations:true,pos:true,inventory:true,purchases:false,recipes:true,usage:true,baking:false,registerOps:true,availability:true,comments:true,reviews:true,appcustomers:true,analytics:false,saleshistory:true,dailyreport:false,discrepancy:false,petty:true,undeposited:false,channelpricing:false,cashflow:false,stockvalue:false},roleLandingDone=false,currentStaffPerms=null,staffPermissionsReady=false;
+var DEFAULT_STAFF_PERMS={dashboard:false,liveoperations:false,orders:true,reservations:true,pos:true,inventory:true,purchases:false,payables:false,recipes:true,usage:true,baking:false,registerOps:true,availability:true,comments:true,reviews:true,appcustomers:true,analytics:false,saleshistory:true,dailyreport:false,discrepancy:false,petty:true,undeposited:false,channelpricing:false,cashflow:false,stockvalue:false},roleLandingDone=false,currentStaffPerms=null,staffPermissionsReady=false;
 // Tabs every staff account could see before they had their own key; an unsaved record keeps that.
 var LEGACY_STAFF_PERMS={saleshistory:['orders'],undeposited:['petty','cashflow']};
 // Admin roles always see the Dashboard; staff-level roles only with the Dashboard tick.
 var staffDashboardAllowed=false;
 function dashboardAllowed(){return adminLoggedIn||(staffLoggedIn&&staffDashboardAllowed);}
 function staffPermsFrom(stored){var perms=Object.assign({},DEFAULT_STAFF_PERMS,stored||{});if(stored)Object.keys(LEGACY_STAFF_PERMS).forEach(function(key){if(stored[key]===undefined)perms[key]=LEGACY_STAFF_PERMS[key].some(function(from){return stored[from]===true;});});return perms;}
-var _permTabMap={"'dashboard'":'dashboard',"'liveoperations'":'liveoperations',"'orders'":'orders',"'reservations'":'reservations',"'calendar'":'reservations',"'availSection'":'availability',"'commentsSection'":'comments',"'reviews'":'reviews',"'appcustomers'":'appcustomers',"'pos'":'pos',"'inventory'":'inventory',"'purchases'":'purchases',"'recipes'":'recipes',"'usage'":'usage',"'baking'":'baking',"'discrepancy'":'discrepancy',"'petty'":'petty',"'channelpricing'":'channelpricing',"'stockvalue'":'stockvalue',"'dailyreport'":'dailyreport',"'analytics'":'analytics',"'saleshistory'":'saleshistory',"'undeposited'":'undeposited',"'ops'":'registerOps'};
+var _permTabMap={"'dashboard'":'dashboard',"'liveoperations'":'liveoperations',"'orders'":'orders',"'reservations'":'reservations',"'calendar'":'reservations',"'availSection'":'availability',"'commentsSection'":'comments',"'reviews'":'reviews',"'appcustomers'":'appcustomers',"'pos'":'pos',"'inventory'":'inventory',"'purchases'":'purchases',"'payables'":'payables',"'recipes'":'recipes',"'usage'":'usage',"'baking'":'baking',"'discrepancy'":'discrepancy',"'petty'":'petty',"'channelpricing'":'channelpricing',"'stockvalue'":'stockvalue',"'dailyreport'":'dailyreport',"'analytics'":'analytics',"'saleshistory'":'saleshistory',"'undeposited'":'undeposited',"'ops'":'registerOps'};
 // Settings is locked for staff-level roles except Channel Pricing (ticked per account) and Change Password.
-var _permAlwaysHide=["'payment'","'staffaccounts'","'packages'","'operations'","'possettings'","'accountingperiods'","'dedupe'","'payouts'","'rewards'","'companyinfo'","'taxcompliance'","'payables'"];
-var ADMIN_ALWAYS_ROUTES={inbox:1,changepw:1},ADMIN_MANAGEMENT_ROUTES={payables:1};
+var _permAlwaysHide=["'payment'","'staffaccounts'","'packages'","'operations'","'possettings'","'accountingperiods'","'dedupe'","'payouts'","'rewards'","'companyinfo'","'taxcompliance'"];
+var ADMIN_ALWAYS_ROUTES={inbox:1,changepw:1},ADMIN_MANAGEMENT_ROUTES={};
 function canOpenAdminRoute(tab){
   if(adminLoggedIn)return true;
   if(!staffLoggedIn||!staffPermissionsReady||ADMIN_MANAGEMENT_ROUTES[tab])return false;
@@ -1026,6 +1026,7 @@ function canOpenAdminRoute(tab){
   return key?!!(currentStaffPerms&&currentStaffPerms[key]===true):ADMIN_ALWAYS_ROUTES[tab]===1;
 }
 window.canOpenAdminRoute=canOpenAdminRoute;
+window.__canAccessPayables=function(){return canOpenAdminRoute('payables');};
 function mountLegacyAdminPanels(){
   var wrap=document.querySelector('#adminDash .admin-wrap');if(!wrap)return;
   ['availSection','commentsSection'].forEach(function(id){var panel=document.getElementById(id);if(!panel)return;panel.classList.add('admin-tab-content','admin-integrated-panel');wrap.appendChild(panel);});
@@ -1042,6 +1043,7 @@ window.showAdminSection=function(id,btn){
 function applyStaffPerms(perms,ready){
   staffPermissionsReady=ready!==false;
   currentStaffPerms=staffPermissionsReady?perms:null;
+  if(!canOpenAdminRoute('payables')&&window.__accazaPayablesDeactivate)window.__accazaPayablesDeactivate();
   staffDashboardAllowed=perms.dashboard===true;
   document.querySelectorAll('.admin-tab').forEach(function(btn){
     var oc=btn.getAttribute('onclick')||'';
@@ -1066,6 +1068,7 @@ function landRoleHome(){
   for(var i=0;i<targets.length;i++){var target=targets[i],group=document.querySelector('.admin-group[data-grp="'+target+'"]'),row=document.querySelector('.tabgrp[data-grp="'+target+'"]');if(!group||group.style.display==='none'||!row)continue;var first=null;row.querySelectorAll('.admin-tab').forEach(function(button){if(!first&&button.style.display!=='none')first=button;});if(first){roleLandingDone=true;window.showTabGroup(target,group);return;}}
 }
 async function loginSuccess(role,username,uid,serverRole,profile){
+  if(window.__accazaPayablesDeactivate)window.__accazaPayablesDeactivate();
   roleLandingDone=false;
   currentUser={role,serverRole:serverRole||role,username,uid,title:profile&&profile.title||''};
   var effectiveRole=String(serverRole||role).toLowerCase();
@@ -1117,11 +1120,11 @@ async function loginSuccess(role,username,uid,serverRole,profile){
   if(role==='admin')workspaceShell.update('dashboard');
 }
 
-installPortalAuth({subscriptionHub:subscriptionHub,onAuthorized:loginSuccess,openLogin:window.openAdmin,onSignedOut:function(){adminLoggedIn=false;superAdminLoggedIn=false;staffLoggedIn=false;staffDashboardAllowed=false;currentStaffPerms=null;staffPermissionsReady=false;currentUser=null;currentLoginRole=null;window.__posShift=null;if(window.__refreshWorkspaceStatus)window.__refreshWorkspaceStatus();}});
+installPortalAuth({subscriptionHub:subscriptionHub,onAuthorized:loginSuccess,openLogin:window.openAdmin,onSignedOut:function(){if(window.__accazaPayablesDeactivate)window.__accazaPayablesDeactivate();adminLoggedIn=false;superAdminLoggedIn=false;staffLoggedIn=false;staffDashboardAllowed=false;currentStaffPerms=null;staffPermissionsReady=false;currentUser=null;currentLoginRole=null;window.__posShift=null;if(window.__refreshWorkspaceStatus)window.__refreshWorkspaceStatus();}});
 const workspaceShell=installWorkspaceShell({currentUser:function(){return currentUser;},subscriptionHub:subscriptionHub});
 // Admin screens that moved to Finance Books. Opening one here would hide every Admin tab and
 // leave a blank page, so they open the matching Books page instead.
-window.AccazaFinanceBooksPages=Object.freeze({cashflow:'cashflow',receivables:'receivables',payables:'payables',pnl:'pl'});
+window.AccazaFinanceBooksPages=Object.freeze({cashflow:'cashflow',receivables:'receivables',pnl:'pl'});
 // Every open Books tab keeps its own live listeners, so repeated clicks reuse one named tab and
 // switch its page in place (App.go) instead of opening or reloading Books again.
 function openFinanceBooks(page){

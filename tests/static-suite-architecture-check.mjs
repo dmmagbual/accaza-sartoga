@@ -216,6 +216,6 @@ const guardDigest=crypto.createHash('sha256').update(guardSource).digest('hex');
 // Actions menu and its fixed-position panel instead of the retired five-column button grid, and a new
 // guard requires every row action to survive inside the menu. Guard count goes from 581 to 582;
 // executable checks stay at 33.
-if(guardDigest!=='84c78d7491b85242ead14fa023724c49626fcf825c3e3e059c27fed176e9e7b0')throw new Error('Static-check guard source changed; review the assertion-level change and update the baseline deliberately');
+if(guardDigest!=='7b46e90b3e7ce0de9626476c6fb98bb235a53ce4eb3f6ca26a9be469711cde59')throw new Error('Static-check guard source changed; review the assertion-level change and update the baseline deliberately');
 for(const domain of ['syntax','access','release','operations','regressions','finance','summary'])if(!runner.includes(`name:'${domain}'`))throw new Error(`Static-check domain routing missing: ${domain}`);
 console.log('PASS: all 582 static guards and 33 executable checks remain byte-equivalent and routed through bounded domain modules.');
