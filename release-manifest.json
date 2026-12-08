@@ -12,10 +12,10 @@
     "productionDomain": "https://accazacoffee.com"
   },
   "builds": {
-    "admin": 779,
+    "admin": 780,
     "books": 166,
     "customer": 109,
-    "serviceWorkerCache": 784
+    "serviceWorkerCache": 785
   },
   "authoritativeFiles": [
     "assets/js/admin/historical-period-store.mjs",
@@ -364,6 +364,7 @@
     "RELEASE_7H_SKU_LINK_INTEGRITY_2026-08-10.md"
   ],
   "requiredFunctionExports": [
+    "getSourceJournal",
     "apIntegrityBaseline",
     "backfillPurchaseDocumentNumbers",
     "resolvePendingShiftHandovers",
