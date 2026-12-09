@@ -5,8 +5,8 @@ import{requestManagerApproval}from"./manager-approval.mjs";
 import{installPortalAuth}from"./portal-auth.mjs";
 import{createOrderAdmin,shouldAlertOrder}from"./admin-orders.mjs?v=769";
 import{archiveOutcome}from"./order-display.mjs";
-import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=779";
-import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=779";
+import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=780";
+import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=780";
 import{createCustomerRegistry}from"./customer-registry.mjs";
 import{createReservationManager}from"./reservations.mjs";
 import{createAppCustomerSession}from"./app-customer-session.mjs";
@@ -68,6 +68,7 @@ window.__setupPush=setupPush;
 
 const feedbacksRef=ref(db,'feedbacks'),reviewsRef=ref(db,'reviews'),availRef=ref(db,'availability'),paymentRef=ref(db,'payment'),menuRef=ref(db,'menuItems'),categoriesRef=ref(db,'categories'),optionGroupsRef=ref(db,'optionGroups');
 window.__accaza={
+  getSourceJournal:function(payload){return callables.getSourceJournal(payload).then(function(result){return result.data;});},
   db,ref,set,get,update,remove,onValue,runTransaction,query,orderByChild,equalTo,limitToLast,startAt,endAt,endBefore,callables,sendPasswordResetEmail:function(email){return sendPasswordResetEmail(auth,email);},hub:subscriptionHub,readHistoricalOrders,readHistoricalSalesRollup,summarizeHistoricalSales,addLiveSales,reconcileCashierSales,
   subscribe:function(path,callback,opts){return subscriptionHub.subscribe(path,callback,opts);},
   postInventoryMovements:function(movements){return postInventoryMovementsCall({movements:movements});},
@@ -1041,6 +1042,7 @@ window.showAdminSection=function(id,btn){
   return true;
 };
 function applyStaffPerms(perms,ready){
+  if(window.__closeSourceJournal)window.__closeSourceJournal();
   staffPermissionsReady=ready!==false;
   currentStaffPerms=staffPermissionsReady?perms:null;
   if(!canOpenAdminRoute('payables')&&window.__accazaPayablesDeactivate)window.__accazaPayablesDeactivate();
@@ -1120,7 +1122,7 @@ async function loginSuccess(role,username,uid,serverRole,profile){
   if(role==='admin')workspaceShell.update('dashboard');
 }
 
-installPortalAuth({subscriptionHub:subscriptionHub,onAuthorized:loginSuccess,openLogin:window.openAdmin,onSignedOut:function(){if(window.__accazaPayablesDeactivate)window.__accazaPayablesDeactivate();adminLoggedIn=false;superAdminLoggedIn=false;staffLoggedIn=false;staffDashboardAllowed=false;currentStaffPerms=null;staffPermissionsReady=false;currentUser=null;currentLoginRole=null;window.__posShift=null;if(window.__refreshWorkspaceStatus)window.__refreshWorkspaceStatus();}});
+installPortalAuth({subscriptionHub:subscriptionHub,onAuthorized:loginSuccess,openLogin:window.openAdmin,onSignedOut:function(){if(window.__closeSourceJournal)window.__closeSourceJournal();if(window.__accazaPayablesDeactivate)window.__accazaPayablesDeactivate();adminLoggedIn=false;superAdminLoggedIn=false;staffLoggedIn=false;staffDashboardAllowed=false;currentStaffPerms=null;staffPermissionsReady=false;currentUser=null;currentLoginRole=null;window.__posShift=null;if(window.__refreshWorkspaceStatus)window.__refreshWorkspaceStatus();}});
 const workspaceShell=installWorkspaceShell({currentUser:function(){return currentUser;},subscriptionHub:subscriptionHub});
 // Admin screens that moved to Finance Books. Opening one here would hide every Admin tab and
 // leave a blank page, so they open the matching Books page instead.

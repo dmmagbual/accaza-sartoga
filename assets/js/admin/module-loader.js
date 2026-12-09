@@ -1,7 +1,7 @@
 (function(){
   'use strict';
   var base='assets/js/admin/';
-  var files={payables:'payables.js',offlinequeue:'offline-queue.js',postabguard:'pos-tab-guard.js',possynlir:'pos-sync-health.js',costing:'../shared/costing.js',pos:'pos.js',channelpricing:'channel-pricing.js',analytics:'analytics.js',saleshistory:'sales-history.js',register:'register.js',registertax:'register-tax.js',rewards:'rewards.js',staff:'staff-access.js',packages:'packages.js',finance:'finance.js',operations:'operations-dashboard.js',liveoperations:'live-operations.js',undeposited:'undeposited.js',inbox:'staff-inbox.js',accountingperiods:'accounting-periods.js',uncostedsales:'uncosted-sales.js',baking:'baking.js'};
+  var files={sourcejournal:'source-journal.js',payables:'payables.js',offlinequeue:'offline-queue.js',postabguard:'pos-tab-guard.js',possynlir:'pos-sync-health.js',costing:'../shared/costing.js',pos:'pos.js',channelpricing:'channel-pricing.js',analytics:'analytics.js',saleshistory:'sales-history.js',register:'register.js',registertax:'register-tax.js',rewards:'rewards.js',staff:'staff-access.js',packages:'packages.js',finance:'finance.js',operations:'operations-dashboard.js',liveoperations:'live-operations.js',undeposited:'undeposited.js',inbox:'staff-inbox.js',accountingperiods:'accounting-periods.js',uncostedsales:'uncosted-sales.js',baking:'baking.js'};
   var routes={
     payables:['payables'],
     pos:['inbox','pos'],inventory:['pos'],purchases:['finance','pos'],recipes:['pos','uncostedsales'],usage:['pos'],baking:['pos','baking'],channelpricing:['pos','channelpricing'],dedupe:['pos'],
@@ -80,6 +80,11 @@
       if(serial!==requestSerial)return;
       needed.forEach(function(name){if(typeof handlers[name]==='function')handlers[name](tab,button);});return true;
     }).catch(function(error){failed(tab,error);});
+  };
+
+  window.showSourceJournal=function(type,id,label,trigger){
+    return load('sourcejournal').then(function(){return window.__showSourceJournal(type,id,label,trigger);})
+      .catch(function(error){alert('Could not open the journal: '+(error.message||error));});
   };
 
   var excelPromise=null;

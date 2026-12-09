@@ -88,6 +88,7 @@ expectedFunctionExports.splice(expectedFunctionExports.indexOf('getUndepositedCo
 expectedFunctionExports.splice(expectedFunctionExports.indexOf('recordPlatformCatchup')+1,0,'manageUncostedSales');
 // 29 Sep 2026: serving queue — served / not collected / close-of-shift review.
 expectedFunctionExports.splice(expectedFunctionExports.indexOf('manageUncostedSales')+1,0,'manageOrderService');
+expectedFunctionExports.splice(expectedFunctionExports.indexOf('manageOrderService')+1,0,'getSourceJournal');
 // Homemade pastry batch cards (admin 683): three new callables in src/functions/50a-baking.js, which
 // sorts after 50-inventory.js and before the 51-* sections. All three are portal-gated and
 // server-authoritative for inventory value; production movements are server-only.
