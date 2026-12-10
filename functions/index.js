@@ -9293,8 +9293,10 @@ exports.processOrderAdjustment = onCall(
       const receipts = directPosting && Financial.recognizedSale(o) ? directReviewReceipts(postedSale, directAmount) : null;
       if (data.expectedPayment) {
         const expected = data.expectedPayment, expectedId = financeKey(expected.accountId, "Expected receiving account");
-        const recorded = receipts && receipts.length === 1 ? receipts[0].account : !receipts && direct.length === 1 && direct[0].receivingAccountId ? `asset:cash_account:${direct[0].receivingAccountId}` : "";
-        if (!directPosting || receivingAccountId || !Number.isFinite(Number(expected.amount)) || Financial.money(expected.amount) !== directAmount || direct.length !== 1 || financeText(expected.method, 40) !== financeText(direct[0].method, 40) || financeText(expected.reference, 120) !== financeText(direct[0].ref, 120) || recorded !== `asset:cash_account:${expectedId}`) throw new HttpsError("failed-precondition", "Payment details changed. Refresh and review the payment before verifying.");
+        const mappedAccounts = !receipts && direct.length === 1 ? (await db.ref('/cfAccounts').get()).val() || {} : null;
+        const mappedId = mappedAccounts ? Financial.accountForPayment(direct[0], mappedAccounts) : '';
+        const recorded = receipts && receipts.length === 1 ? receipts[0].account : mappedId ? `asset:cash_account:${mappedId}` : '';
+        if (receivingAccountId || !Number.isFinite(Number(expected.amount)) || Financial.money(expected.amount) !== directAmount || direct.length !== 1 || financeText(expected.method, 40) !== financeText(direct[0].method, 40) || financeText(expected.reference, 120) !== financeText(direct[0].ref, 120) || recorded !== `asset:cash_account:${expectedId}`) throw new HttpsError("failed-precondition", "Payment details changed. Refresh and review the payment before verifying.");
       }
       const approval = await claimManagerApproval(db, data, "validate_payment", o.id, directAmount, `validate_${o.id}`);
       if (directPosting) {
@@ -9320,7 +9322,7 @@ exports.processOrderAdjustment = onCall(
       // moves back into 1060 (one idempotent Dr 1060 / Cr bank) under the approving manager's name.
       if (!directPosting && found.node === "orders" && o.paymentStatus === "cashier_verified" && Financial.money(o.refundAmount) <= 0) await prepareActivePaymentReview(db, o.id, {uid: approval.record.approvedBy, role: approval.record.approvedRole});
       const now = Date.now(), approvedBy = approval.record.approvedEmail || approval.record.approvedRole, website = o.source === "online" || o.channel === "online", nextStatus = website && String(o.status || "Pending") === "Pending" ? "Confirmed" : String(o.status || "Pending");
-      const resolvedAccount = directPosting && !receipts && direct.length === 1 ? direct[0].receivingAccountId : receivingAccountId;
+      const resolvedAccount = directPosting && !receipts && direct.length === 1 ? direct[0].receivingAccountId : receivingAccountId || (!directPosting && data.expectedPayment ? financeKey(data.expectedPayment.accountId, "Expected receiving account") : "");
       const validated = Object.assign({}, o, {paymentReceivingAccountId: resolvedAccount || null, paymentSelfCheck: verifierCheck.selfCheck, payments, paymentStatus: "manager_validated", paymentVerificationPolicy: verificationPolicy, managerValidatedAt: now, managerValidatedBy: approval.record.approvedBy, managerValidatedRole: approval.record.approvedRole, managerValidatedName: approvedBy, paymentApprovalId: approval.id, status: nextStatus});
       if (nextStatus !== o.status) { validated.statusUpdatedAt = now; validated.statusUpdatedBy = actor.uid; }
       const activeShift = (await db.ref("/posActiveShift").get()).val() || null;
@@ -10843,7 +10845,9 @@ async function settleVerifiedPayment(db, orderId, actor) {
   const movementId = state.deposit ? `payvalid_${id}` : `payver_${id}`;
   if (state.movements[movementId]) return {duplicate: true};
   const accounts = (await db.ref("/cfAccounts").get()).val() || {}, saleAt = Number((sale && sale.occurredAt) || order.completedAt || order.timestamp || Date.now());
-  const movement = Financial.verificationPosting(order, accounts, {clearing, accountId: financeText(order.paymentReceivingAccountId, 160)});
+  const savedAccountId = financeText(order.paymentReceivingAccountId, 160);
+  if (savedAccountId && !accounts[savedAccountId]) throw new HttpsError("failed-precondition", "The verified receiving account no longer exists. Resolve the account before retrying settlement.");
+  const movement = Financial.verificationPosting(order, accounts, {clearing, accountId: savedAccountId});
   const open = await periodOpenFor(db, saleAt), now = Date.now();
   movement.occurredAt = open ? saleAt : now; if (!open) movement.originalSaleDate = financeDateFromTimestamp(saleAt);
   movement.reference = financeText(paymentDirectRows(order).map((row) => row.ref).filter(Boolean).join(", "), 160);

@@ -154,7 +154,9 @@ async function settleVerifiedPayment(db, orderId, actor) {
   const movementId = state.deposit ? `payvalid_${id}` : `payver_${id}`;
   if (state.movements[movementId]) return {duplicate: true};
   const accounts = (await db.ref("/cfAccounts").get()).val() || {}, saleAt = Number((sale && sale.occurredAt) || order.completedAt || order.timestamp || Date.now());
-  const movement = Financial.verificationPosting(order, accounts, {clearing, accountId: financeText(order.paymentReceivingAccountId, 160)});
+  const savedAccountId = financeText(order.paymentReceivingAccountId, 160);
+  if (savedAccountId && !accounts[savedAccountId]) throw new HttpsError("failed-precondition", "The verified receiving account no longer exists. Resolve the account before retrying settlement.");
+  const movement = Financial.verificationPosting(order, accounts, {clearing, accountId: savedAccountId});
   const open = await periodOpenFor(db, saleAt), now = Date.now();
   movement.occurredAt = open ? saleAt : now; if (!open) movement.originalSaleDate = financeDateFromTimestamp(saleAt);
   movement.reference = financeText(paymentDirectRows(order).map((row) => row.ref).filter(Boolean).join(", "), 160);
