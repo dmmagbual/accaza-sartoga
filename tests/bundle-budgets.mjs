@@ -31,6 +31,7 @@ export const BUNDLE_HARD_RESERVES=Object.freeze({
   'assets/js/admin/pos.js':50000
 });
 export const BUNDLE_BUDGETS=Object.freeze({
+  'assets/js/admin/payables.js':24000,
   // HR attendance (Admin 776): workspace shell 35,359 bytes, lazy attendance workspace 13,245, tablet 11,037.
   'assets/js/hr.mjs':37200,
   'assets/js/hr-attendance-workspace.mjs':14000,

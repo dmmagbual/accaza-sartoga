@@ -48,8 +48,8 @@ for (const file of ['assets/js/admin/register.js', 'src/admin/register/40-revolv
     `${file}: Cash Payments must state what it is for.`);
   must(s, 'Goods or an itemised invoice belong in Purchases',
     `${file}: Cash Payments must send goods and itemised invoices to Purchases.`);
-  must(s, 'a bill already raised is settled in Finance Books → Payables.',
-    `${file}: Cash Payments must send an already-raised bill to Finance Books Payables.`);
+  must(s, 'choose Payment of Accounts Payable to settle an existing bill.',
+    `${file}: Cash Payments must route existing bills to controlled AP settlement.`);
 }
 
 /* The server-side half of the same rule. If this ever softens, the guidance above is a lie. */

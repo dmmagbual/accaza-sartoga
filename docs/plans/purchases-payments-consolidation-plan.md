@@ -573,3 +573,5 @@ Every phase starts from its **R0 restore point** (§5A). The order is always: fl
   - The site is at https://accazacoffeepos-uat.web.app. Admin and Books pick the UAT config only on the UAT hostnames (`assets/js/shared/firebase-env.mjs`, guarded by `tests/firebase-env-check.mjs`).
   - Tools: `tools/uat/deploy-uat.ps1`, `tools/uat/seed-uat.mjs`. Checklist: `docs/plans/uat-checklist.md`.
   - Proof run: PUR-2026-0001 on account. Stock 1,000 g at ₱0.50/g, open bill ₱500, journal Dr 1200 ₱500 / Cr payable ₱500.
+
+- 9 December 2026 — Danilo approved Payment of Accounts Payable in Admin Cash Payments. The transaction type opens controlled settlement against existing bills. Supplier advances retain their separate voucher and allocation lifecycle. Finance Books settlement remains available.
