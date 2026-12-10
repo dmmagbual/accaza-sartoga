@@ -269,3 +269,26 @@ body[data-admin-workspace="orders"] .order-admin-card[data-order-channel]{border
 .account-editor{position:sticky;top:.7rem}.account-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:.65rem;padding:1rem}.account-editor label>span{display:block;margin-bottom:.28rem;color:#66584e;font-size:.65rem;font-weight:800}.account-editor input,.account-editor select{width:100%;min-height:40px;box-sizing:border-box;padding:.48rem .58rem;border:1px solid #cbbdab;border-radius:5px;background:#fff;color:#392f29;font:700 .74rem Inter,sans-serif}.account-editor input[readonly]{background:#f2eee8;color:#6f665f}.account-permission-block{padding:0 1rem 1rem}.account-permission-block>div:first-child{padding:.7rem 0;border-top:1px solid var(--aa-line)}.account-permission-block strong{display:block;font-size:.75rem}.account-permission-block small{display:block;margin-top:.15rem;color:#7e7167;font-size:.64rem;line-height:1.4}.account-permission-grid{display:grid;grid-template-columns:1fr 1fr;gap:.55rem;align-items:start}.account-permission-group{border:1px solid #d9cfc0;border-radius:8px;background:#fff;min-width:0}.account-permission-group summary{display:flex;align-items:center;gap:.45rem;padding:.5rem .6rem;cursor:pointer;font-weight:700;font-size:.8rem;list-style:none}.account-permission-group summary::-webkit-details-marker{display:none}.account-permission-group summary::after{content:"\25B8";margin-left:.35rem;color:#8a7d6e}.account-permission-group[open] summary::after{content:"\25BE"}.account-permission-group summary input{flex:0 0 auto;width:16px;height:16px;margin:0}.account-permission-group summary small{margin-left:auto;font-weight:500;color:#8a7d6e;white-space:nowrap}.account-permission-tabs{display:grid;gap:.25rem;padding:0 .5rem .5rem}.account-permission.is-fixed{color:#8a7d6e}.account-permission small{margin-left:auto;font-size:.66rem;color:#8a7d6e;text-align:right}.account-permission.is-fixed small{white-space:nowrap}.account-permission{display:flex;align-items:center;gap:.4rem;padding:.3rem .38rem;border:1px solid #e4ddd3;background:#faf8f4}.account-permission input{width:15px;min-height:15px;margin:0}.account-permission span{margin:0!important;color:#554a42!important;font-size:.64rem!important}.account-permission-actions{display:flex;gap:.3rem;margin-top:.5rem}.account-permission-actions button{min-height:30px;padding:.25rem .45rem;border-color:#cfc4b8;background:#fff;color:#65584e;font-size:.62rem}.account-editor-actions{display:flex;justify-content:flex-end;gap:.45rem;padding:.8rem 1rem;border-top:1px solid var(--aa-line);background:#f6f1e9}.account-editor-actions .account-secondary-button{color:#554a42}.account-empty,.account-access-denied{padding:2rem;text-align:center}.account-empty strong,.account-empty span{display:block}.account-empty span,.account-access-denied p{margin:.25rem 0 0;color:#7e7167;font-size:.75rem}
 @media(max-width:1050px){.account-access-layout{grid-template-columns:1fr}.account-editor{position:static}.account-list-head{display:none}.account-row{grid-template-columns:38px minmax(0,1fr) minmax(0,.7fr)}.account-status,.account-actions{grid-column:2/-1;justify-content:flex-start}}
 @media(max-width:650px){.account-access-hero{align-items:flex-start;flex-direction:column}.account-access-hero-actions{width:100%}.account-access-hero-actions button{flex:1}.account-legacy-note{align-items:flex-start;flex-direction:column}.account-row{grid-template-columns:34px 1fr}.account-access,.account-status,.account-actions{grid-column:2}.account-form-grid,.account-permission-grid{grid-template-columns:1fr}.account-editor-actions button{flex:1}}
+
+/* Supplier bill register and source details */
+#adminPayablesRoot{color:var(--bo-ink,#302922)}
+.ap-heading,.ap-toolbar,.ap-history-row{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
+.ap-heading{justify-content:space-between;margin:.75rem 0}
+.ap-heading h2,.ap-panel h3{margin:0}
+.ap-toolbar{margin:0 0 .85rem}
+.ap-table-wrap,.ap-panel,.ap-empty{background:#fff;border:1px solid #d9cfc2;border-radius:8px}
+.ap-table-wrap{overflow:auto}
+.ap-register{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#adminPayablesRoot .ap-register th[scope=row]{position:static;background:transparent!important;color:inherit!important;font-size:inherit!important;letter-spacing:normal!important;text-transform:none;white-space:normal;text-align:left}
+#adminPayablesRoot .ap-register th.ap-review{color:#804c0a!important}
+.ap-register .ap-actions,.ap-register .ap-amount{white-space:nowrap}
+.ap-register .ap-amount{font-weight:650}
+.ap-panel,.ap-empty{padding:1rem;margin:.8rem 0}
+.ap-panel h3{font-size:1rem;margin-bottom:.7rem}
+.ap-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr));gap:.9rem 1.1rem;margin:0}
+.ap-facts dt{font-size:.78rem;color:#635a51}
+.ap-facts dd{margin:.2rem 0 0;overflow-wrap:anywhere;font-weight:600}
+.ap-history-row{padding:.5rem 0;border-top:1px solid #e5ded5;font-variant-numeric:tabular-nums}
+#apMore{margin-top:.75rem}
+
+.ap-settlement-mode > :not(:first-child){display:none !important}
