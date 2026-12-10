@@ -9289,9 +9289,14 @@ exports.processOrderAdjustment = onCall(
       const verifierCheck = await paymentVerifierCheck(db, o, pendingApproval.approvedBy, pendingApproval.approvedRole);
       const directPosting = Financial.usesReceivingAccountForReview(o);
       if (directPosting && receivingAccountId && direct.length !== 1) throw new HttpsError("failed-precondition", "A destination change for multiple electronic tenders requires a controlled correction.");
-      const approval = await claimManagerApproval(db, data, "validate_payment", o.id, directAmount, `validate_${o.id}`);
       const postedSale = directPosting ? await directReviewSale(db, o) : null;
       const receipts = directPosting && Financial.recognizedSale(o) ? directReviewReceipts(postedSale, directAmount) : null;
+      if (data.expectedPayment) {
+        const expected = data.expectedPayment, expectedId = financeKey(expected.accountId, "Expected receiving account");
+        const recorded = receipts && receipts.length === 1 ? receipts[0].account : !receipts && direct.length === 1 && direct[0].receivingAccountId ? `asset:cash_account:${direct[0].receivingAccountId}` : "";
+        if (!directPosting || receivingAccountId || !Number.isFinite(Number(expected.amount)) || Financial.money(expected.amount) !== directAmount || direct.length !== 1 || financeText(expected.method, 40) !== financeText(direct[0].method, 40) || financeText(expected.reference, 120) !== financeText(direct[0].ref, 120) || recorded !== `asset:cash_account:${expectedId}`) throw new HttpsError("failed-precondition", "Payment details changed. Refresh and review the payment before verifying.");
+      }
+      const approval = await claimManagerApproval(db, data, "validate_payment", o.id, directAmount, `validate_${o.id}`);
       if (directPosting) {
         const recordedAccount = receipts ? receipts[0].account : `asset:cash_account:${direct[0].receivingAccountId || ""}`;
         const expectedHash = receivingAccountId ? receivingAccountApprovalFingerprint(o.id, receivingAccountId) : "";

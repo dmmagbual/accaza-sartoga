@@ -54,7 +54,7 @@ function verifyPayment(oid){
   validatePayment(oid);
 }
 function paymentReviewAmount(o){return directRows(o||{}).reduce(function(sum,row){return sum+(Number(row.amount)||0);},0);}
-function validatePayment(oid){return payVerifyRun(oid,null,function(){if(typeof renderOps==='function')renderOps();});}
+function validatePayment(oid,amend,expected){return payVerifyRun(oid,null,function(){if(typeof renderOps==='function')renderOps();},amend,expected);}
 window.__posVerify=function(oid){verifyPayment(oid);};
 window.__accazaRegisterModule('register',function(name){ if(name==='ops')renderOps(); if(name==='possettings'){renderPosSettings();} if(name==='companyinfo'){renderCompanyInfo();} if(name==='taxcompliance'){renderTaxCompliance();} if(name==='discrepancy')renderDiscrepancies(); if(name==='petty')renderPetty(); });
 

@@ -289,7 +289,12 @@ for (const order of [directOrder('POS-DIRECT-M'), directOrder('POS-DIRECT-C', {p
 }
 await approve('AP_DIRECT_M', 'validate_payment', 'POS-DIRECT-M', 560);
 const verifyDirect = (id, key, accountId) => fx.processOrderAdjustment(req({action: 'manager_validate_payment', orderId: id, approvalId: key, receivingAccountId: accountId}));
-await verifyDirect('POS-DIRECT-M', 'AP_DIRECT_M', 'bdo');
+const expectedPayment = {accountId: 'bdo', amount: 560, method: 'Bank Transfer', reference: 'BT-1'};
+for (const stale of [{accountId:'wallet'}, {amount:559}, {method:'GCash'}, {reference:'old'}]) {
+  await assert.rejects(fx.processOrderAdjustment(req({action:'manager_validate_payment', orderId:'POS-DIRECT-M', approvalId:'AP_DIRECT_M', expectedPayment:{...expectedPayment, ...stale}})), /Payment details changed/);
+  assert.equal(await read('orders/POS-DIRECT-M/paymentStatus'), 'pending');
+}
+await fx.processOrderAdjustment(req({action:'manager_validate_payment', orderId:'POS-DIRECT-M', approvalId:'AP_DIRECT_M', expectedPayment}));
 await verifyDirect('POS-DIRECT-M', 'AP_DIRECT_M');
 assert.equal(await read('paymentVerificationQueue/POS-DIRECT-M'), null);
 assert.equal(await read('financialMovements/payver_POS-DIRECT-M'), null);
