@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 
 test.beforeEach(async({page})=>{
   await page.route('**/*',route=>route.request().isNavigationRequest()
-    ?route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width,initial-scale=1"><div id="tab-payables"><div id="adminPayablesRoot"></div></div><div id="tab-petty" style="display:none"><div id="pettyRoot"></div></div>'})
+    ?route.fulfill({contentType:'text/html',body:'<!doctype html><style>body{overflow-x:hidden}</style><meta name="viewport" content="width=device-width,initial-scale=1"><div id="tab-payables"><div id="adminPayablesRoot"></div></div><div id="tab-petty" style="display:none"><div id="pettyRoot"></div></div>'})
     :route.abort());
   await page.goto('/ap-fixture');
   await page.evaluate(()=>{
@@ -40,6 +40,7 @@ test.beforeEach(async({page})=>{
       async postFinancialCommand(payload){window.commands.push(payload);return {data:{ok:true}};}
     };
   });
+  await page.addStyleTag({path:'styles.css'}); await page.addStyleTag({path:'assets/css/admin-backoffice.css'});
   for(const path of ['assets/js/shared/references.js','assets/js/admin/form-dialog.js','assets/js/admin/register.js','assets/js/admin/payables.js'])await page.addScriptTag({path});
   await page.evaluate(()=>{window.alert=()=>{};});
 });
