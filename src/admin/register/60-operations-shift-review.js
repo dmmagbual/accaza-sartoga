@@ -44,7 +44,8 @@ function renderOps(){
   var saleRecovery=document.getElementById('opsSaleRecovery');if(saleRecovery)saleRecovery.onclick=reviewRefusedSales;
   wireCrewPanel(root);
   root.querySelectorAll('[data-verify]').forEach(function(b){b.onclick=function(){window.__posVerify(b.getAttribute('data-verify'));};});
-  root.querySelectorAll('[data-validate]').forEach(function(b){b.onclick=function(){validatePayment(b.getAttribute('data-validate'));};});
+  root.querySelectorAll('[data-validate]').forEach(function(b){b.onclick=function(){b.disabled=true;Promise.resolve(validatePayment(b.getAttribute('data-validate'),false,{accountId:b.getAttribute('data-account'),amount:Number(b.getAttribute('data-amount')),method:b.getAttribute('data-method'),reference:b.getAttribute('data-reference')})).finally(function(){b.disabled=false;});};});
+  root.querySelectorAll('[data-amend]').forEach(function(b){b.onclick=function(){validatePayment(b.getAttribute('data-amend'),true);};});
   root.querySelectorAll('[data-rejection-refund]').forEach(function(b){b.onclick=function(){recordRejectionRefund(b.getAttribute('data-rejection-refund'));};});
   root.querySelectorAll('[data-rejection-outcome]').forEach(function(b){b.onclick=function(){var id=b.getAttribute('data-rejection-outcome');if(!window.__rejectWebsiteOrder){alert('Reject service unavailable. Refresh the portal.');return;}window.__rejectWebsiteOrder(id,ordersMap[id]).catch(function(e){alert('Could not record the outcome: '+((e&&e.message)||e));});};});
   var _al=document.getElementById('opsArchiveLog'); if(_al)_al.onclick=archiveOldActivity;
