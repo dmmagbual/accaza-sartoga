@@ -287,6 +287,23 @@ for (const order of [directOrder('POS-DIRECT-M'), directOrder('POS-DIRECT-C', {p
   assert.equal(lines(movement, 'asset:cash_account:bdo'), queue.amount);
   assert.equal(queue.postingMode, 'receiving_account');
 }
+const legacySnapshotOrder = sale('POS-LEGACY-SNAPSHOT');
+await db.ref('orders/POS-LEGACY-SNAPSHOT').set(legacySnapshotOrder);
+await trigger('POS-LEGACY-SNAPSHOT');
+await approve('AP_LEGACY_SNAPSHOT', 'validate_payment', 'POS-LEGACY-SNAPSHOT', 560);
+const legacyExpected = {accountId:'bdo', amount:560, method:'Bank Transfer', reference:'BT-1'};
+await assert.rejects(fx.processOrderAdjustment(req({action:'manager_validate_payment', orderId:'POS-LEGACY-SNAPSHOT', approvalId:'AP_LEGACY_SNAPSHOT', expectedPayment:{...legacyExpected, accountId:'wallet'}})), /Payment details changed/);
+await fx.processOrderAdjustment(req({action:'manager_validate_payment', orderId:'POS-LEGACY-SNAPSHOT', approvalId:'AP_LEGACY_SNAPSHOT', expectedPayment:legacyExpected}));
+assert.equal(await read('orders/POS-LEGACY-SNAPSHOT/paymentStatus'), 'manager_validated');
+assert.equal(await read('orders/POS-LEGACY-SNAPSHOT/paymentReceivingAccountId'), 'bdo');
+const retryOrder = sale('POS-LEGACY-MISSING');
+await db.ref('orders/POS-LEGACY-MISSING').set(retryOrder);
+await trigger('POS-LEGACY-MISSING');
+await db.ref('orders/POS-LEGACY-MISSING/paymentStatus').set('manager_validated');
+await db.ref('orders/POS-LEGACY-MISSING/paymentReceivingAccountId').set('deleted-account');
+await assert.rejects(fx.processOrderAdjustment(req({action:'settle_verified_payment', orderId:'POS-LEGACY-MISSING'})), /verified receiving account no longer exists/);
+assert.equal(await read('financialMovements/payver_POS-LEGACY-MISSING'), null);
+
 await approve('AP_DIRECT_M', 'validate_payment', 'POS-DIRECT-M', 560);
 const verifyDirect = (id, key, accountId) => fx.processOrderAdjustment(req({action: 'manager_validate_payment', orderId: id, approvalId: key, receivingAccountId: accountId}));
 const expectedPayment = {accountId: 'bdo', amount: 560, method: 'Bank Transfer', reference: 'BT-1'};

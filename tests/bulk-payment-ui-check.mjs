@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const alerts=[], calls=[];
+const ctx={window:{accazaToast:()=>{}}, alert:message=>alerts.push(message), console};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync('src/admin/register/52-payment-verification.js','utf8'),ctx);
+ctx.payVerifyRun=async id=>{calls.push(id);if(id==='bad')throw Error('rejected');};
+const box=id=>({getAttribute:name=>({'data-payment-select':id,'data-account':'bdo','data-amount':'20','data-method':'Bank','data-reference':'ref'})[name]});
+const control={disabled:false};
+const root={querySelectorAll:selector=>selector.includes(':checked')?[box('good'),box('bad')]:[control]};
+let refreshed=0;
+await ctx.payVerifySelected(root,async()=>{refreshed++;});
+assert.deepEqual(calls,['good','bad']);
+assert.equal(refreshed,1);
+assert.equal(control.disabled,false);
+assert.equal(alerts.length,1);
+assert.match(alerts[0],/1 validated.*bad: rejected/s);
+console.log('bulk payment partial failure: ok');
