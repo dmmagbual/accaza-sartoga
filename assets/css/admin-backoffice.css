@@ -292,3 +292,15 @@ body[data-admin-workspace="orders"] .order-admin-card[data-order-channel]{border
 #apMore{margin-top:.75rem}
 
 .ap-settlement-mode > :not(:first-child){display:none !important}
+
+#apPaymentDialog{width:min(44rem,94vw);max-height:88vh;margin:auto;padding:1.25rem;border:1px solid #b9aa95;border-radius:12px;color:#24312a;box-sizing:border-box}
+#apPaymentDialog [data-bills] > div{display:grid;grid-template-columns:1fr 7rem;gap:.5rem;align-items:center;padding:.65rem 0;border-bottom:1px solid #ddd3c5}
+#apPaymentDialog .ap-dialog-actions{display:flex;gap:.5rem;justify-content:flex-end}
+#apSourceRecord .ap-facts{margin-top:1rem}
+#undepositedRoot .uc-alert{margin-bottom:1rem;border:1px solid #efb7b2;background:#fff0ef;}
+#undepositedRoot .uc-warning{margin-bottom:1rem;border:1px solid #ffe0a3;background:#fffdf5;}
+#undepositedRoot .uc-out{text-align:right;color:#8a1e1e;}
+#undepositedRoot .uc-in{text-align:right;color:#155724;}
+#undepositedRoot .uc-label{font-size:.75rem;color:var(--tl);}
+#undepositedRoot .uc-table-wrap{overflow-x:auto}
+#undepositedRoot .uc-number{text-align:right}
