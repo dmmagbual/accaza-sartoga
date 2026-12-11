@@ -1,6 +1,7 @@
 (function(){
 'use strict';
 var root,mode='open',cursor=null,rows=[],generation=0,lastHasMore=false;
+function byId(id){return document.getElementById(id);}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 const currency=new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP'});
 function money(n){return currency.format(Number(n)||0);}
@@ -9,7 +10,7 @@ function today(){return window.AccazaDate.key();}
 function api(){return window.__accaza;}
 function deactivate(){generation++;if(root)root.innerHTML='';rows=[];}
 window.__accazaPayablesDeactivate=deactivate;
-function fail(e){if(root)root.innerHTML='<p>Could not load payables. '+esc(e.message||e)+'</p><button id="apRetry">Retry</button>';var b=document.getElementById('apRetry');if(b)b.onclick=function(){load(false);};}
+function fail(e){if(root)root.innerHTML='<p>Could not load payables. '+esc(e.message||e)+'</p><button id="apRetry">Retry</button>';var b=byId('apRetry');if(b)b.onclick=function(){load(false);};}
 async function load(more){
  if(!allowed())return;
  var request=++generation,a=api();root.innerHTML='<p>Loading payables…</p>';
@@ -50,7 +51,7 @@ function render(hasMore){
  root.innerHTML='<header class="ap-heading"><h2>Supplier Bills &amp; Payables</h2><button type="button" class="pz-btn sec" id="apRefresh">Refresh</button></header>'+
   '<div class="ap-toolbar" role="group" aria-label="Filter bills">'+modeButton('apOpen','Open bills','open')+modeButton('apPaid','Paid bills','paid')+modeButton('apLegacy','Older bills','legacy')+'</div>'+
   '<div id="apList"></div>'+(hasMore?'<button type="button" class="pz-btn sec" id="apMore">Load more bills</button>':'');
- var list=document.getElementById('apList');
+ var list=byId('apList');
  var uid=window.__accazaAuthz&&window.__accazaAuthz.uid;
  var prefix='accaza-ap-pending:'+uid+':';
  for(var i=0;i<sessionStorage.length;i++){
@@ -80,16 +81,16 @@ function render(hasMore){
  }else{
   var empty=document.createElement('p');empty.className='ap-empty';empty.textContent='No bills found.';list.appendChild(empty);
  }
- document.getElementById('apOpen').onclick=function(){mode='open';cursor=null;load(false);};
- document.getElementById('apPaid').onclick=function(){mode='paid';cursor=null;load(false);};
- document.getElementById('apLegacy').onclick=function(){mode='legacy';cursor=null;load(false);};
- document.getElementById('apRefresh').onclick=function(){cursor=null;load(false);};
- var more=document.getElementById('apMore');if(more)more.onclick=function(){load(true);};
+ byId('apOpen').onclick=function(){mode='open';cursor=null;load(false);};
+ byId('apPaid').onclick=function(){mode='paid';cursor=null;load(false);};
+ byId('apLegacy').onclick=function(){mode='legacy';cursor=null;load(false);};
+ byId('apRefresh').onclick=function(){cursor=null;load(false);};
+ var more=byId('apMore');if(more)more.onclick=function(){load(true);};
 }
 async function detail(id){
  if(!allowed())return;
  var request=++generation,a=api(),actor=window.__accazaAuthz&&window.__accazaAuthz.uid,snap;
- function current(){return request===generation&&actor&&window.__accazaAuthz&&window.__accazaAuthz.uid===actor&&allowed()&&document.getElementById('tab-payables').style.display!=='none';}
+ function current(){return request===generation&&actor&&window.__accazaAuthz&&window.__accazaAuthz.uid===actor&&allowed()&&byId('tab-payables').style.display!=='none';}
  try{snap=await a.get(a.ref(a.db,'payables/'+id));}catch(e){if(current())fail(e);return;}if(!current())return;
  var bill=snap.val();if(!bill){alert('This bill is no longer available.');return;}
  var remaining=remainingBalance(bill),review=needsSupplierReview(bill);
@@ -110,8 +111,8 @@ async function detail(id){
   (canPayBill(bill)?'<button type="button" class="pz-btn" id="apPay">Pay bill</button>':'')+'</header>'+
   '<section class="ap-panel"><h3>Bill and source details</h3><dl class="ap-facts">'+fields+'</dl><div id="apSourceRecord" role="status"></div></section>'+
   '<section class="ap-panel"><h3>Payment history</h3><div id="apSettlements"></div></section>';
- root.innerHTML=html;document.getElementById('apBack').onclick=function(){generation++;render(lastHasMore);};
- var list=document.getElementById('apSettlements');
+ root.innerHTML=html;byId('apBack').onclick=function(){generation++;render(lastHasMore);};
+ var list=byId('apSettlements');
  if(!settlements.length)list.textContent='No payments recorded.';
  settlements.forEach(function(pair){
   var payment=pair[1]||{},el=document.createElement('div');el.className='ap-history-row';
@@ -122,9 +123,9 @@ async function detail(id){
   }
   list.appendChild(el);
  });
- var pay=document.getElementById('apPay');if(pay)pay.onclick=function(){payBill(id,remaining);};
+ var pay=byId('apPay');if(pay)pay.onclick=function(){payBill(id,remaining);};
  if(!sourceId)return;
- var target=document.getElementById('apSourceRecord');
+ var target=byId('apSourceRecord');
  if(!mayReadSource()){target.textContent='Purchases access is required to view the linked invoice.';return;}
  if(typeof sourceId!=='string'||/[.#$\/\[\]\x00-\x1F\x7F]/.test(sourceId)){target.textContent='The linked source reference is invalid.';return;}
  target.textContent='Loading linked source…';
@@ -137,7 +138,7 @@ async function detail(id){
   var linked=field(purchaseId?'Purchase reference':'Journal reference',refs?(purchaseId?refs.purchase(doc):refs.movement(doc)):doc.documentNo||doc.ref);
   if(purchaseId&&doc.supplier)linked+=field('Supplier on invoice',doc.supplier);
   if(doc.description)linked+=field('Description',doc.description);
-  target.innerHTML='<dl class="ap-facts" style="margin-top:1rem">'+linked+'</dl>';
+  target.innerHTML='<dl class="ap-facts">'+linked+'</dl>';
  }catch(e){
   if(current())target.textContent='Could not load the linked source. Reopen the bill to retry.';
  }
@@ -178,9 +179,9 @@ async function submit(payload){
 }
 async function payBill(id,remaining){
  if(window.canOpenAdminRoute && window.canOpenAdminRoute('petty')){
-  var opened=await window.posSwitchTab('petty',document.getElementById('tabBtnCashPayments'));
+  var opened=await window.posSwitchTab('petty',byId('tabBtnCashPayments'));
   if(opened){
-   var type=document.getElementById('pvType');
+   var type=byId('pvType');
    if(type){type.value='ap_settlement';type.dispatchEvent(new CustomEvent('change',{detail:{billId:id}}));}
    else await window.openCashPayableSettlement(id);
   }
@@ -202,13 +203,13 @@ async function paySingleBill(id,remaining){
 }
 // The dialog lives outside the voucher register so realtime voucher updates preserve the draft.
 window.openCashPayableSettlement=async function(initialId){
- var tab=document.getElementById('tab-petty'),actor=window.__accazaAuthz&&window.__accazaAuthz.uid;
+ var tab=byId('tab-petty'),actor=window.__accazaAuthz&&window.__accazaAuthz.uid;
  function active(){return actor&&window.__accazaAuthz&&window.__accazaAuthz.uid===actor&&allowed()&&tab&&tab.style.display!=='none'&&window.canOpenAdminRoute('petty');}
- if(!active()||document.getElementById('apPaymentDialog'))return;
+ if(!active()||byId('apPaymentDialog'))return;
  var a=api(),dialog=document.createElement('dialog');
- dialog.id='apPaymentDialog';dialog.className='pz-card';dialog.style.cssText='width:min(44rem,94vw);max-height:88vh;margin:auto;padding:1.25rem;border:1px solid #b9aa95;border-radius:12px;color:#24312a;box-sizing:border-box';
+ dialog.id='apPaymentDialog';dialog.className='pz-card';
  dialog.setAttribute('aria-labelledby','apPaymentTitle');
- dialog.innerHTML='<form><h2 id="apPaymentTitle">Payment of Accounts Payable</h2><label class="pz-lbl">Supplier<select class="pz-in" name="supplier" required></select></label><div data-bills></div><button class="pz-btn sec" type="button" data-more hidden>Load more open bills</button><p role="status"></p><div style="display:flex;gap:.5rem;justify-content:flex-end"><button type="button" class="pz-btn sec" data-close>Cancel</button><button class="pz-btn" type="submit" disabled>Review payment</button></div></form>';
+ dialog.innerHTML='<form><h2 id="apPaymentTitle">Payment of Accounts Payable</h2><label class="pz-lbl">Supplier<select class="pz-in" name="supplier" required></select></label><div data-bills></div><button class="pz-btn sec" type="button" data-more hidden>Load more open bills</button><p role="status"></p><div class="ap-dialog-actions"><button type="button" class="pz-btn sec" data-close>Cancel</button><button class="pz-btn" type="submit" disabled>Review payment</button></div></form>';
  document.body.appendChild(dialog);dialog.showModal();
  var form=dialog.querySelector('form'),supplier=form.elements.supplier,list=form.querySelector('[data-bills]'),status=form.querySelector('[role=status]'),more=form.querySelector('[data-more]'),review=form.querySelector('[type=submit]');
  var bills=new Map(),draft=new Map(),next=null,loading=false,preparing=false;
@@ -231,7 +232,7 @@ window.openCashPayableSettlement=async function(initialId){
   list.replaceChildren();
   bills.forEach(function(b,id){
    if(supplierKey(b)!==supplier.value)return;
-   var row=document.createElement('div');row.style.cssText='display:grid;grid-template-columns:1fr 7rem;gap:.5rem;align-items:center;padding:.65rem 0;border-bottom:1px solid #ddd3c5';
+   var row=document.createElement('div');
    var label=document.createElement('label'),box=document.createElement('input'),amount=document.createElement('input');
    box.type='checkbox';box.checked=draft.has(id);
    label.append(box,' '+(billReference(b)||b.purchaseInvoiceId||id)+' · '+(b.due||'No due date')+' · '+money(balance(b)));
@@ -307,5 +308,5 @@ async function reverse(id,paymentId,payment){
  await window.AccazaFormDialog.run({title:payment.batchId?'Reverse bill allocation':'Reverse payment',subtitle:payment.batchId?'This restores the selected payment amount to this bill’s outstanding balance.':'',submitLabel:'Reverse',fields:[{name:'date',label:'Date',type:'date',required:true,value:today()},{name:'ref',label:'Reference',type:'text',required:true,value:payment.reference||''},{name:'reason',label:'Reason',type:'textarea',required:true}]},function(v){return submit({action:payment.batchId?'reverse_payable_batch_payment':'reverse_payable_payment',documentId:id,paymentId:paymentId,date:v.date,ref:v.ref.trim(),reason:v.reason.trim()});});await detail(id);
  }catch(e){if(!String(e.code||e).includes('cancelled'))alert('Reversal failed: '+(e.message||e));}
 }
-window.__accazaRegisterModule('payables',function(tab){if(tab!=='payables'||!allowed())return;root=document.getElementById('adminPayablesRoot');mode='open';cursor=null;load(false);});
+window.__accazaRegisterModule('payables',function(tab){if(tab!=='payables'||!allowed())return;root=byId('adminPayablesRoot');mode='open';cursor=null;load(false);});
 })();
