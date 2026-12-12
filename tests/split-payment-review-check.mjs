@@ -17,6 +17,37 @@ for (const status of ['pending','cashier_verified']) {
 }
 assert.match(context.paymentReviewDetails({payments:[{method:'Cash',amount:1},{method:'Bank',amount:2,ref:'<ref>'}]}),/Receiving account not recorded.*&lt;ref&gt;/);
 assert.equal(context.paymentReviewDetails({payment:'Cash',total:5}), 'Cash');
+context.cashAccountsMap={};
+const saved={method:'Bank Transfer · Union Bank',paymentMethod:'Bank Transfer',receivingAccountId:'bank',receivingAccountName:'Union Bank',amount:235,ref:'0273'};
+context.ordersMap={sale:{...order,total:235,paymentStatus:'cashier_verified',payments:[saved]}};
+const review=context.pendingPanel();
+assert.match(review,/Receiving account: Union Bank/);
+assert.equal(review.match(/data-account="bank"/g)?.length,2,'single and bulk validation retain checkout ID');
+assert.match(context.paymentReviewDetails({payments:[{...saved,receivingAccountName:''}]}),/Receiving account: bank/);
+context.cashAccountsMap={other:{name:'Other',feedMethods:['Bank Transfer']}};
+assert.equal(context.payVerifyMappedAccount({...saved,receivingAccountId:''}),'','a name without ID must not validate against another account');
+assert.equal(context.payVerifyQueueAccount({accountIds:['bank'],methods:'Bank Transfer'}),'bank');
+assert.equal(context.payVerifyQueueAccount({accountIds:['bank','other'],methods:'Bank Transfer'}),'');
+assert.equal(context.payVerifyQueueAccount({accountIds:['asset:unmapped_payment:bank'],methods:'Bank Transfer'}),'');
+assert.equal(context.payVerifyQueueAccount({methods:'Bank Transfer'}),'other');
+context.window={};
+vm.runInContext(fs.readFileSync('src/admin/register/52-payment-verification.js','utf8'),context);
+let reads=0,form,payload;
+Object.assign(context,{
+  cashAccountsMap:{},window:{__accazaAuthz:{role:'manager'}},
+  payVerifyLoadOrder:async()=>({...context.ordersMap.sale,paymentPostingMode:'receiving_account'}),
+  directRows:o=>o.payments,paymentReviewAmount:o=>o.total,
+  A:()=>({ref:(_,path)=>path,get:async path=>{assert.equal(path,'cfAccounts');reads++;return {val:()=>({bank:{name:'Union Bank'}})};},
+    managerApproval:async()=>({approvalId:'approved'}),processOrderAdjustment:async data=>{payload=data;}}),
+  F:()=>({run:async options=>{form=options;}})
+});
+await context.payVerifyRun('sale',null,null,false,{accountId:'bank',method:saved.method,amount:235,reference:'0273'},true);
+assert.equal(payload.expectedPayment.accountId,'bank');
+assert.equal(payload.receivingAccountId,'');
+assert.equal(reads,0);
+await context.payVerifyRun('sale',null,null,true);
+assert.equal(reads,1);
+assert.equal(form.fields[0].options[1].label,'Union Bank');
 console.log('split-payment-review-check: ok');
 
 await import('./bulk-payment-ui-check.mjs');

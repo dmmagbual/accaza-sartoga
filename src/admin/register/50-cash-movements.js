@@ -25,14 +25,24 @@ function paymentReviewDetails(o){
   var rows=paysOf(o);
   if(rows.length===1&&String(rows[0].method||'').toLowerCase()==='cash')return esc(o.payment||'Cash');
   return rows.map(function(p){
-    var method=String(p.paymentMethod||p.method||'—'),account=((cashAccountsMap[payVerifyMappedAccount(p)]||{}).name)||'',cash=method.trim().toLowerCase()==='cash';
+    var method=String(p.paymentMethod||p.method||'—'),cash=method.trim().toLowerCase()==='cash';
+    var id=payVerifyMappedAccount(p),savedName=String(p.receivingAccountName||'').trim();
+    var account=savedName||(cashAccountsMap[id]||{}).name||id;
+    if(savedName&&!id)account+=' (ID missing)';
     return '<div>'+esc(method)+' · '+peso(p.amount)+(cash?'':(' · '+(account?'Receiving account: '+esc(account):'Receiving account not recorded')))+(p.ref?' · Ref '+esc(p.ref):'')+'</div>';
   }).join('');
 }
 function payVerifyMappedAccount(row){
-  if(row.receivingAccountId)return cashAccountsMap[row.receivingAccountId]?row.receivingAccountId:'';
+  if(row.receivingAccountId)return String(row.receivingAccountId).trim();
+  if(String(row.receivingAccountName||'').trim())return '';
   var method=String(row.paymentMethod||row.method||'').trim().toLowerCase(),matches=Object.keys(cashAccountsMap||{}).filter(function(id){var account=cashAccountsMap[id]||{};return account.active!==false&&String(account.type||'').toLowerCase()!=='cash'&&(account.feedMethods||[]).some(function(m){return String(m).trim().toLowerCase()===method;});});
   return matches.length===1?matches[0]:'';
+}
+function payVerifyQueueAccount(row){
+  var ids=row.accountIds||[];
+  if(!ids.length)return payVerifyMappedAccount({method:row.methods});
+  if(ids.length!==1||String(ids[0]).indexOf('asset:unmapped_payment:')===0)return '';
+  return String(ids[0]||'').trim();
 }
 function payVerifySnapshotAttrs(o){var rows=paysOf(o).filter(function(p){var m=String(p.method||'').trim().toLowerCase();return m&&m!=='cash'&&m!=='grabfood'&&m!=='foodpanda';}),row=rows[0]||{},account=rows.length===1?payVerifyMappedAccount(row):'',amount=rows.reduce(function(sum,p){return sum+(Number(p.amount)||0);},0);return 'data-account="'+esc(account)+'" data-amount="'+esc(amount)+'" data-method="'+esc(row.method||'')+'" data-reference="'+esc(row.ref||'')+'"';}
 function pendingPanel(){
