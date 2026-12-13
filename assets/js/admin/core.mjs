@@ -5,8 +5,8 @@ import{requestManagerApproval}from"./manager-approval.mjs";
 import{installPortalAuth}from"./portal-auth.mjs";
 import{createOrderAdmin,shouldAlertOrder}from"./admin-orders.mjs?v=769";
 import{archiveOutcome}from"./order-display.mjs";
-import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=787";
-import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=787";
+import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=788";
+import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=788";
 import{createCustomerRegistry}from"./customer-registry.mjs";
 import{createReservationManager}from"./reservations.mjs";
 import{createAppCustomerSession}from"./app-customer-session.mjs";
@@ -109,6 +109,7 @@ window.__accaza={
   archiveActivityLog:function(){return archiveActivityLogCall({});},
   syncOfflinePosSale:function(command){return callables.syncOfflinePosSale(command);},
   managePosStaffIdentity:function(command){return callables.managePosStaffIdentity(command);},
+  managePosEvent:function(command){return callables.managePosEvent(command);},
   openLinkedPosShift:function(command){return callables.openLinkedPosShift(command);},
   recordPlatformCatchup:function(command){return callables.recordPlatformCatchup(command);},
   correctPlatformPresettlement:function(command){return callables.correctPlatformPresettlement(command);},

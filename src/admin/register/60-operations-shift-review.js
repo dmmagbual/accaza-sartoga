@@ -21,7 +21,7 @@ function renderOps(){
   html+='</div>';
   html+=shiftCardHtml();
   // HELD ORDERS
-  var held=Object.keys(heldMap).map(function(k){return Object.assign({id:k},heldMap[k]);}).sort(function(a,b){return(b.ts||0)-(a.ts||0);});
+  var held=Object.keys(heldMap).filter(function(k){return (heldMap[k].registerId||'')===(window.posRegisterId||'');}).map(function(k){return Object.assign({id:k},heldMap[k]);}).sort(function(a,b){return(b.ts||0)-(a.ts||0);});
   if(held.length){
     html+='<div class="az-sec">Held orders ('+held.length+')</div><div class="pz-card">'+held.map(function(h){var n=Object.keys(h.cart||{}).length;return '<div style="display:flex;justify-content:space-between;align-items:center;padding:0.35rem 0;border-bottom:1px solid var(--cd);font-size:0.83rem;"><span>'+n+' item(s)'+(h.note?' · '+esc(h.note):'')+' · '+new Date(h.ts).toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'})+'</span><span><button class="pz-btn ok" style="padding:0.2rem 0.6rem;" data-recall="'+h.id+'">Recall</button> <button class="pz-btn warn" style="padding:0.2rem 0.5rem;" data-hdisc="'+h.id+'">✕</button></span></div>';}).join('')+'</div>';
   }

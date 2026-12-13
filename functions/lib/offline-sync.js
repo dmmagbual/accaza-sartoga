@@ -62,14 +62,18 @@ function posTotalCheck(raw, total, lines) {
   const ok = linesOk && Math.abs(difference) <= .51;
   return {ok, linesTotal, subtotal, expectedTotal, difference, linesOk};
 }
-function applyDrawerDelta(row, transactionId, delta, now, actor) {
+function applyDrawerDelta(row, transactionId, delta, now, actor, cashAmount) {
   if (!row || typeof row !== "object") return row;
   if(row.status==='closed')return;
+  if(Number(row.releasePending?.until)>Date.now())throw new HttpsError('aborted','Café float release in progress. Retry this queued sale shortly.');
   const applied = Object.assign({}, row.offlineSyncApplied || {});if (applied[transactionId]) return row;
   // Till count rule (Danilo, 3 Nov 2026): the cash already moved, so the note/coin count always
   // takes the sale. A count below zero means the POS count is out of date; Operations shows a
   // recount task until the drawer is recounted. The sale is never refused over the count.
   const drawer = Object.assign({}, row.drawer || {});for(const key of Object.keys(delta)){drawer[key]=Number(drawer[key]||0)+delta[key];}
+  if(row.registerId&&Number.isFinite(cashAmount)){
+    row.untrackedCash=Math.round((Number(row.untrackedCash||0)+cashAmount-drawerDeltaValue(delta))*100)/100;
+  }
   applied[transactionId] = {at: now, by: actor.uid};return Object.assign({}, row, {drawer, offlineSyncApplied: applied});
 }
 // A dedicated gate avoids transacting the entire (frequently updated) shift.
@@ -193,6 +197,7 @@ async function syncOfflinePosSaleCommand(ctx) {
     if (saleTime !== clientTime) saleTimeOverride = {timestamp: saleTime, clientTimestamp: clientTime || null, timestampAdjusted: true};
   }
   if(!seller)throw new HttpsError('permission-denied',`This sale belongs to ${ownedShift.staff||'another cashier'}'s shift. Join the shift before ringing sales.`);
+  if(!existing&&ownedShift.registerId)require('./event-register').validateLines(ownedShift,lines);
   let qrTicket=null,qrGateRef=null,qrSaleSaved=false;
   const syncToken=await claimShiftSync(db,shiftId,transactionId,now);
   try {
@@ -232,17 +237,17 @@ async function syncOfflinePosSaleCommand(ctx) {
     if(platform||channel!=="instore"||direct.length!==1||payments.length!==1)throw new HttpsError("failed-precondition","A pre-completion cash refund requires one verified in-store GCash, Maya, or bank payment.");
     if(!(refund>0)||Math.abs(paid-total-refund)>.009||Math.abs(cashRefund-refund)>.009||money(raw.refundAmount)!==0)throw new HttpsError("invalid-argument","Confirmed payment, corrected sale, and cash refund do not reconcile.");
     if(verificationPolicy!==PaymentVerification.CASHIER_MANAGER||raw.cashierVerificationIntent!==true||prepaid.refundMethod!=="Cash"||prepaid.shiftId!==shiftId)throw new HttpsError("failed-precondition","Verify the electronic receipt and current shift before completing this refund.");
-    const active=(await db.ref("/posActiveShift").get()).val()||null,shiftRow=(await db.ref(`/shifts/${shiftId}`).get()).val()||null;if(!handover&&(!active||!shiftRow||active.id!==shiftId||active.status==="closed"||shiftRow.status==="closed"))throw new HttpsError("failed-precondition","The POS shift changed. Recheck the order before returning cash.");prepaidShiftApplied=!!(shiftRow.offlineSyncApplied&&shiftRow.offlineSyncApplied[transactionId]);
+    const active=(await db.ref(require("./event-register").activePath(shiftId)).get()).val()||null,shiftRow=(await db.ref(`/shifts/${shiftId}`).get()).val()||null;if(!handover&&(!active||!shiftRow||active.id!==shiftId||active.status==="closed"||shiftRow.status==="closed"))throw new HttpsError("failed-precondition","The POS shift changed. Recheck the order before returning cash.");prepaidShiftApplied=!!(shiftRow.offlineSyncApplied&&shiftRow.offlineSyncApplied[transactionId]);
     if(posSettings.denomTracking){if(Math.abs(drawerDeltaValue(delta)+refund)>.009)throw new HttpsError("invalid-argument","Cash refund denominations must equal the refund amount.");if(!prepaidShiftApplied)for(const key of Object.keys(delta))if(-Number(delta[key]||0)>Number((shiftRow.drawer||{})[key]||0))throw new HttpsError("failed-precondition","The drawer no longer has the selected refund denominations.");}
     if(Object.values(delta).some((qty)=>qty>0))throw new HttpsError("invalid-argument","A GCash overpayment refund cannot add cash to the drawer.");
-    if(!handover&&!existing&&!prepaidShiftApplied&&ctx.availableCash){const cash=await ctx.availableCash(db);if(refund>money(cash.available)+.009)throw new HttpsError("failed-precondition",`Refund exceeds register cash available above the protected float by ${money(refund-cash.available).toFixed(2)}.`);}
+    if(!handover&&!existing&&!prepaidShiftApplied&&ctx.availableCash){const cash=active.registerId?{available:Math.max(0,drawerDeltaValue(active.drawer)+Number(active.untrackedCash||0)-Number(active.openingFloat||0))}:await ctx.availableCash(db);if(refund>money(cash.available)+.009)throw new HttpsError("failed-precondition",`Refund exceeds register cash available above the protected float by ${money(refund-cash.available).toFixed(2)}.`);}
     prepaid.reason=reason;prepaid.customerAcknowledgement=ack;prepaid.amount=refund;prepaid.paidAmount=paid;
   }
   const paymentControl = platform || !direct.length ? {paymentStatus: "confirmed"} : verificationPolicy === PaymentVerification.MANAGER_ONLY ? {paymentStatus: "pending", paymentVerificationPolicy: verificationPolicy} : {paymentStatus: "cashier_verified", paymentVerificationPolicy: verificationPolicy, cashierVerifiedAt: now, cashierVerifiedBy: actor.uid, cashierVerifiedRole: actor.role, cashierVerifiedAmount: money(direct.reduce((sum, row) => sum + money(row.amount), 0))};
   // Platform sales always carry an explicit settlement state so receivable readers can
   // use the indexed "unsettled" subset instead of downloading every archived order.
   const settlementDefault = platform && !raw.settlementStatus ? {settlementStatus: "unsettled"} : {};
-  const order = Object.assign({}, raw, settlementDefault, paymentControl, saleTimeOverride, {id: orderId, shiftId, total, lineItems: lines, clientTxnId: transactionId, syncState: "synced", syncedAt: existing && existing.syncedAt ? existing.syncedAt : now, syncedByUid: actor.uid, soldByUid: seller.uid, soldByStaffId: seller.staffId, soldBy: seller.staff, soldByRole: seller.role, recoveredBy: ctx.recovery ? ctx.recovery.managerUid : null, schemaVersion: Math.max(2, Number(raw.schemaVersion) || 0)}); delete order.cashierVerificationIntent;delete order.qrTicketClaimToken;
+  const order = Object.assign({}, raw, settlementDefault, paymentControl, saleTimeOverride, {id: orderId, shiftId, total, lineItems: lines, clientTxnId: transactionId, syncState: "synced", syncedAt: existing && existing.syncedAt ? existing.syncedAt : now, syncedByUid: actor.uid, soldByUid: seller.uid, soldByStaffId: seller.staffId, soldBy: seller.staff, soldByRole: seller.role, recoveredBy: ctx.recovery ? ctx.recovery.managerUid : null, schemaVersion: Math.max(2, Number(raw.schemaVersion) || 0)}); require("./event-register").stamp(order,ownedShift); delete order.cashierVerificationIntent;delete order.qrTicketClaimToken;
   delete order.paymentPostingMode;
   if (existing) {
     if (existing.paymentPostingMode === PaymentVerification.RECEIVING_ACCOUNT) order.paymentPostingMode = existing.paymentPostingMode;
@@ -269,9 +274,10 @@ async function syncOfflinePosSaleCommand(ctx) {
     try{await db.ref().update(writes);}catch(error){let committed=false;try{committed=(await db.ref(`/orders/${orderId}`).get()).exists();}catch(ignored){}if(!committed){await Handover.recordVoidedInvoice(db,stamp,orderId,"pos_sale_not_saved",Date.now()).catch(()=>null);await db.ref(`/offlinePosSync/${transactionId}`).transaction((row)=>row&&row.stampToken===stampToken?Object.assign({},row,{state:"pending",stampingAt:null,stampToken:null}):row,undefined,false).catch(()=>null);throw error;}}
     qrSaleSaved=!!qrTicket;}
   if(!shiftResult&&lateClosed){await db.ref(`/shifts/${shiftId}/lateRecoveredSales/${transactionId}`).update({orderId,at:now,by:(ctx.recovery&&ctx.recovery.managerUid)||actor.uid});shiftResult={committed:true,snapshot:{exists:()=>true}};}
-  if(!shiftResult)shiftResult = await db.ref(`/shifts/${shiftId}`).transaction((row) => applyDrawerDelta(row, transactionId, delta, now, actor), undefined, false);
+  const boothCash=ownedShift.registerId?(raw.payments||[]).reduce((sum,p)=>sum+(p.method==='Cash'?Number(p.amount):0),0)+Number(raw.tipRounding||0)-Number(prepaid?.amount||0):undefined;
+  if(!shiftResult)shiftResult = await db.ref(`/shifts/${shiftId}`).transaction((row) => applyDrawerDelta(row, transactionId, delta, now, actor, boothCash), undefined, false);
   if (!shiftResult.committed || !shiftResult.snapshot.exists()) throw new HttpsError("failed-precondition", "The sale's shift is closed or missing, so its drawer could not be updated. Keep this transaction pending and contact a manager.");
-  await db.ref("/posActiveShift").transaction((row) => row && row.id === shiftId ? applyDrawerDelta(row, transactionId, delta, now, actor) : row, undefined, false);
+  await db.ref(require("./event-register").activePath(shiftId)).transaction((row) => row && row.id === shiftId ? applyDrawerDelta(row, transactionId, delta, now, actor, boothCash) : row, undefined, false);
   await db.ref(`/offlinePosSync/${transactionId}`).update({state: "synced", syncedAt: now, updatedAt: now});
   if(handover)await db.ref(`/shiftHandovers/${shiftId}/commands/${transactionId}`).update({syncedAt:now,lastError:""});
   return {transactionId, orderId, syncedAt: now, duplicate: !!existing};

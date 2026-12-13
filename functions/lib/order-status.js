@@ -126,7 +126,7 @@ async function updateOrderStatusCommand(options) {
       } else writes[`orders/${orderId}`] = updatedOrder;
     }
     if (typeof shouldProjectOrder === "function" && typeof activeOrderProjection === "function") {
-      const activeShift = (await db.ref("/posActiveShift").get()).val() || null;
+      const activeShift = (await db.ref(require("./event-register").activePath(updatedOrder.shiftId)).get()).val() || null;
       writes[`activeOrders/${orderId}`] = shouldProjectOrder(updatedOrder, activeShift) ? activeOrderProjection(updatedOrder) : null;
     }
     if (updatedOrder.ownerUid) writes[`customerOrders/${updatedOrder.ownerUid}/${orderId}/status`] = targetStatus;

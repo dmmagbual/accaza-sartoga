@@ -107,7 +107,7 @@ console.log('cash change check passed');
   for(const bad of [{b20:2},{b100:-1},{b100:1.5},{b100:'x'},{b100:{n:1}}])assert.throws(()=>posOpenCountMap(bad),/Opening cash count/);
   assert.match(src,/const counts = posOpenCountMap\(data\.openCount\)/);
   const rules=read('database.rules.json');
-  for(const k of keys)assert.equal(rules.split(`newData.child('openCount/${k}').val() === data.child('openCount/${k}').val()`).length-1,2,k);
+  for(const k of keys)assert.equal(rules.split(`newData.child('openCount/${k}').val() === data.child('openCount/${k}').val()`).length-1,3,k);
   assert.doesNotMatch(rules,/newData\.child\('openCount'\)\.val\(\) === data\.child\('openCount'\)\.val\(\) && newData\.child\('floatMode'\)/);
 }
 console.log('opening drawer count: denominations ok');

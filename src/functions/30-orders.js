@@ -112,11 +112,14 @@ async function rebuildActiveOrders(db, force = false) {
   const ordersSnap = /* download-ok: bounded live orders only (archived at shift close), swept at most every six hours */await db.ref("/orders").get();
   const orders = ordersSnap.val() || {};
   const existing = activeSnap.val() || {};
+  const openEvents=new Set();
+  const eventIds=[...new Set(Object.values(orders).map(o=>o.shiftId).filter(id=>/^SH-R[0-9a-f]{12}-/.test(id)))];
+  for(const id of eventIds)if((await db.ref(EventRegister.activePath(id)+'/id').get()).val()===id)openEvents.add(id);
   const activeShift = activeShiftSnap.val() || null;
   const writes = {};
   let kept = 0;
   Object.keys(orders).forEach((id) => {
-    if (shouldProjectOrder(orders[id], activeShift, now)) {
+    if (shouldProjectOrder(orders[id], openEvents.has(orders[id].shiftId)?{id:orders[id].shiftId}:activeShift, now)) {
       writes[`activeOrders/${id}`] = activeOrderProjection(orders[id]);
       kept++;
     } else if (archivesWhenNotLive(orders[id])) {
@@ -126,7 +129,7 @@ async function rebuildActiveOrders(db, force = false) {
     }
   });
   Object.keys(existing).forEach((id) => {
-    if (!Object.prototype.hasOwnProperty.call(orders, id) || !shouldProjectOrder(orders[id], activeShift, now)) writes[`activeOrders/${id}`] = null;
+    if (!Object.prototype.hasOwnProperty.call(orders, id) || !shouldProjectOrder(orders[id], openEvents.has(orders[id].shiftId)?{id:orders[id].shiftId}:activeShift, now)) writes[`activeOrders/${id}`] = null;
   });
   writes["systemMaintenance/activeOrdersLastSweep"] = now;
   await db.ref().update(writes);
@@ -227,9 +230,17 @@ function packageEligibleServer(pkg, line) {
   const eligibleItems = listFromFirebase(pkg.eligibleItems).map(String);
   return (pkg.eligibleCat && line.cat === pkg.eligibleCat) || eligibleItems.includes(line.itemKey);
 }
-function priceOrderLinesServer(rawLines, menuItems, optionGroups, availability, packages) {
+function priceOrderLinesServer(rawLines, menuItems, optionGroups, availability, packages, eventMenu) {
   if (!Array.isArray(rawLines) || !rawLines.length || rawLines.length > 60) throw new HttpsError("invalid-argument", "Order must contain between 1 and 60 lines.");
   const lines = rawLines.map((line) => priceLineServer(line, menuItems, optionGroups, availability));
+  if(eventMenu){
+    const menu=JSON.parse(eventMenu);
+    for(const line of lines){
+      const product=menu[line.itemKey];
+      line.unitTotal=Financial.money(product?.prices?.[line.size||'S']+line.optLabels.reduce((sum,k)=>sum+Number(product?.extras?.[k]),0));
+    }
+    EventRegister.validateLines({eventMenu},lines);
+  }
   const totalQty = lines.reduce((sum, line) => sum + line.qty, 0);
   if (totalQty > 100) throw new HttpsError("invalid-argument", "Order quantity is too large.");
   let total = 0;
@@ -646,7 +657,7 @@ exports.syncActiveOrderProjection = onValueWritten(
       await db.ref(`/activeOrders/${orderId}`).remove();
       return;
     }
-    const activeShift = (await db.ref("/posActiveShift").get()).val() || null;
+    const activeShift = (await db.ref(/^SH-R[0-9a-f]{12}-/.test(order.shiftId)?EventRegister.activePath(order.shiftId):'/posActiveShift').get()).val() || null;
     if (shouldProjectOrder(order, activeShift)) {
       await db.ref(`/activeOrders/${orderId}`).set(activeOrderProjection(order));
       // Trigger runs can finish out of order. Archiving writes the claim and then deletes the

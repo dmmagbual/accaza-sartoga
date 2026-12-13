@@ -26,7 +26,8 @@ var tries=0,iv=setInterval(function(){if(window.__accaza){clearInterval(iv);init
 function init(){
   var a=A();
   a.subscribe('posStaff',function(s){staffList=s.val()||{};if(isTab('ops'))renderOps();if(isTab('possettings'))renderPosSettings();});
-  a.subscribe('posActiveShift',function(s){activeShift=s.val()||null;window.__posShift=activeShift;if(window.__refreshWorkspaceStatus)window.__refreshWorkspaceStatus();if(window.__refreshOverviewCommand)window.__refreshOverviewCommand();if(window.__pos)window.__pos.render();if(isTab('ops'))renderOps();});
+  a.subscribe('posEventRegisters',function(s){window.posEventRegisters=s.val()||{};showRegisterBars();if(window.posRegisterId&&window.__pos&&window.__pos.refreshEventMenu)window.__pos.refreshEventMenu();},{scopes:['ops','pos','possettings']});
+  a.subscribe(window.posRegisterPath,function(s){activeShift=s.val()||null;window.__posShift=activeShift;eventDrawerReady=true;showRegisterBars();if(window.posRegisterId&&window.__pos&&window.__pos.refreshEventMenu)window.__pos.refreshEventMenu();if(window.__refreshWorkspaceStatus)window.__refreshWorkspaceStatus();if(window.__refreshOverviewCommand)window.__refreshOverviewCommand();if(window.__pos)window.__pos.render();if(isTab('ops'))renderOps();},{critical:true});
   a.subscribe('shifts',function(s){shiftsMap=s.val()||{};if(isTab('ops'))renderOps();});
   a.subscribe('activityLog',function(s){activityMap=s.val()||{};if(isTab('ops'))renderOps();});
   a.subscribe('heldOrders',function(s){heldMap=s.val()||{};if(isTab('ops'))renderOps();});
@@ -59,6 +60,219 @@ window.__posVerify=function(oid){verifyPayment(oid);};
 window.__accazaRegisterModule('register',function(name){ if(name==='ops')renderOps(); if(name==='possettings'){renderPosSettings();} if(name==='companyinfo'){renderCompanyInfo();} if(name==='taxcompliance'){renderTaxCompliance();} if(name==='discrepancy')renderDiscrepancies(); if(name==='petty')renderPetty(); });
 
 function staffArr(){return Object.keys(staffList).map(function(k){return Object.assign({id:k},staffList[k]);}).sort(function(a,b){return(a.name||'').localeCompare(b.name||'');});}
+// A register is bound to the page for its lifetime. A second tab must never
+// silently redirect an in-progress drawer or an offline sale.
+var eventDrawerReady=false;
+window.posRegisterId='';
+try{
+  var savedRegister=window.localStorage.getItem('accazaEventRegister');
+  if(/^R[0-9a-f]{12}$/.test(savedRegister||''))window.posRegisterId=savedRegister;
+}catch(_){}
+window.posRegisterPath=window.posRegisterId?'posEventActive/'+window.posRegisterId:'posActiveShift';
+window.posEventRegisters={};
+
+function eventUser(){return (window.__accazaAuthz||{}).uid||(A().currentUser||{}).uid;}
+function eventAssigned(r){
+  return Object.keys(r.staffIds||{}).some(function(id){return r.staffIds[id]&&staffList[id]&&eventUser()&&staffList[id].accountUid===eventUser();});
+}
+function eventLabel(r){return r.eventName+' · '+r.registerName;}
+function showRegisterBars(){
+  var id=window.posRegisterId,r=window.posEventRegisters[id]||activeShift;
+  var label=!id?'Main café':r&&r.eventName?eventLabel(r):'Event register · '+id;
+  ['opsRoot','posRoot'].forEach(function(target){
+    var root=document.getElementById(target);
+    if(!root||!root.parentNode||!root.parentNode.insertBefore)return;
+    var bar=document.getElementById(target+'Register');
+    if(!bar){
+      bar=document.createElement('div');
+      bar.id=target+'Register';
+      bar.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;margin-bottom:.7rem;padding:.45rem .75rem;border-radius:9px;color:#fff;background:'+(id?'#245d3b':'#503529');
+      bar.innerHTML='<strong></strong><button type="button" class="pz-btn sec">Events &amp; registers</button>';
+      bar.querySelector('button').onclick=showEventRegisters;
+      root.parentNode.insertBefore(bar,root);
+    }
+    bar.querySelector('strong').textContent=label+(activeShift?' · '+activeShift.staff:'');
+  });
+}
+function eventSwitchBlock(){
+  if(!eventDrawerReady||!eventUser()||window.__online===false||navigator.onLine===false)return 'Connect and wait for the register to load before switching.';
+  var crew=activeShift&&activeShift.crew&&activeShift.crew[eventUser()];
+  if(activeShift&&(!activeShift.accountUid||activeShift.accountUid===eventUser()||(crew&&!crew.leftAt)))return 'Close or leave your current shift before switching registers.';
+  var pos=window.__pos;
+  if(pos&&(pos.hasItems()||pos.busy()))return 'Finish the current sale before switching registers.';
+}
+async function selectEventRegister(id){
+  var reason=eventSwitchBlock();
+  if(reason)throw new Error(reason);
+  if(!window.AccazaOfflineQueue||!window.AccazaOfflineQueue.summary)throw new Error('Cannot check the offline queue. Stay on this register.');
+  var queue=await window.AccazaOfflineQueue.summary();
+  if(!Array.isArray(queue.rows)||queue.rows.some(function(row){return row.status!=='synced';}))throw new Error('Sync all pending sales before switching registers.');
+  reason=eventSwitchBlock();
+  if(reason)throw new Error(reason);
+  if(id)window.localStorage.setItem('accazaEventRegister',id);
+  else window.localStorage.removeItem('accazaEventRegister');
+  window.location.reload();
+}
+function eventMenuRows(unavailable){
+  var menu=A().menuItemsMap||{};
+  return Object.keys(menu).filter(function(k){return menu[k]&&menu[k].name;}).sort(function(a,b){return menu[a].name.localeCompare(menu[b].name);}).map(function(k){
+    var input=unavailable?'<input type="checkbox" name="out" value="'+esc(k)+'" '+(unavailable[k]?'checked':'')+'>':
+      '<input type="number" step="0.01" min="0.01" data-price="'+esc(k)+'" placeholder="Standard" style="width:8em">';
+    return '<label style="display:flex;justify-content:space-between;align-items:center;gap:1em;padding:.3em 0">'+esc(menu[k].name)+input+'</label>';
+  }).join('');
+}
+function eventSetupForm(r){
+  var staff=Object.keys(staffList).filter(function(k){return staffList[k].accountUid;}).map(function(k){
+    return '<label style="display:block"><input type="checkbox" name="staff" value="'+esc(k)+'"> '+esc(staffList[k].name)+'</label>';
+  }).join('');
+  var today=window.AccazaDate.key();
+  return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:.75rem">'+
+    (r?'<strong>'+esc(r.eventName)+'<br>'+esc(r.start)+' – '+esc(r.end)+'</strong>':
+    '<label>Event name<input name="eventName" required maxlength="80"></label><label>Venue<input name="venue" maxlength="80" required></label>'+
+    '<label>Start date<input name="start" type="date" value="'+today+'" required></label><label>End date<input name="end" type="date" value="'+today+'" required></label>')+
+    '<label>Register name<input name="registerName" placeholder="Booth 01" maxlength="60" required></label>'+
+    '<label>Opening float (₱)<input type="number" name="openingFloat" required min="0" step=".01" value="'+esc(fixedFloatCfg||0)+'"></label>'+
+    '<label>Float source<select name="floatSource"><option value="cash">Cash on Hand</option><option value="undeposited">Undeposited Collection</option></select></label>'+
+    '<label>Menu pricing<select name="mode"><option value="standard">Standard café prices</option><option value="fixed">Fixed increase (₱)</option><option value="percent">Percentage increase (%)</option><option value="custom">Custom prices</option></select></label>'+
+    '<label hidden id="eventAmount">Increase<input name="amount" type="number" min=".01" step=".01"></label></div>'+
+    '<fieldset hidden id="eventPrices"><legend>Base prices in pesos · leave blank for standard</legend>'+(eventMenuRows()||'Open POS to load the product menu.')+'</fieldset>'+
+    '<fieldset><legend>Assigned staff</legend>'+(staff||'Link staff accounts in POS Settings first.')+'</fieldset>';
+}
+function eventCreateRequest(form,r){
+  var values=new FormData(form),mode=values.get('mode'),prices={},staffIds={};
+  values.getAll('staff').forEach(function(k){staffIds[k]=true;});
+  if(!Object.keys(staffIds).length)throw new Error('Assign at least one cashier.');
+  if(mode==='custom'){
+    form.querySelectorAll('[data-price]').forEach(function(input){if(input.value)prices[input.dataset.price]=Number(input.value);});
+    if(!Object.keys(prices).length)throw new Error('Enter at least one custom price.');
+  }
+  var data={action:'create',registerName:values.get('registerName').trim(),staffIds:staffIds,openingFloat:Number(values.get('openingFloat')),floatSource:values.get('floatSource'),
+    pricing:{mode:mode,amount:Number(values.get('amount'))||0,prices:prices}};
+  ['eventName','venue','start','end'].forEach(function(k){data[k]=r?r[k]:values.get(k).trim();});
+  if(r)data.eventId=r.eventId;
+  if(data.end<data.start)throw new Error('Choose an end date on or after the start date.');
+  return data;
+}
+
+function showEventRegisters(){
+  var dialog=document.createElement('dialog'),manager=payVerifyIsManager();
+  dialog.setAttribute('aria-labelledby','eventHeading');
+  dialog.style.cssText='width:min(92vw,620px);max-height:88vh;overflow:auto;border:0;border-radius:14px;color:#38291f;padding:1.2rem;box-shadow:0 14px 64px #22170d55';
+  document.body.appendChild(dialog);
+  dialog.onclose=function(){dialog.remove();};
+  function button(text,action,id){
+    return '<button type="button" class="pz-btn sec" data-action="'+action+'" data-id="'+esc(id)+'">'+esc(text)+'</button>';
+  }
+  function list(){
+    var regs=window.posEventRegisters;
+    var html='<p>Choose a register for this device. Switching reloads the POS.</p>'+
+      (window.posRegisterId?button('Use main café','switch',''):'<strong>Current register · Main café</strong>');
+    Object.keys(regs).forEach(function(id){
+      var r=regs[id],selected=id===window.posRegisterId,assigned=eventAssigned(r);
+      if(!manager&&!assigned&&!selected)return;
+      html+='<section style="border-top:1px solid #ddd1c5;margin-top:.85rem;padding:.85rem 0"><strong>'+esc(eventLabel(r))+'</strong>'+
+        '<p>'+esc(r.venue)+' · '+esc(r.start)+' – '+esc(r.end)+'<br>Opening float '+peso(r.openingFloat)+' · '+(r.floatSource==='cash'?'Cash on Hand':'Undeposited Collection')+'</p>'+
+        '<div style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:center">';
+      if(manager)html+=button('Event results','results',r.eventId);
+      if(selected)html+='<b>Selected</b>';
+      if(r.status==='active'){
+        if(!selected&&(assigned||manager))html+=button('Use register','switch',id);
+        if(manager)html+=button('Availability','availability',id)+button('Add register','create',id)+button('End selling','pending',id);
+      }else html+='<span>Pending reconciliation</span>'+(manager?button('Complete register','complete',id):'');
+      html+='</div></section>';
+    });
+    return html+(manager?'<p>'+button('Create event','create','')+button('Recent events','history','')+'</p>':'');
+  }
+  function page(action,id){
+    var r=window.posEventRegisters[id],setup=action==='create',availability=action==='availability',editing=setup||availability;
+    var title=setup?(r?'Add register':'Create event'):availability?'Unavailable at '+eventLabel(r):'Events & registers';
+    var body=setup?eventSetupForm(r):availability?'<p>Check products to hide at this booth only.</p>'+eventMenuRows(r.unavailable||{}):list();
+    dialog.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem"><h2 id="eventHeading" style="font-size:1.2rem">'+esc(title)+'</h2>'+button('Close','close','')+'</div>'+
+      '<form>'+body+'<p role="alert" style="color:#97381d"></p>'+(editing?button('Back','back','')+' <button class="pz-btn ok" type="submit">'+(setup?'Create register':'Save availability')+'</button>':'')+'</form>';
+    dialog.scrollTop=0;
+    var form=dialog.querySelector('form'),error=form.querySelector('[role=alert]');
+    if(setup){
+      form.querySelectorAll('input:not([type=checkbox]),select').forEach(function(el){el.style.cssText+=';display:block;max-width:100%;padding:.5rem;border-radius:6px;border:1px solid #b8aa9c;box-sizing:border-box';});
+      var mode=form.elements.mode;
+      mode.onchange=function(){
+        form.querySelector('#eventAmount').hidden=!(mode.value==='fixed'||mode.value==='percent');
+        form.elements.amount.disabled=form.querySelector('#eventAmount').hidden;
+        form.elements.amount.required=!form.elements.amount.disabled;
+        form.querySelector('#eventPrices').hidden=mode.value!=='custom';
+        form.querySelector('#eventPrices').disabled=mode.value!=='custom';
+      };
+      mode.onchange();
+    }
+    async function run(task){
+      if(dialog.inert)return;
+      dialog.inert=true;
+      try{await task();dialog.close();}
+      catch(e){error.textContent=e.message||String(e);error.scrollIntoView({block:'nearest'});}
+      finally{dialog.inert=false;}
+    }
+    dialog.onclick=async function(event){
+      var b=event.target.closest('[data-action]');
+      if(!b)return;
+      var key=b.dataset.id,op=b.dataset.action;
+      if(op==='results')return run(function(){return showEventResults(key);});
+      if(op==='history'){
+        try{
+          var response=await A().managePosEvent({action:'history'}),seen={};
+          var rows=Object.values((response.data||response).registers||{}).sort(function(a,b){return b.createdAt-a.createdAt;}).filter(function(row){if(seen[row.eventId])return false;seen[row.eventId]=true;return true;});
+          form.innerHTML='<h3>Events from the 50 latest registers</h3>'+rows.map(function(row){return '<p>'+button(row.eventName+' · '+row.start,'results',row.eventId)+'</p>';}).join('')+button('Back','back','')+'<p role="alert"></p>';
+          error=form.querySelector('[role=alert]');
+        }catch(e){error.textContent=e.message;}
+        return;
+      }
+      if(op==='close')return dialog.close();
+      if(op==='switch')return run(function(){return selectEventRegister(key);});
+      if(op==='complete'||op==='pending'){
+        if(confirm((op==='complete'?'Complete reconciliation for ':'Stop new shifts at ')+eventLabel(window.posEventRegisters[key])+'?'))
+          run(function(){return A().managePosEvent({action:op,registerId:key});});
+        return;
+      }
+      page(op,key);
+    };
+    form.onsubmit=function(event){
+      event.preventDefault();
+      if(!editing||!payVerifyIsManager())return;
+      run(function(){
+        if(setup)return A().managePosEvent(eventCreateRequest(form,r));
+        if(!form.querySelector('input[name=out]'))throw new Error('Open POS to load products first.');
+        var unavailable={};
+        new FormData(form).getAll('out').forEach(function(k){unavailable[k]=true;});
+        return A().managePosEvent({action:'availability',registerId:id,unavailable:unavailable});
+      });
+    };
+  }
+  page();
+  dialog.showModal();
+}
+
+async function showEventResults(eventId){
+  const result=await A().managePosEvent({action:'results',eventId:eventId});
+  var data=result.data||result,t=data.totals,dialog=document.createElement('dialog');
+  dialog.style.cssText='width:min(94vw,680px);max-height:85vh;overflow:auto;border:none;border-radius:14px;padding:1.25rem;color:#392922';
+  document.body.appendChild(dialog);
+  dialog.onclose=function(){dialog.remove();};
+  dialog.innerHTML='<form method="dialog"><button style="float:right" class="pz-btn sec">Close</button></form><h3>Event '+esc(eventId)+'</h3>'+
+    '<p>'+t.orders+' sales · Posted net sales '+peso(t.net)+' · Recorded cost '+peso(t.cost)+'</p>'+
+    '<p>Tagged expenses '+peso(t.expenses)+'</p><h3>'+(t.unresolved?t.unresolved+' sales need posting or cost review':'Estimated contribution '+peso(t.net-t.cost-t.expenses))+'</h3>'+
+    '<p>Includes synced sales only. Review adjustments and tag each direct expense and reversal before relying on the estimate.</p>'+
+    data.shifts.map(function(s){return '<p><b>'+esc(s.register)+' · '+esc(s.staff)+'</b> · '+esc(s.status)+' · '+s.orders+' sales · '+peso(s.net)+'<br><small>'+esc(s.id)+'</small></p>';}).join('')+
+    '<h4>Direct expenses</h4>'+data.expenses.map(function(e){return '<p>'+esc(e.key)+' · '+peso(e.amount)+' <button class="pz-btn sec" data-untag="'+esc(e.key)+'">Remove tag</button></p>';}).join('')+
+    '<form id="eventCost"><input required placeholder="Posted movement ID" aria-label="Posted expense movement ID"><button class="pz-btn ok">Tag expense</button></form><p role="alert"></p>';
+  async function change(action,key){
+    if(dialog.inert)return;
+    dialog.inert=true;
+    try{await A().managePosEvent({action:action,eventId:eventId,movementId:key});await showEventResults(eventId);dialog.close();}
+    catch(e){dialog.querySelector('[role=alert]').textContent=e.message;}
+    finally{dialog.inert=false;}
+  }
+  dialog.querySelector('#eventCost').onsubmit=function(e){e.preventDefault();change('tag',this.elements[0].value.trim());};
+  dialog.querySelectorAll('[data-untag]').forEach(function(b){b.onclick=function(){change('untag',b.dataset.untag);};});
+  dialog.showModal();
+}
 
 /* ---------- denomination cash counting ---------- */
 var DENOMS=[
@@ -106,7 +320,7 @@ function saveDrawer(nd,abs){if(!activeShift)return Promise.resolve(false);var a=
     // The shift record has already changed here, so a failure on the live copy must not report
     // "nothing was changed" and must still let the caller write its swap/recount audit record.
     if(!window.__posShift||window.__posShift.id!==id)return true;
-    return a.runTransaction(a.ref(a.db,'posActiveShift/drawer'),function(cur){var n=next(cur);return n===undefined?saved:n;}).then(function(m){if(activeShift&&activeShift.id===id&&m&&m.committed)activeShift.drawer=Object.assign({},m.snapshot.val()||{});return true;},function(e){var msg=(e&&e.message)||String(e);if(window.__posLog)window.__posLog('drawer-live-copy-failed',id,msg);alert('The drawer count was saved to the shift record, but the till\'s live count did not update: '+msg+'. Tell the manager.');return true;});
+    return a.runTransaction(a.ref(a.db,(window.posRegisterPath||'posActiveShift')+'/drawer'),function(cur){var n=next(cur);return n===undefined?saved:n;}).then(function(m){if(activeShift&&activeShift.id===id&&m&&m.committed)activeShift.drawer=Object.assign({},m.snapshot.val()||{});return true;},function(e){var msg=(e&&e.message)||String(e);if(window.__posLog)window.__posLog('drawer-live-copy-failed',id,msg);alert('The drawer count was saved to the shift record, but the till\'s live count did not update: '+msg+'. Tell the manager.');return true;});
   },function(e){return fail(((e&&e.message)||String(e))+'.');}).catch(function(e){var msg=(e&&e.message)||String(e);if(window.__posLog)window.__posLog('drawer-save-after-commit',id,msg);alert('The drawer count was saved, but the screen did not finish updating: '+msg+'. Check the drawer count and tell the manager.');return true;});}
 function drawerShortOf(out){var have=drawerNow();return DENOMS.filter(function(d){return (Number(out[d.k])||0)>(Number(have[d.k])||0);}).map(function(d){return (Number(have[d.k])||0)+' × '+d.lbl;});}
 function cashSwap(done){
@@ -202,7 +416,7 @@ function computeZ(shift,sourceOrders){
   z.payOuts=(shift.payOuts||[]).reduce(function(s,x){return s+(Number(x.amount)||0);},0);
   z.expectedCash=(Number(shift.openingFloat)||0)+z.cashSales+z.tips-z.cashRefunds+z.payIns-z.payOuts;
   // Imprest: cashier retains the fixed float, remits the rest. Grab/Panda + non-cash tenders never entered cashSales, so they're already out of the cash line.
-  z.retainedFloat=(fixedFloatCfg!=null?fixedFloatCfg:(Number(shift.openingFloat)||0));
+  z.retainedFloat=shift.registerId?0:(fixedFloatCfg!=null?fixedFloatCfg:(Number(shift.openingFloat)||0));
   z.availableForHandover=Math.round((z.expectedCash+z.payOuts-z.retainedFloat)*100)/100;
   // Audit A-07 (4 Nov 2026): the same rule as the close and the server (shift-handover.js cashSnapshot):
   // cash to settle never goes below zero; a drawer under the float is a float shortfall, shown separately.
@@ -594,7 +808,7 @@ function addReplenishment(){
     if(!activeShift){alert('Recorded to the Revolving Fund. No shift is open, so no register drawer pay-out was posted.');}
     else{ var po=(activeShift.payOuts||[]).slice(); var poEntry={amount:amt,reason:'Revolving Fund replenish',type:'revolving_fund_replenishment',ts:Date.now()};
       if(denomTrackingOnR()){ var mc=makeChangeD(amt,drawerNow()); poEntry.denoms=mc.denoms; saveDrawer(subD(drawerNow(),mc.denoms)); if(!mc.ok)alert('Note: the drawer can’t provide exactly '+peso(amt)+' (short '+peso(mc.short)+'). Recorded the closest notes removed — reconcile at count.'); }
-      po.push(poEntry); a.update(a.ref(a.db,'shifts/'+activeShift.id),{payOuts:po}); a.update(a.ref(a.db,'posActiveShift'),{payOuts:po}); }
+      po.push(poEntry); a.update(a.ref(a.db,'shifts/'+activeShift.id),{payOuts:po}); a.update(a.ref(a.db,(window.posRegisterPath||'posActiveShift')),{payOuts:po}); }
   }
   window.__posLog('petty-replenish',source,peso(amt));
   }).catch(function(e){alert('The replenishment was NOT recorded and no drawer pay-out was posted: '+((e&&e.message)||e));});
@@ -704,7 +918,7 @@ function cashMove(dir){
     if(denom){var rd=denomRead('cmDenom'); amt=rd.total; counts=rd.counts;} else { amt=Number(mask.querySelector('#cmAmt').value)||0; }
     if(!amt||amt<0){alert('Enter a valid amount / notes.');return;}
     var reason=mask.querySelector('#cmReason').value||'Other',a=A(),btn=this;if(!a.managerApproval||!a.consumeManagerApproval){alert('Privileged cash-in approval is unavailable. Refresh the portal.');return;}if(!activeShift||activeShift.id!==shiftId){alert('The active shift changed. Close this window and try again.');return;}btn.disabled=true;btn.textContent='Approving…';var sourceId='cash_in_'+shiftId+'_'+Date.now();
-    try{var ap=await a.managerApproval('cash_in',sourceId,amt,reason);if(!activeShift||activeShift.id!==shiftId)throw new Error('The active shift changed before the cash-in was recorded.');var cr=await a.consumeManagerApproval({action:'cash_in',sourceId:sourceId,amount:amt,operationKey:sourceId,approvalId:ap.approvalId}),cd=(cr&&cr.data)||cr||{},approver=cd.approvedBy||'Privileged account';if(!activeShift||activeShift.id!==shiftId)throw new Error('The active shift changed before the cash-in was recorded.');var arr=(activeShift.payIns||[]).slice();arr.push({amount:amt,reason:reason,by:approver,approvedByUid:cd.approvedByUid||'',approvedRole:cd.approvedRole||'',ts:Date.now(),denoms:counts||null,approvalId:ap.approvalId});await Promise.all([a.update(a.ref(a.db,'shifts/'+shiftId),{payIns:arr}),a.update(a.ref(a.db,'posActiveShift'),{payIns:arr})]);if(denom&&counts)saveDrawer(mergeD(drawerNow(),counts));window.__posLog('cash-in',reason,peso(amt)+' by '+approver+' · '+ap.approvalId);document.body.removeChild(mask);alert('Recorded. Expected drawer increased by '+peso(amt)+'.');}catch(e){btn.disabled=false;btn.textContent='Add to drawer';if(String((e&&e.message)||e).indexOf('cancelled')<0)alert('Cash-in approval failed: '+((e&&e.message)||e));}
+    try{var ap=await a.managerApproval('cash_in',sourceId,amt,reason);if(!activeShift||activeShift.id!==shiftId)throw new Error('The active shift changed before the cash-in was recorded.');var cr=await a.consumeManagerApproval({action:'cash_in',sourceId:sourceId,amount:amt,operationKey:sourceId,approvalId:ap.approvalId}),cd=(cr&&cr.data)||cr||{},approver=cd.approvedBy||'Privileged account';if(!activeShift||activeShift.id!==shiftId)throw new Error('The active shift changed before the cash-in was recorded.');var arr=(activeShift.payIns||[]).slice();arr.push({amount:amt,reason:reason,by:approver,approvedByUid:cd.approvedByUid||'',approvedRole:cd.approvedRole||'',ts:Date.now(),denoms:counts||null,approvalId:ap.approvalId});await Promise.all([a.update(a.ref(a.db,'shifts/'+shiftId),{payIns:arr}),a.update(a.ref(a.db,(window.posRegisterPath||'posActiveShift')),{payIns:arr})]);if(denom&&counts)saveDrawer(mergeD(drawerNow(),counts));window.__posLog('cash-in',reason,peso(amt)+' by '+approver+' · '+ap.approvalId);document.body.removeChild(mask);alert('Recorded. Expected drawer increased by '+peso(amt)+'.');}catch(e){btn.disabled=false;btn.textContent='Add to drawer';if(String((e&&e.message)||e).indexOf('cancelled')<0)alert('Cash-in approval failed: '+((e&&e.message)||e));}
   };
 }
 function paymentReviewDetails(o){
@@ -824,18 +1038,23 @@ async function payNotReceivedRun(id,row,done){
   }).then(function(r){if(r===null||r===undefined)return;alert('Recorded as not received. The unpaid sale was reversed in Finance Books.');if(done)done();}).catch(function(e){if(String(e&&e.message||e).indexOf('cancel')<0)alert('Could not record: '+String(e&&e.message||e));});
 }
 async function openPaymentVerificationQueue(){
+  var locationFilter="";
   var a=A(),m=document.createElement('div');m.className='pz-mask show';m.innerHTML='<div class="pz-modal" style="max-width:760px;"><h3>Payments awaiting verification</h3><p class="pz-sub">Match open receipts against bank and wallet statements. Receiving-account balances can include receipts that still need verification.</p><div data-content>Loading…</div><button class="pz-btn sec" data-close>Close</button></div>';document.body.appendChild(m);m.querySelector('[data-close]').onclick=function(){m.remove();};var content=m.querySelector('[data-content]');
   async function load(){
     content.textContent='Loading…';
     // Explicit manager screen: bounded key pages, loaded once per modal open (never a listener).
     var q=await payVerifyQueuePages(a),rows=Object.keys(q).map(function(k){return Object.assign({orderId:k},q[k]);}).sort(function(x,y){return(x.saleAt||0)-(y.saleAt||0);});
+    var locations=new Map(rows.map(function(row){return [row.registerId||'main',row.eventName?row.eventName+' · '+row.registerName:'Main café'];}));
+    if(locationFilter)rows=rows.filter(function(row){return (row.registerId||'main')===locationFilter;});
     // Completed unverified sales that never reached Finance Books (before this rule): post them first.
     var unposted=[];for(var node of ['orders','archivedOrders']){var snap=await a.get(a.query(a.ref(a.db,node),a.orderByChild('paymentStatus'),a.equalTo('pending'),a.limitToLast(200)));var v=snap.val()||{};Object.keys(v).forEach(function(id){var o=v[id]||{},st=o.status==='Archived'?o.prevStatus:o.status;if(!q[id]&&!o.voided&&(st==='Completed'||st==='Received'))unposted.push(Object.assign({id:id,node:node},o));});}
     var total=rows.reduce(function(s,r){return s+(Number(r.amount)||0);},0),held=rows.reduce(function(s,r){return s+(r.postingMode==='receiving_account'?0:Number(r.amount)||0);},0),h='<p><b>'+rows.length+'</b> open · <b>'+peso(total)+'</b> awaiting verification'+(held?' · '+peso(held)+' in 1060':'')+'</p>';
     if(rows.length&&payVerifyIsManager())h+='<label><input type="checkbox" data-payment-select-all> Select all</label> <button class="pz-btn ok" data-validate-selected>Validate selected</button>';
-    h+=rows.length?rows.map(function(r){var old=Date.now()-(Number(r.saleAt)||0)>=86400000;return'<div style="border-top:1px solid #eee;padding:.45rem 0;display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center;"><div>'+(payVerifyIsManager()?'<input type="checkbox" aria-label="Select '+esc(r.orderId)+'" data-payment-select="'+esc(r.orderId)+'" data-account="'+esc(payVerifyQueueAccount(r))+'" data-amount="'+esc(r.amount)+'" data-method="'+esc(r.methods||'')+'" data-reference="'+esc(r.references||'')+'"> ':'')+'<b>'+esc(r.orderId)+'</b> · '+peso(r.amount)+' · '+esc(r.methods||'')+(r.references?' · ref '+esc(r.references):'')+'<div style="font-size:.76rem;color:'+(old?'#b3261e':'var(--tl)')+';">'+esc(r.saleDate||'')+' · '+esc(r.customer||'')+(r.postingMode==='receiving_account'?' · '+esc((r.accountIds||[]).map(function(id){return (cashAccountsMap[id]||{}).name||(String(id).indexOf('asset:unmapped_payment:')===0?'Receiving account needed':id);}).join(', ')):' · '+esc((cashAccountsMap[payVerifyMappedAccount({method:r.methods})]||{}).name||'Receiving account needs review')+' · 1060')+(r.staff?' · '+esc(r.staff):'')+' · waiting '+payVerifyAge(r.saleAt)+'</div></div><div><button class="pz-btn ok" data-verify="'+esc(r.orderId)+'" data-account="'+esc(payVerifyQueueAccount(r))+'" data-amount="'+esc(r.amount)+'" data-method="'+esc(r.methods||'')+'" data-reference="'+esc(r.references||'')+'">Verify</button> <button class="pz-btn sec" data-amend="'+esc(r.orderId)+'">Amend</button> '+(payVerifyIsManager()?'<button class="pz-btn warn" data-unpaid="'+esc(r.orderId)+'">Not received</button>':'')+'</div></div>';}).join(''):'<p class="pz-sub">Nothing is awaiting verification.</p>';
+    h+=rows.length?rows.map(function(r){var old=Date.now()-(Number(r.saleAt)||0)>=86400000;return'<div style="border-top:1px solid #eee;padding:.45rem 0;display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center;"><div>'+(payVerifyIsManager()?'<input type="checkbox" aria-label="Select '+esc(r.orderId)+'" data-payment-select="'+esc(r.orderId)+'" data-account="'+esc(payVerifyQueueAccount(r))+'" data-amount="'+esc(r.amount)+'" data-method="'+esc(r.methods||'')+'" data-reference="'+esc(r.references||'')+'"> ':'')+'<b>'+esc(r.orderId)+'</b> · '+esc(locations.get(r.registerId||'main'))+' · '+peso(r.amount)+' · '+esc(r.methods||'')+(r.references?' · ref '+esc(r.references):'')+'<div style="font-size:.76rem;color:'+(old?'#b3261e':'var(--tl)')+';">'+esc(r.saleDate||'')+' · '+esc(r.customer||'')+(r.postingMode==='receiving_account'?' · '+esc((r.accountIds||[]).map(function(id){return (cashAccountsMap[id]||{}).name||(String(id).indexOf('asset:unmapped_payment:')===0?'Receiving account needed':id);}).join(', ')):' · '+esc((cashAccountsMap[payVerifyMappedAccount({method:r.methods})]||{}).name||'Receiving account needs review')+' · 1060')+(r.staff?' · '+esc(r.staff):'')+' · waiting '+payVerifyAge(r.saleAt)+'</div></div><div><button class="pz-btn ok" data-verify="'+esc(r.orderId)+'" data-account="'+esc(payVerifyQueueAccount(r))+'" data-amount="'+esc(r.amount)+'" data-method="'+esc(r.methods||'')+'" data-reference="'+esc(r.references||'')+'">Verify</button> <button class="pz-btn sec" data-amend="'+esc(r.orderId)+'">Amend</button> '+(payVerifyIsManager()?'<button class="pz-btn warn" data-unpaid="'+esc(r.orderId)+'">Not received</button>':'')+'</div></div>';}).join(''):'<p class="pz-sub">Nothing is awaiting verification.</p>';
     if(unposted.length)h+='<h4 style="margin-top:1rem;">Completed sales not yet in Finance Books ('+unposted.length+' · '+peso(unposted.reduce(function(s,o){return s+(Number(o.total)||0);},0))+')</h4><p class="pz-sub">Post the sale to Finance Books, then verify the receipt or record it as not received.</p>'+unposted.map(function(o){return'<div style="border-top:1px solid #eee;padding:.4rem 0;display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;"><span><b>'+esc(o.id)+'</b> · '+peso(o.total)+' · '+esc(o.payment||'')+' · '+esc(new Date(Number(o.completedAt||o.timestamp)||0).toLocaleDateString('en-PH',{timeZone:'Asia/Manila'}))+(o.node==='archivedOrders'?' · archived':'')+'</span>'+(payVerifyIsManager()?'<button class="pz-btn sec" data-post="'+esc(o.id)+'">Post to Finance Books</button>':'')+'</div>';}).join('');
-    content.innerHTML=h;
+    content.innerHTML='<select aria-label="Register" data-location><option value="">All registers</option>'+Array.from(locations,function(pair){return '<option value="'+esc(pair[0])+'">'+esc(pair[1])+'</option>';}).join('')+'</select>'+h;
+    var filter=content.querySelector('[data-location]');
+    if(filter){filter.value=locationFilter;filter.onchange=function(){locationFilter=filter.value;load();};}
     payVerifyWireSelectAll(content);
     var validateSelected=content.querySelector('[data-validate-selected]');if(validateSelected)validateSelected.onclick=function(){payVerifySelected(content,load);};
     content.querySelectorAll('[data-verify]').forEach(function(b){b.onclick=function(){var id=b.getAttribute('data-verify');b.disabled=true;Promise.resolve(payVerifyRun(id,q[id],load,false,{accountId:b.getAttribute('data-account'),amount:Number(b.getAttribute('data-amount')),method:b.getAttribute('data-method'),reference:b.getAttribute('data-reference')})).finally(function(){b.disabled=false;});};});
@@ -869,7 +1088,7 @@ function renderOps(){
   html+='</div>';
   html+=shiftCardHtml();
   // HELD ORDERS
-  var held=Object.keys(heldMap).map(function(k){return Object.assign({id:k},heldMap[k]);}).sort(function(a,b){return(b.ts||0)-(a.ts||0);});
+  var held=Object.keys(heldMap).filter(function(k){return (heldMap[k].registerId||'')===(window.posRegisterId||'');}).map(function(k){return Object.assign({id:k},heldMap[k]);}).sort(function(a,b){return(b.ts||0)-(a.ts||0);});
   if(held.length){
     html+='<div class="az-sec">Held orders ('+held.length+')</div><div class="pz-card">'+held.map(function(h){var n=Object.keys(h.cart||{}).length;return '<div style="display:flex;justify-content:space-between;align-items:center;padding:0.35rem 0;border-bottom:1px solid var(--cd);font-size:0.83rem;"><span>'+n+' item(s)'+(h.note?' · '+esc(h.note):'')+' · '+new Date(h.ts).toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'})+'</span><span><button class="pz-btn ok" style="padding:0.2rem 0.6rem;" data-recall="'+h.id+'">Recall</button> <button class="pz-btn warn" style="padding:0.2rem 0.5rem;" data-hdisc="'+h.id+'">✕</button></span></div>';}).join('')+'</div>';
   }
@@ -1305,7 +1524,7 @@ function handoverCall(data){var a=A();if(!a||!a.callables||!a.callables.manageSh
 function managerHandoverCashAttestation(shift,counted){
   var authz=window.__accazaAuthz||{},manager=['owner','superadmin','admin','manager'].indexOf(String(authz.role))>=0,otherCashier=manager&&(!shift.accountUid||shift.accountUid!==authz.uid);
   if(!otherCashier)return Promise.resolve(null);
-  var retained=Math.max(0,Number(shift.floatMode==='fixed'&&shift.configuredFloat!=null?shift.configuredFloat:shift.floatMode==='opening-count'?shift.openingFloat:(fixedFloatCfg!=null?fixedFloatCfg:shift.openingFloat))||0),shortfall=Math.max(0,Math.round((retained-counted)*100)/100),fields=[{name:'reason',label:'Why management is closing this cashier\'s shift',type:'textarea',required:true,maxLength:300,validate:function(v){return String(v||'').trim().length<12?'Enter at least 12 characters describing the handover and recount.':'';}},{name:'confirmed',label:'I personally recounted the entire drawer, including the '+peso(retained)+' retained float',type:'checkbox',required:true}];
+  var retained=shift.registerId?0:Math.max(0,Number(shift.floatMode==='fixed'&&shift.configuredFloat!=null?shift.configuredFloat:shift.floatMode==='opening-count'?shift.openingFloat:(fixedFloatCfg!=null?fixedFloatCfg:shift.openingFloat))||0),shortfall=Math.max(0,Math.round((retained-counted)*100)/100),fields=[{name:'reason',label:'Why management is closing this cashier\'s shift',type:'textarea',required:true,maxLength:300,validate:function(v){return String(v||'').trim().length<12?'Enter at least 12 characters describing the handover and recount.':'';}},{name:'confirmed',label:'I personally recounted the entire drawer, including the '+peso(retained)+' retained float',type:'checkbox',required:true}];
   if(shortfall>.009)fields.push({name:'shortfallConfirmed',label:'I confirm the full drawer is genuinely '+peso(shortfall)+' below the required float; this is not a count of sales cash only',type:'checkbox',required:true});
   return F().run({title:'Management cash-count attestation',subtitle:'Full drawer count '+peso(counted)+' · retained float '+peso(retained)+(shortfall>.009?' · SHORTFALL '+peso(shortfall):'')+'. This evidence is permanent.',submitLabel:'Attest & finish shift',busyLabel:'Recording attestation…',fields:fields},function(v){if(v.confirmed!==true||shortfall>.009&&v.shortfallConfirmed!==true)throw new Error('Complete every cash-count confirmation.');return{scope:'whole_drawer_including_float',countedCash:counted,retainedFloat:retained,confirmed:true,shortfallConfirmed:shortfall>.009,reason:String(v.reason||'').trim()};});
 }
@@ -1367,7 +1586,7 @@ async function reviewShiftHandovers(){
 
 function openShift(){
   var od=denomRead('opsOpenDenom'); var float=od.total;
-  var fixedMode=fixedFloatCfg!=null,mismatch=fixedMode&&Math.abs(float-fixedFloatCfg)>.009;F().run({title:'Open my shift',subtitle:'Your signed-in Firebase staff profile will be recorded with this shift.',submitLabel:mismatch?'Request exception & open':'Open my shift',busyLabel:'Opening…',fields:[{name:'pin',label:'Your POS PIN',type:'password',required:true,maxLength:6,placeholder:'4–6 digits',validate:function(v){return /^[0-9]{4,6}$/.test(v)?'':'Enter a 4–6 digit PIN.';}}].concat(mismatch?[{name:'reason',label:'Reason opening float differs from fixed amount',type:'textarea',required:true,maxLength:300}]:[])},function(v){var p={pin:v.pin,openingFloat:float,openCount:od.counts,floatMode:fixedMode?'fixed':'opening-count'};if(!mismatch)return A().openLinkedPosShift(p);return A().managerApproval('fixed_float_exception','pending',Math.abs(float-fixedFloatCfg),v.reason).then(function(ap){p.reason=v.reason;p.approvalId=ap.approvalId;return A().openLinkedPosShift(p);});}).then(function(r){var shift=(r&&r.data&&r.data.shift)||(r&&r.shift);if(window.__posLog&&shift)window.__posLog('shift-open',shift.id,'float '+peso(float)+(mismatch?' · fixed_float_exception':''));}).catch(function(e){if(String((e&&e.code)||e).indexOf('cancelled')<0)alert('Could not open your shift: '+((e&&e.message)||e));});
+  var fixedMode=fixedFloatCfg!=null,mismatch=fixedMode&&Math.abs(float-fixedFloatCfg)>.009;F().run({title:'Open my shift',subtitle:'Your signed-in Firebase staff profile will be recorded with this shift.',submitLabel:mismatch?'Request exception & open':'Open my shift',busyLabel:'Opening…',fields:[{name:'pin',label:'Your POS PIN',type:'password',required:true,maxLength:6,placeholder:'4–6 digits',validate:function(v){return /^[0-9]{4,6}$/.test(v)?'':'Enter a 4–6 digit PIN.';}}].concat(mismatch?[{name:'reason',label:'Reason opening float differs from fixed amount',type:'textarea',required:true,maxLength:300}]:[])},function(v){var p={registerId:window.posRegisterId||"",pin:v.pin,openingFloat:float,openCount:od.counts,floatMode:fixedMode?'fixed':'opening-count'};if(!mismatch)return A().openLinkedPosShift(p);return A().managerApproval('fixed_float_exception','pending',Math.abs(float-fixedFloatCfg),v.reason).then(function(ap){p.reason=v.reason;p.approvalId=ap.approvalId;return A().openLinkedPosShift(p);});}).then(function(r){var shift=(r&&r.data&&r.data.shift)||(r&&r.shift);if(window.__posLog&&shift)window.__posLog('shift-open',shift.id,'float '+peso(float)+(mismatch?' · fixed_float_exception':''));}).catch(function(e){if(String((e&&e.code)||e).indexOf('cancelled')<0)alert('Could not open your shift: '+((e&&e.message)||e));});
 }
 // 24 Sep 2026 (SH-945869): a tablet-side check failure sent a clean shift to handover. Wait out
 // drops, allow 30 s, retry a transient server error once, and tag the failed step for the handover.
@@ -1476,7 +1695,7 @@ async function finalizeClose(shift,counted,counts){
   var shiftRef=shiftReferenceLabel(shift,true),snapshot={schemaVersion:4,shiftReference:shiftRef,capturedAt:closedAt,calculation:'float + cash sales + tips - cash refunds + pay-ins - pay-outs',floatMode:shift.floatMode||(fixedFloatCfg!=null?'fixed':'opening-count'),configuredFloat:shift.configuredFloat!=null?Number(shift.configuredFloat):(fixedFloatCfg!=null?fixedFloatCfg:null),openingFloat:Number(shift.openingFloat)||0,retainedFloat:z.retainedFloat,actualFloatRetained:z.actualFloatRetained,floatShortfall:z.floatShortfall,tolerance:Number(toleranceCfg.cashPeso)||0,reconcileTotalOnly:reconcileTotalOnlyR(),tx:z.tx,gross:z.gross,discounts:z.discounts,refunds:z.refunds,cashRefunds:z.cashRefunds,net:z.net,cashSales:z.cashSales,tips:z.tips,bySeller:z.bySeller||{},payIns:z.payIns,payOuts:z.payOuts,expectedCash:z.expectedCash,countedCash:counted,variance:z.variance,varianceStatus:Math.abs(z.variance)>=.005?'pending_manager_reconciliation':'reconciled',cashToSettle:z.cashToSettle,byMethod:z.byMethod,byChannel:z.byChannel,voidCount:z.voidCount,voidAmt:z.voidAmt,pending:z.pending,pendingCount:z.pendingCount,openCount:shift.openCount||{},closeCount:counts||{},expectedDrawer:shift.drawer||{},payInEntries:(shift.payIns||[]),payOutEntries:(shift.payOuts||[]),floatException:shift.floatException||null,sales:saleList.map(function(o){return{id:o.id||'',date:o.date||'',time:o.time||'',occurredAt:(window.AccazaSales&&window.AccazaSales.stamp?window.AccazaSales.stamp(o):0),timestamp:Number(o.timestamp)||0,total:Number(o.total)||0,correctedOrderTotal:o.correctedOrderTotal!=null?Number(o.correctedOrderTotal):null,correctedOrderId:o.correctedOrderId||'',completedOrderCorrectionId:o.completedOrderCorrectionId||'',channel:o.channel||'instore',payment:o.payment||'',payments:o.payments||null,refundAmount:Number(o.refundAmount)||0,refundPayments:o.refundPayments||null,refundHistory:o.refundHistory||null,preCompletionCashRefund:o.preCompletionCashRefund||null};})};
   var closed={status:'closed',shiftReference:shiftRef,closeAt:closedAt,openingFloat:shift.openingFloat,openCount:shift.openCount||null,closeCount:counts,drawerExpected:shift.drawer||null,tx:z.tx,gross:z.gross,discounts:z.discounts,refunds:z.refunds,cashRefunds:z.cashRefunds,tips:z.tips,net:z.net,byMethod:z.byMethod,voidCount:z.voidCount,voidAmt:z.voidAmt,payIns:z.payIns,payOuts:z.payOuts,expectedCash:z.expectedCash,countedCash:counted,variance:z.variance,varianceStatus:snapshot.varianceStatus,byChannel:z.byChannel,retainedFloat:z.retainedFloat,actualFloatRetained:z.actualFloatRetained,floatShortfall:z.floatShortfall,cashToSettle:z.cashToSettle,pending:z.pending,pendingCount:z.pendingCount,floatMode:snapshot.floatMode,configuredFloat:snapshot.configuredFloat,zReport:snapshot};
   if(pendingServiceReview){closed.serviceReview=pendingServiceReview;snapshot.serviceReview=pendingServiceReview;}
-  var a=A(),writes={};writes['shifts/'+shift.id]=Object.assign({},shift,closed);writes.posActiveShift=null;
+  var a=A(),writes={};writes['shifts/'+shift.id]=Object.assign({},shift,closed);if(shift.registerId)writes['posEventActive/'+shift.registerId]=null;else writes.posActiveShift=null;
   if(Math.abs(z.variance)>=.005){var did=uid('disc_');writes['discrepancies/'+did]={kind:'cash',expected:z.expectedCash,actual:counted,variance:z.variance,value:z.variance,type:z.variance<0?'shortage':'overage',overTolerance:Math.abs(z.variance)>snapshot.tolerance,shiftId:shift.id,shiftReference:shiftRef,staff:shift.staff||'',status:'open',financialStatus:'pending_manager_reconciliation',pendingMovementId:'shift_variance_'+shift.id,ts:closedAt};}
   a.update(a.ref(a.db),writes).then(function(){window.__posLog('shift-close',shift.id,'counted '+peso(counted)+' · variance '+peso(z.variance));showZ(Object.assign({},shift,closed),Object.assign({},z,{saleList:snapshot.sales,reportClosedAt:closedAt,reconcileTotalOnly:snapshot.reconcileTotalOnly}));}).catch(function(e){openHandoverCount(shift,closeStepError('save',e),counts);}); // The server path still ends with a Z report.
 }
@@ -1519,7 +1738,7 @@ function showZ(shift,z,existingWindow){
   var saleRows=saleList.map(function(o){var tag=(o.unsynced?' [not yet confirmed]':'')+(o.voided?' [VOID]':(Number(o.refundAmount)>0?' [R '+peso(o.refundAmount)+']':o.preCompletionCashRefund?' [Cash refund '+peso(o.preCompletionCashRefund.amount)+']':''));var ch=(o.channel&&o.channel!=='instore')?(' '+esc(o.channel==='grabfood'?'GF':'FP')):'';return '<tr><td>'+esc(o.id)+'<div style="font-size:9px;">'+esc(saleDateTime(o))+ch+'</div></td><td style="text-align:right;">'+peso(o.total)+esc(tag)+'</td></tr>';}).join('');
   w.document.write('<html><head><title>Z-Report '+esc(shiftReferenceLabel(shift))+'</title><style>*{font-family:monospace;font-size:12px;color:#000;}body{padding:10px;}h2,h3{text-align:center;margin:2px 0;}table{width:100%;border-collapse:collapse;}td{padding:2px 0;}hr{border:none;border-top:1px dashed #000;}@media print{button{display:none;}}</style></head><body>'
     +'<h2>Accaza Coffee House</h2><h3>'+(z.status==='provisional'?'PROVISIONAL ':'')+'SHIFT Z-REPORT</h3><hr>'
-    +'<div>Shift reference: '+esc(shiftReferenceLabel(shift,true))+'</div><div>Cashier: '+esc(shift.staff)+'</div><div>Open: '+new Date(shift.openAt).toLocaleString('en-PH')+'</div><div>Close: '+new Date(z.reportClosedAt||shift.closeAt||Date.now()).toLocaleString('en-PH')+'</div>'
+    +(shift.registerId?'<div>'+esc(shift.eventName)+' · '+esc(shift.registerName)+'</div>':'')+'<div>Shift reference: '+esc(shiftReferenceLabel(shift,true))+'</div><div>Cashier: '+esc(shift.staff)+'</div><div>Open: '+new Date(shift.openAt).toLocaleString('en-PH')+'</div><div>Close: '+new Date(z.reportClosedAt||shift.closeAt||Date.now()).toLocaleString('en-PH')+'</div>'
     +(z.invoiceRange?'<div>Invoice series: '+esc(z.invoiceRange.first)+' to '+esc(z.invoiceRange.last)+' ('+z.invoiceRange.count+' invoice'+(Number(z.invoiceRange.count)===1?'':'s')+')</div>':'')
     +'<div>Float policy: '+esc(shift.floatMode==='fixed'?'Fixed':'Opening count')+(shift.configuredFloat!=null?' '+peso(shift.configuredFloat):'')+'</div><hr>'
     +(z.status==='provisional'?'<div style="border:2px solid #000;padding:5px;margin:5px 0;"><b>PROVISIONAL Z REPORT</b><div>'+(z.openItems&&z.openItems.notReceived?'Built on this till: the server has not received this close yet. Submit it again when the connection returns.':'The server has not confirmed every sale yet. The final Z report is issued automatically, at the latest when the next shift ends.')+'</div>'+zOpenItemsHtml(z.openItems)+'</div><hr>':'')

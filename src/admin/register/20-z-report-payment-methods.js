@@ -21,7 +21,7 @@ function computeZ(shift,sourceOrders){
   z.payOuts=(shift.payOuts||[]).reduce(function(s,x){return s+(Number(x.amount)||0);},0);
   z.expectedCash=(Number(shift.openingFloat)||0)+z.cashSales+z.tips-z.cashRefunds+z.payIns-z.payOuts;
   // Imprest: cashier retains the fixed float, remits the rest. Grab/Panda + non-cash tenders never entered cashSales, so they're already out of the cash line.
-  z.retainedFloat=(fixedFloatCfg!=null?fixedFloatCfg:(Number(shift.openingFloat)||0));
+  z.retainedFloat=shift.registerId?0:(fixedFloatCfg!=null?fixedFloatCfg:(Number(shift.openingFloat)||0));
   z.availableForHandover=Math.round((z.expectedCash+z.payOuts-z.retainedFloat)*100)/100;
   // Audit A-07 (4 Nov 2026): the same rule as the close and the server (shift-handover.js cashSnapshot):
   // cash to settle never goes below zero; a drawer under the float is a float shortfall, shown separately.

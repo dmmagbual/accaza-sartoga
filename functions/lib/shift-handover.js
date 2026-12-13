@@ -46,7 +46,7 @@ function sealCommands(rows,shift,cutoff){
   return commands;
 }
 function cashSnapshot(shift,counts,fixedFloat){
-  const counted=countCash(counts),target=cents(fixedFloat==null?shift.openingFloat||0:fixedFloat);
+  const counted=countCash(counts),target=shift.registerId?0:cents(fixedFloat==null?shift.openingFloat||0:fixedFloat);
   if(target<0)throw new Error('Invalid configured float.');
   return {countedCash:counted/100,closeCount:counts,retainedFloat:target/100,actualFloatRetained:Math.min(counted,target)/100,floatShortfall:Math.max(0,target-counted)/100,cashToSettle:Math.max(0,counted-target)/100};
 }
