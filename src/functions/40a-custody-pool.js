@@ -88,7 +88,7 @@ async function availableCashOnHandAboveFloat(db) {
   const [current, settings, activeShiftSnap] = await Promise.all([currentCashBalances(db), readPosSettings(db, ["fixedFloat"]), db.ref("/posActiveShift").get()]);
   const gross = CashBalances.pesos(current.balances.registerCents);
   const float = resolveRegisterFloat(settings, activeShiftSnap.val()).amount;
-  return {gross: Financial.money(gross), float, available: Financial.money(Math.max(0, gross - float))};
+  return {gross: Financial.money(gross), float, available: Financial.money(Math.max(0, gross - float - await eventCashHeld(db)))};
 }
 function poolCustodyInflowRecord(cid, value, label, occurredAt, movementId) {
   return {[`cashCustody/${cid}`]: {shiftId: cid, staff: financeText(label, 100), amount: Financial.money(value), depositedAmount: 0, remaining: Financial.money(value), retainedFloat: 0, status: "awaiting_deposit", closedAt: Number(occurredAt || Date.now()), movementId, source: "pool_inflow", schemaVersion: 2}};

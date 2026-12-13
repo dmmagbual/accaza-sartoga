@@ -139,7 +139,10 @@ exports.getCurrentCashBalances = onCall(
     await requirePortalPermission(db, request, ["purchases", "cashflow", "payables", "petty"]);
     const [settings, activeShiftSnap] = await Promise.all([readPosSettings(db, ["fixedFloat"]), db.ref("/posActiveShift").get()]);
     const summary = await ensureCashBalanceSummary(db);
-    return CashBalances.clientBalances(summary, settings, activeShiftSnap.val() || {});
+    const result=CashBalances.clientBalances(summary, settings, activeShiftSnap.val() || {});
+    result.eventCashHeld=await eventCashHeld(db);
+    result.balances.cash_on_hand=Financial.money(Math.max(0,result.balances.cash_on_hand-result.eventCashHeld));
+    return result;
   },
 );
 

@@ -51,7 +51,7 @@ expectedFunctionExports.splice(expectedFunctionExports.indexOf('manageAccounting
 expectedFunctionExports.splice(expectedFunctionExports.indexOf('processOrderAdjustment')+1,0,'onOrderRejectionFinancial');
 expectedFunctionExports.splice(expectedFunctionExports.indexOf('manageOrderArchive'),0,'managePosStaffIdentity','openLinkedPosShift');
 expectedFunctionExports.splice(expectedFunctionExports.indexOf('autoCompleteReadyOnlineOrders')+1,0,'sweepOrderArchive');
-expectedFunctionExports.splice(expectedFunctionExports.indexOf('openLinkedPosShift')+1,0,'managePortalAccount');
+expectedFunctionExports.splice(expectedFunctionExports.indexOf('openLinkedPosShift')+1,0,'managePosEvent','managePortalAccount');
 expectedFunctionExports.splice(expectedFunctionExports.indexOf('getOperationalExceptions')+1,0,'getProductionCertification');
 expectedFunctionExports.splice(expectedFunctionExports.indexOf('getProductionCertification')+1,0,'getProductionValidation');
 expectedFunctionExports.splice(expectedFunctionExports.indexOf('syncOfflinePosSale'),0,'getCurrentCashBalances','updateCashBalanceSummary','updatePublicCatalogVersionOnCategories','updatePublicCatalogVersionOnMenuItems','updatePublicCatalogVersionOnOptionGroups','updatePublicCatalogVersionOnPackages');

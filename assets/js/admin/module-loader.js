@@ -51,13 +51,7 @@
     });
   };
   function loading(tab){var root=document.getElementById(roots[tab]||'');if(root&&!root.innerHTML.trim())root.innerHTML='<div style="padding:2rem;text-align:center;color:var(--tl);">Loading '+String(tab).replace(/([A-Z])/g,' $1')+'…</div>';}
-  /* A page held open across a deploy can end up mixing versions: the loader already in memory predates
-     a module that the release moved or renamed, while the network now serves the new files, so a screen
-     calls a function that no longer exists. That is how Cash & Controls -> Reconciliation Issues broke
-     on 13 Oct 2026 after the register split: the old loader had no companion route, and the old
-     versioned URL returned the new register bundle. The screen is unusable either way, so reload once
-     per build to pick up a consistent set of files, and only fall back to the message below if that has
-     already been tried -- the session flag is what stops a reload loop. */
+  /* A deploy can leave the old loader pointing to a moved module. Reload at most once per build. */
   function failed(tab,error){
     try{
       var guard='accaza:moduleReload:'+(build||'unknown');
@@ -74,6 +68,7 @@
     var serial=++requestSerial;
     if(window.switchTab&&window.switchTab(tab,button)===false)return Promise.resolve(false);
     var needed=routes[tab]||[];
+    if(tab==='pos'&&window.posRegisterId)needed=needed.concat(['register']);
     if(!needed.length)return Promise.resolve();
     loading(tab);
     return needed.reduce(function(chain,name){return chain.then(function(){return load(name);});},Promise.resolve()).then(function(){

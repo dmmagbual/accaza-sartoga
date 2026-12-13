@@ -68,11 +68,18 @@ function installWorkspaceShell(options={}){
     if(tab==='dashboard'&&window.__refreshOverviewCommand)window.__refreshOverviewCommand();
   }
   window.openAdminWorkspaceTab=open;window.__refreshWorkspaceStatus=refresh;
-  if(subscriptionHub&&typeof subscriptionHub.subscribe==='function')subscriptionHub.subscribe('posActiveShift',snapshot=>{
+  var selected='';
+  try{selected=window.localStorage.getItem('accazaEventRegister')||'';}catch(_){}
+  window.posRegisterId=/^R[0-9a-f]{12}$/.test(selected)?selected:'';
+  var receiveShift=snapshot=>{
     window.__posShift=snapshot&&typeof snapshot.val==='function'?(snapshot.val()||null):null;
     refresh();
     if(window.__refreshOverviewCommand)window.__refreshOverviewCommand();
-  },{critical:true});
+  };
+  if(subscriptionHub&&typeof subscriptionHub.subscribe==='function'){
+    if(/^R[0-9a-f]{12}$/.test(selected))subscriptionHub.subscribe('posEventActive/'+selected,receiveShift,{critical:true});
+    else subscriptionHub.subscribe('posActiveShift',receiveShift,{critical:true});
+  }
   try{window.addEventListener('online',refresh);window.addEventListener('offline',refresh);}catch(_error){}
   return{update,refresh,open};
 }

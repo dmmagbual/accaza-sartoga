@@ -122,14 +122,28 @@ exports.openLinkedPosShift = onCall(
     const [staffId, staff] = matches[0]; if (!posPinValid(data.pin, await posStaffPinRow(db, staffId, staff))) throw new HttpsError("permission-denied", "Your POS PIN is incorrect.");
     const counts = posOpenCountMap(data.openCount), openingFloat = Number(data.openingFloat);
     if (!Number.isFinite(openingFloat) || openingFloat < 0 || openingFloat > 1000000) throw new HttpsError("invalid-argument", "Opening cash count is invalid.");
-    const settings=(/* download-ok: bounded one POS settings document is required to enforce the configured register float */await db.ref("/posSettings").get()).val()||{},fixed=settings.fixedFloat==null?null:Number(settings.fixedFloat),now = Date.now(), id = `SH-${now.toString().slice(-6)}-${crypto.randomBytes(3).toString("hex")}`, rec = {id,staff:posStaffText(staff.name,"Staff name",120),staffId,accountUid:actor.uid,openingFloat:Math.round(openingFloat*100)/100,openCount:counts,drawer:counts,openAt:now,status:"open",floatMode:fixed==null?"opening-count":"fixed",configuredFloat:fixed,openedByUid:actor.uid,schemaVersion:2};
+    const settings=(/* download-ok: bounded one POS settings document is required to enforce the configured register float */await db.ref("/posSettings").get()).val()||{},fixed=settings.fixedFloat==null?null:Number(settings.fixedFloat),now = Date.now(), registerId=data.registerId?EventRegister.key(data.registerId):"", id = `SH-${registerId?registerId+"-":""}${now.toString().slice(-6)}-${crypto.randomBytes(3).toString("hex")}`, rec = {id,staff:posStaffText(staff.name,"Staff name",120),staffId,accountUid:actor.uid,openingFloat:Math.round(openingFloat*100)/100,openCount:counts,drawer:counts,openAt:now,status:"open",floatMode:fixed==null?"opening-count":"fixed",configuredFloat:fixed,openedByUid:actor.uid,schemaVersion:2};
     // Issue the durable reference when the shift opens, so a new shift is never stamped with
     // the historical -LEGACY- form that the on-demand backfill would otherwise assign it.
+    if(registerId)rec.registerId=registerId;
     rec.shiftReference = shiftReferenceFor(rec);
     let approval=null;if(fixed!=null&&Math.abs(openingFloat-fixed)>.009){approval=await claimManagerApproval(db,data,"fixed_float_exception","pending",Math.abs(openingFloat-fixed),`open_${id}`);rec.floatException={required:fixed,actual:rec.openingFloat,variance:Math.round((openingFloat-fixed)*100)/100,reason:posStaffText(data.reason,"Fixed-float exception reason",300),approvalId:approval.id,approvedBy:approval.record.approvedName||approval.record.approvedRole,approvedByUid:approval.record.approvedBy,approvedRole:approval.record.approvedRole,at:now};}
+    const writes={[`shifts/${id}`]:rec,[`operationalAudit/${now}_pos_shift_open_${id}`]:{action:"open_linked_pos_shift",sourceType:"shift",sourceId:id,staffId,accountUid:actor.uid,actorUid:actor.uid,actorRole:actor.role,ts:now,schemaVersion:1}};if(approval)Object.assign(writes,approval.usedWrites);
+    return withRegisterSetup(db,async()=>{
+      const previous=(await db.ref('/posDrawerOwners/'+actor.uid).get()).val();
+      if(previous&&((await db.ref(EventRegister.activePath(previous)+'/id').get()).val()===previous||(await db.ref('shifts/'+previous+'/status').get()).val()==='open'))
+        throw new HttpsError('failed-precondition','Close your existing drawer first.');
+      writes['posDrawerOwners/'+actor.uid]=id;
+      if(data.registerId){
+        if((await db.ref('/posActiveShift/accountUid').get()).val()===actor.uid)
+          throw new HttpsError('failed-precondition','Close your café drawer first.');
+        await openEventRegister(db,rec,actor,writes);
+      }else{
     const claim = await db.ref("/posActiveShift").transaction(current => { if (current && current.status !== "closed") return; return rec; }, undefined, false);
     if (!claim.committed) throw new HttpsError("failed-precondition", "Another shift is already open. It remains assigned to its original staff member.");
-    const writes={[`shifts/${id}`]:rec,[`operationalAudit/${now}_pos_shift_open_${id}`]:{action:"open_linked_pos_shift",sourceType:"shift",sourceId:id,staffId,accountUid:actor.uid,actorUid:actor.uid,actorRole:actor.role,ts:now,schemaVersion:1}};if(approval)Object.assign(writes,approval.usedWrites);await db.ref().update(writes);
-    return {shift:rec};
+    await db.ref().update(writes);
+      }
+      return {shift:rec};
+    });
   }
 );

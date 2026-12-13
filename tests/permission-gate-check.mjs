@@ -40,6 +40,7 @@ export const GATED = {
   "20-portal-operations:updateOrderStatus": "requirePortalPermission",
   "20-portal-operations:acceptOnlineOrder": "requirePortalPermission",
   "20-portal-operations:consumeManagerApproval": "requirePortalPermission",
+  "20aa-event-registers:managePosEvent": "requirePortalPermission",
   "20a-pos-staff-identity:openLinkedPosShift": "requirePortalPermission",
   "20b-portal-accounts:managePortalAccount": "requireSuperAdmin",
   "20d-tax-returns:prepareQuarterlyTaxReturn": "requirePortalPermission",

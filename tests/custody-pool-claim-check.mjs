@@ -160,7 +160,8 @@ const calls = (re) => Object.entries(sources).reduce((n, [, s]) => n + (s.match(
 /* Recurrence guard: a NEW caller changes these counts and must be reviewed for the claim. */
 /* 23 Oct 2026: +1 for Amend of a purchase paid from Undeposited Collection (43l), which claims first (checked below). */
 /* 7 Dec 2026: +2 for manual journals (journalCustodyWrites in 40a) and the outflow custody link (22-close-controls), each of which claims first (checked below). */
-check(calls(/await poolCustodyOutflow\(/g) === 13, `poolCustodyOutflow call sites changed (${calls(/await poolCustodyOutflow\(/g)}); add the custody claim to the new path, then update this count.`);
+check(/return withCustodyPool\(db,'event_'\+rec.id,async\(\)=>\{\s+const out=await poolCustodyOutflow\(db,value\);/.test(sources['20aa-event-registers.js']), 'Booth funding must acquire the custody claim before allocating cash.');
+check(calls(/await poolCustodyOutflow\(/g) === 14, `poolCustodyOutflow call sites changed (${calls(/await poolCustodyOutflow\(/g)}); add the custody claim to the new path, then update this count.`);
 check(calls(/await poolCustodyDeposit\(/g) === 1, 'poolCustodyDeposit call sites changed; add the custody claim to the new path, then update this count.');
 for (const [file, s] of Object.entries(sources)) {
   if (file === '40-sales-finance.js') continue;

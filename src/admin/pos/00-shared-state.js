@@ -19,7 +19,18 @@ function channelVat(ch){var c=channelsCfg()[ch];return c?Number(c.vat)||0:0;}
 function channelPriceOf(ch,itemKey,size){var cp=(channelPricesMap[ch]||{})[itemKey];return cp?(Number(cp[size])||0):0;}
 function channelLabel(ch){var c=channelsCfg()[ch];return c?c.label:ch;}
 function posIsPlatform(){return posChannel&&posChannel!=='instore';}
-function posBasePrice(item,size){ size=size||'S'; if(posIsPlatform())return channelPriceOf(posChannel,item.key,size); return size==='L'?(Number(item.priceL)||0):size==='M'?(Number(item.priceM)||0):(Number(item.priceS)||0); }
+var eventMenuRaw='',eventMenuCache={};
+function eventProduct(key){
+  var raw=(window.__posShift||{}).eventMenu||'';
+  if(raw!==eventMenuRaw){eventMenuCache=JSON.parse(raw||'{}');eventMenuRaw=raw;}
+  return eventMenuCache[key];
+}
+function posBasePrice(item,size){
+  size=size||'S';
+  if(window.posRegisterId)return ((eventProduct(item.key)||{}).prices||{})[size]||0;
+  if(posIsPlatform())return channelPriceOf(posChannel,item.key,size);
+  return Number(item['price'+size])||0;
+}
 function chOptKey(gid,label){return (String(gid)+'::'+String(label)).replace(/[.#$\[\]\/]/g,'_');}
 function channelOptPrice(ch,gid,label){var o=(channelPricesMap[ch]||{}).__opt||{};return Number(o[chOptKey(gid,label)])||0;}
 function optChoicePrice(gid,label,instorePrice){ return posIsPlatform()?channelOptPrice(posChannel,gid,label):(Number(instorePrice)||0); }

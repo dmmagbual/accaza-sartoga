@@ -214,7 +214,7 @@ async function applyAction(options, order, action, requestId, detail, now) {
   const writes = {[`orders/${order.id}/service`]: result.service};
   Object.keys(result.extra).forEach((key) => {writes[`orders/${order.id}/${key}`] = result.extra[key];});
   if (typeof shouldProjectOrder === "function" && typeof activeOrderProjection === "function") {
-    const activeShift = (await db.ref("/posActiveShift").get()).val() || null;
+    const activeShift = (await db.ref(require("./event-register").activePath(order.shiftId)).get()).val() || null;
     writes[`activeOrders/${order.id}`] = shouldProjectOrder(updated, activeShift, now) ? activeOrderProjection(updated) : null;
   }
   writes[`operationalAudit/${now}_service_${requestId}`] = {action: `order_service_${action}`, sourceType: "order", sourceId: order.id, shiftId: order.shiftId || "", channel: order.channel || "", actorUid: actor.uid, actorRole: actor.role, reason: cleanText(detail.reason || detail.note, 300), requestId, ts: now, schemaVersion: 1};

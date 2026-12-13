@@ -10,7 +10,7 @@ async function linkedPosStaff(db,uid){
 }
 async function mirrorCrewMember(db,shiftId,uid,mirror){
   // Display copies only. posActiveShift is updated only while it is still this shift.
-  await db.ref('/posActiveShift').transaction(row=>{
+  await db.ref(/^SH-R[0-9a-f]{12}-/.test(shiftId)?EventRegister.activePath(shiftId):'/posActiveShift').transaction(row=>{
     if(row==null)return null;
     if(row.id!==shiftId)return row;
     const crew=Object.assign({},row.crew||{});if(mirror)crew[uid]=mirror;else delete crew[uid];
@@ -24,7 +24,7 @@ async function mirrorCrewMember(db,shiftId,uid,mirror){
 exports.managePosShiftCrew=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_APP_CHECK,timeoutSeconds:30,memory:'256MiB'},async request=>{
   const db=getDatabase(),actor=await requirePortalPermission(db,request,['pos','registerOps']),data=request.data||{},action=String(data.action||'');
   const shiftId=posAssuranceKey(data.shiftId,'Shift ID'),manager=POS_MANAGEMENT_ROLES.includes(actor.role);
-  const [activeSnap,shiftSnap]=await Promise.all([db.ref('/posActiveShift').get(),db.ref(`/shifts/${shiftId}`).get()]),active=activeSnap.val()||{},shift=shiftSnap.val();
+  const [activeSnap,shiftSnap]=await Promise.all([db.ref(/^SH-R[0-9a-f]{12}-/.test(shiftId)?EventRegister.activePath(shiftId):'/posActiveShift').get(),db.ref(`/shifts/${shiftId}`).get()]),active=activeSnap.val()||{},shift=shiftSnap.val();
   if(!shift)throw new HttpsError('not-found','Shift was not found.');
   const crewRef=db.ref(`/shiftCrews/${shiftId}`),now=Date.now();
   if(action==='join'){
@@ -32,6 +32,7 @@ exports.managePosShiftCrew=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_A
     if(!shift.accountUid||shift.accountUid===actor.uid)return {shiftId,owner:true};
     const {staffId,row}=await linkedPosStaff(db,actor.uid);
     if(!posPinValid(data.pin,await posStaffPinRow(db,staffId,row)))throw new HttpsError('permission-denied','Your POS PIN is incorrect.');
+    if(shift.registerId && (await db.ref("/posEventRegisters/"+shift.registerId+"/staffAccounts/"+staffId).get()).val()!==actor.uid)throw new HttpsError("permission-denied","Not assigned to this booth.");
     const member={uid:actor.uid,staffId,staff:posStaffText(row.name,'Staff name',120),joinedBy:actor.uid};
     let created=false;
     const result=await crewRef.child(actor.uid).transaction(current=>{const next=ShiftCrew.joinRecord(current,member,now);created=next!==current;return next;},undefined,false);

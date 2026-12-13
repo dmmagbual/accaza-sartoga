@@ -24,7 +24,7 @@ function paymentDirectAmount(order) {
 function paymentVerificationQueueRow(order, amount, movementId, occurredAt, receipts) {
   const direct = paymentDirectRows(order), saleAt = Number(occurredAt || order.completedAt || order.receivedAt || order.timestamp || Date.now());
   return {
-    orderId: String(order.id), amount: Financial.money(amount), total: Financial.money(order.total), saleAt, saleDate: financeDateFromTimestamp(saleAt),
+    registerId:order.registerId||null,eventName:order.eventName||null,registerName:order.registerName||null,orderId: String(order.id), amount: Financial.money(amount), total: Financial.money(order.total), saleAt, saleDate: financeDateFromTimestamp(saleAt),
     customer: financeText(order.name || "Walk-in", 120), staff: financeText(order.staff || order.onDuty || "", 120), shiftId: financeText(order.shiftId || "", 160) || null,
     channel: financeText(String(order.channel || "instore").toLowerCase(), 40), methods: direct.map((row) => financeText(row.method, 40)).filter(Boolean).join(", "),
     references: direct.map((row) => financeText(row.ref, 120)).filter(Boolean).join(", "), movementId, createdAt: Date.now(), schemaVersion: 1,

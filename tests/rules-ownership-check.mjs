@@ -81,6 +81,18 @@ try{
   await assertFails(set(ref(owner,'shifts'),null));
   await assertFails(set(ref(cashier,'shiftHandovers/rule-open'),null));
   await assertFails(set(ref(owner,'pendingShiftHandovers/rule-open'),{at:1}));
+  const booth={id:'SH-R123456789012-1',registerId:'R123456789012',eventId:'E1',status:'open',accountUid:'cashier'};
+  const activePath='posEventActive/'+booth.registerId,shiftPath='shifts/'+booth.id;
+  await env.withSecurityRulesDisabled(c=>update(ref(c.database()),{[activePath]:booth,[shiftPath]:booth}));
+  await assertFails(set(ref(cashier,'posEventRegisters/'+booth.registerId),{status:'active'}));
+  await assertFails(update(ref(staff,activePath),{drawer:{b100:4}}));
+  await assertFails(update(ref(cashier,shiftPath),{registerId:null}));
+  await assertFails(update(ref(cashier,activePath),{eventId:'fake'}));
+  await assertFails(set(ref(cashier,activePath),null));
+  await assertSucceeds(update(ref(cashier,activePath),{drawer:{b100:4}}));
+  const closeBooth={...booth,status:'closed',actualFloatRetained:0,cashToSettle:400,countedCash:400};
+  await assertFails(set(ref(cashier,shiftPath),closeBooth));
+  await assertSucceeds(update(ref(cashier),{[activePath]:null,[shiftPath]:closeBooth}));
   // Shift crew (Sep 2026): the shift owner is fixed once set, and crew membership plus
   // refused-sale evidence are server-only, so a browser cannot grant itself till access.
   await env.withSecurityRulesDisabled(async c=>{await update(ref(c.database()),{'shifts/rule-crew':{id:'rule-crew',status:'open',accountUid:'cashier',staff:'Cashier'},posActiveShift:{id:'rule-crew',status:'open',accountUid:'cashier',staff:'Cashier'}});});

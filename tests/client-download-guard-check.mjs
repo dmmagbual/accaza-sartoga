@@ -39,6 +39,8 @@ const SMALL = new Set(['.info/connected', 'settings', 'config', 'payment', 'calB
   'bakingProducts']);
 // Whole-node reads that are accepted, with the reason. Anything new must be added here on purpose.
 const ACCEPTED = {
+  'posEventRegisters': 'server capped at 16 open or pending register configurations, removed at completion',
+  'posEventActive': 'only the device-selected register key, never the parent collection',
   'payables': 'Finance Books supplier ledger and reversal flows need every bill; about 12 KB (follow-up: open bills only)',
   'suppliers': 'supplier master list (about 70 records) for supplier pickers',
   'fixedAssets': 'fixed-asset register, opened on the Fixed Assets page only',

@@ -185,8 +185,9 @@ exports.manageShiftHandover=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_
   if(!shift)throw new HttpsError('not-found','Shift was not found.');
   if(!manager&&shift.accountUid!==actor.uid)throw new HttpsError('permission-denied','This shift belongs to another cashier.');
   if(action==='submit'){
+    if(Number(shift.releasePending?.until)>Date.now())throw new HttpsError('aborted','Finish the event float release first.');
     if(!handover){
-      const active=(await db.ref('/posActiveShift').get()).val();
+      const active=(await db.ref(/^SH-R[0-9a-f]{12}-/.test(id)?EventRegister.activePath(id):'/posActiveShift').get()).val();
       if(!active||active.id!==id||shift.status!=='open')throw new HttpsError('failed-precondition','This shift is no longer active.');
       const at=Date.now(),deviceId=posAssuranceKey(data.deviceId,'Device ID');
       const frozenFloat=shift.floatMode==='fixed'&&shift.configuredFloat!=null?Number(shift.configuredFloat):shift.floatMode==='opening-count'?Number(shift.openingFloat||0):(await db.ref('/posSettings/fixedFloat').get()).val();
@@ -210,9 +211,10 @@ exports.manageShiftHandover=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_
     if(handover.state==='resolved'){const closed=(await sref.get()).val()||{};return {shiftId:id,alreadyResolved:true,resolved:true,cash:handover.cash,zReport:closed.zReport||null,shift:handoverShiftSummary(closed,handover)};}
     // A retry after a lost response must preserve the first cash count and must never
     // clear an incoming cashier's shift. Saving evidence precedes releasing the till.
-    await sref.transaction(row=>row&&row.status!=='closed'?{...row,status:'handover_pending',handoverAt:handover.at,closeAt:handover.at,...handover.cash,reconciliationStatus:'pending',handoverId:id}:row,undefined,false);
+    const pendingShift=await sref.transaction(row=>Number(row?.releasePending?.until)>Date.now()?undefined:row&&row.status!=='closed'?{...row,status:'handover_pending',handoverAt:handover.at,closeAt:handover.at,...handover.cash,reconciliationStatus:'pending',handoverId:id}:row,undefined,false);
+    if(!pendingShift.committed)throw new HttpsError('aborted','Retry after the event float release.');
     await db.ref().update({[`pendingShiftHandovers/${id}`]:{staff:handover.staff,...shiftReferenceField(shift),at:handover.at,cash:handover.cash},[`operationalAudit/handover_${id}`]:{action:'cashier_shift_handover',sourceType:'shift',sourceId:id,actorUid:handover.by,ts:handover.at,countedCash:handover.cash.countedCash,cashToSettle:handover.cash.cashToSettle,closeCheckError:handover.closeCheckError||'',managerCashAttested:!!handover.managerCashAttestation,managerCashCountReason:financeText(handover.managerCashAttestation&&handover.managerCashAttestation.reason,300)},[`ownerDailySummaries/${financeDateFromTimestamp(handover.at)}/${id}`]:{shiftId:id,staff:handover.staff,closedAt:handover.at,status:'handover_pending',controlTotals:handover.cash}});
-    await db.ref('/posActiveShift').transaction(row=>row&&row.id===id?null:row,undefined,false);
+    await db.ref(/^SH-R[0-9a-f]{12}-/.test(id)?EventRegister.activePath(id):'/posActiveShift').transaction(row=>row&&row.id===id?null:row,undefined,false);
     await OfflineSync.endShiftCrew(db,id,handover.at,handover.by,'shift_handover');
     const pendingSales=Object.keys(handover.commands||{}).length;
     // The server replays the retained sales itself and closes when the evidence is clean.

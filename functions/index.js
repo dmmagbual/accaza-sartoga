@@ -1904,17 +1904,234 @@ exports.openLinkedPosShift = onCall(
     const [staffId, staff] = matches[0]; if (!posPinValid(data.pin, await posStaffPinRow(db, staffId, staff))) throw new HttpsError("permission-denied", "Your POS PIN is incorrect.");
     const counts = posOpenCountMap(data.openCount), openingFloat = Number(data.openingFloat);
     if (!Number.isFinite(openingFloat) || openingFloat < 0 || openingFloat > 1000000) throw new HttpsError("invalid-argument", "Opening cash count is invalid.");
-    const settings=(/* download-ok: bounded one POS settings document is required to enforce the configured register float */await db.ref("/posSettings").get()).val()||{},fixed=settings.fixedFloat==null?null:Number(settings.fixedFloat),now = Date.now(), id = `SH-${now.toString().slice(-6)}-${crypto.randomBytes(3).toString("hex")}`, rec = {id,staff:posStaffText(staff.name,"Staff name",120),staffId,accountUid:actor.uid,openingFloat:Math.round(openingFloat*100)/100,openCount:counts,drawer:counts,openAt:now,status:"open",floatMode:fixed==null?"opening-count":"fixed",configuredFloat:fixed,openedByUid:actor.uid,schemaVersion:2};
+    const settings=(/* download-ok: bounded one POS settings document is required to enforce the configured register float */await db.ref("/posSettings").get()).val()||{},fixed=settings.fixedFloat==null?null:Number(settings.fixedFloat),now = Date.now(), registerId=data.registerId?EventRegister.key(data.registerId):"", id = `SH-${registerId?registerId+"-":""}${now.toString().slice(-6)}-${crypto.randomBytes(3).toString("hex")}`, rec = {id,staff:posStaffText(staff.name,"Staff name",120),staffId,accountUid:actor.uid,openingFloat:Math.round(openingFloat*100)/100,openCount:counts,drawer:counts,openAt:now,status:"open",floatMode:fixed==null?"opening-count":"fixed",configuredFloat:fixed,openedByUid:actor.uid,schemaVersion:2};
     // Issue the durable reference when the shift opens, so a new shift is never stamped with
     // the historical -LEGACY- form that the on-demand backfill would otherwise assign it.
+    if(registerId)rec.registerId=registerId;
     rec.shiftReference = shiftReferenceFor(rec);
     let approval=null;if(fixed!=null&&Math.abs(openingFloat-fixed)>.009){approval=await claimManagerApproval(db,data,"fixed_float_exception","pending",Math.abs(openingFloat-fixed),`open_${id}`);rec.floatException={required:fixed,actual:rec.openingFloat,variance:Math.round((openingFloat-fixed)*100)/100,reason:posStaffText(data.reason,"Fixed-float exception reason",300),approvalId:approval.id,approvedBy:approval.record.approvedName||approval.record.approvedRole,approvedByUid:approval.record.approvedBy,approvedRole:approval.record.approvedRole,at:now};}
+    const writes={[`shifts/${id}`]:rec,[`operationalAudit/${now}_pos_shift_open_${id}`]:{action:"open_linked_pos_shift",sourceType:"shift",sourceId:id,staffId,accountUid:actor.uid,actorUid:actor.uid,actorRole:actor.role,ts:now,schemaVersion:1}};if(approval)Object.assign(writes,approval.usedWrites);
+    return withRegisterSetup(db,async()=>{
+      const previous=(await db.ref('/posDrawerOwners/'+actor.uid).get()).val();
+      if(previous&&((await db.ref(EventRegister.activePath(previous)+'/id').get()).val()===previous||(await db.ref('shifts/'+previous+'/status').get()).val()==='open'))
+        throw new HttpsError('failed-precondition','Close your existing drawer first.');
+      writes['posDrawerOwners/'+actor.uid]=id;
+      if(data.registerId){
+        if((await db.ref('/posActiveShift/accountUid').get()).val()===actor.uid)
+          throw new HttpsError('failed-precondition','Close your café drawer first.');
+        await openEventRegister(db,rec,actor,writes);
+      }else{
     const claim = await db.ref("/posActiveShift").transaction(current => { if (current && current.status !== "closed") return; return rec; }, undefined, false);
     if (!claim.committed) throw new HttpsError("failed-precondition", "Another shift is already open. It remains assigned to its original staff member.");
-    const writes={[`shifts/${id}`]:rec,[`operationalAudit/${now}_pos_shift_open_${id}`]:{action:"open_linked_pos_shift",sourceType:"shift",sourceId:id,staffId,accountUid:actor.uid,actorUid:actor.uid,actorRole:actor.role,ts:now,schemaVersion:1}};if(approval)Object.assign(writes,approval.usedWrites);await db.ref().update(writes);
-    return {shift:rec};
+    await db.ref().update(writes);
+      }
+      return {shift:rec};
+    });
   }
 );
+const EventRegister = require('./lib/event-register');
+
+// Serialize short configuration changes and shift openings. No lock is taken at checkout or close.
+async function withRegisterSetup(db,work){
+  const lock=db.ref('/posRegisterSetupLock'), token=crypto.randomUUID(), now=Date.now();
+  const claim=await lock.transaction(row=>row&&row.until>now?undefined:{token,until:now+90000},undefined,false);
+  if(!claim.committed)throw new HttpsError('aborted','Another register is being set up. Retry shortly.');
+  try{return await work();}finally{await lock.transaction(row=>!row||row.token===token?null:undefined,undefined,false);}
+}
+exports.managePosEvent=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_APP_CHECK,timeoutSeconds:45,memory:'256MiB'},async request=>{
+  const db=getDatabase(),actor=await requirePortalPermission(db,request,[]),d=request.data||{};
+  if(d.action==='results')return eventResults(db,EventRegister.key(d.eventId));
+  if(d.action==='history')return {registers:(await db.ref('posEventHistory').orderByChild('createdAt').limitToLast(50).get()).val()||{}};
+  return withRegisterSetup(db,async()=>{
+    if(['tag','untag'].includes(d.action))return tagEventExpense(db,d,actor);
+    const now=Date.now(),create=d.action==='create',id=create?'R'+crypto.randomBytes(6).toString('hex'):EventRegister.key(d.registerId);
+    const path='posEventRegisters/'+id, archive='posEventHistory/'+id;
+    const writes={['operationalAudit/event_'+id+'_'+now]:{action:'register_'+String(d.action),actorUid:actor.uid,ts:now,sourceId:id}};
+    if(create){
+      const configs=(await db.ref('/posEventRegisters').limitToFirst(16).get()).val()||{};
+      EventRegister.check(Object.keys(configs).length<16,'Complete earlier events first. Maximum 16 current registers.');
+      const eventId=d.eventId?EventRegister.key(d.eventId):'E'+crypto.randomBytes(6).toString('hex');
+      const config=EventRegister.register({...d,eventId},actor,now);
+      const prior=Object.values(configs).filter(x=>x.eventId===eventId);
+      if(d.eventId)EventRegister.check(prior.length && prior.every(x=>x.eventName===config.eventName&&x.venue===config.venue&&x.start===config.start&&x.end===config.end&&x.registerName!==config.registerName),'Choose an existing event with matching dates, venue and a distinct register name.');
+      config.staffAccounts={};
+      EventRegister.check(Object.keys(config.staffIds).length<=20,'Maximum 20 staff per register.');
+      for(const staffId of Object.keys(config.staffIds)){
+        config.staffAccounts[staffId]=(await db.ref('/posStaff/'+staffId+'/accountUid').get()).val();
+        EventRegister.check(config.staffAccounts[staffId],'Assign linked POS staff only.');
+      }
+      writes[path]=config;
+      writes[archive]=config;
+    }else{
+      const config=(await db.ref('/posEventRegisters/'+id).get()).val();
+      EventRegister.check(config,'Select a current event register.');
+      if(d.action==='availability'){
+        const items=EventRegister.map(d.unavailable);
+        writes[path+'/unavailable']=items;
+      }else{
+        EventRegister.check(!(await db.ref('/posEventActive/'+id+'/id').get()).val(),'Close the register before reconciling.');
+        if(d.action==='pending'&&config.status==='active')writes[path+'/status']='pending';
+        else if(d.action==='complete'&&config.status==='pending'){
+          if(config.lastShiftId){
+            const last=(await db.ref('/shifts/'+config.lastShiftId+'/status').get()).val();
+            EventRegister.check(last==='closed','Finish shift handover before completing.');
+            const receipt=(await db.ref('/shiftCloseReceipts/'+config.lastShiftId).get()).val();
+            EventRegister.check(receipt&&receipt.status==='verified','Wait for server close verification and resolve outstanding postings first.');
+          }
+          writes[path]=null;
+          writes[archive+'/status']='completed';
+          writes[archive+'/completedAt']=now;
+        }else throw new HttpsError('failed-precondition','Invalid event transition.');
+      }
+    }
+    await db.ref().update(writes);
+    return {registerId:id,eventId:create?writes[path].eventId:null};
+  });
+});
+async function openEventRegister(db,rec,actor,writes){
+  const id=rec.registerId, path='posEventRegisters/'+id;
+  const cfg=(await db.ref('/posEventRegisters/'+id).get()).val(),today=financeDateFromTimestamp(rec.openAt);
+  if(!cfg||cfg.status!=='active'||cfg.staffAccounts?.[rec.staffId]!==actor.uid||today<cfg.start||today>cfg.end)
+    throw new HttpsError('permission-denied','Check event dates, assignment and register status.');
+  if((await db.ref('posEventActive/'+id).get()).exists())throw new HttpsError('failed-precondition','This booth already has an open shift.');
+  if(cfg.lastShiftId&&(await db.ref('shifts/'+cfg.lastShiftId+'/status').get()).val()!=='closed')
+    throw new HttpsError('failed-precondition','Resolve the previous handover first.');
+  const value=rec.openingFloat;
+  EventRegister.check(value===cfg.openingFloat && ShiftHandover.countCash(rec.openCount)===Math.round(value*100),'Count the exact opening float approved for this register.');
+  Object.assign(rec,{eventId:cfg.eventId,eventName:cfg.eventName,venue:cfg.venue,registerName:cfg.registerName,eventPriceRule:JSON.stringify(cfg.pricing),floatSource:cfg.floatSource,floatAuthorizedBy:cfg.createdBy});
+  // Freeze prices for this shift so a later menu edit cannot reprice offline receipts.
+  const [items,groups]=await Promise.all([db.ref('/menuItems').limitToFirst(301).get(),db.ref('/optionGroups').limitToFirst(101).get()]);
+  const menu=items.val()||{},options=groups.val()||{},snapshot={};
+  EventRegister.check(Object.keys(menu).length<=300&&Object.keys(options).length<=100,'Review the event catalog size before opening.');
+  for(const [key,item] of Object.entries(menu)){
+    const prices={},extras={};
+    for(const size of ['S','M','L']){
+      const base=Number(item['price'+size]);
+      if(Number.isFinite(base)&&base>=0)prices[size]=EventRegister.price(base,key,cfg.pricing);
+    }
+    for(const group of effectiveOptionIdsServer(item)){
+      for(const choice of listFromFirebase(options[group]?.choices))if(choice?.label)extras[choice.label]=Number(choice.price)||0;
+    }
+    snapshot[key]={prices,extras};
+  }
+  rec.eventMenu=JSON.stringify(snapshot);
+  EventRegister.check(rec.eventMenu.length<=90000,'Review event menu size.');
+  writes['posEventActive/'+id]=rec;
+  writes[path+'/lastShiftId']=rec.id;
+  writes['posEventShifts/'+cfg.eventId+'/'+rec.id]=id;
+  if(!value)return db.ref().update(writes);
+  await assertAccountingPeriodOpen(db,rec.openAt,'funding an event drawer');
+  if(cfg.floatSource==='undeposited'){
+    return withCustodyPool(db,'event_'+rec.id,async()=>{
+      const out=await poolCustodyOutflow(db,value);
+      EventRegister.check(!out.shortfall,'Insufficient undeposited cash.');
+      const movement=Financial.movement('event_float','shift',rec.id,[
+        Financial.line('asset:register_cash',value,0,cfg.eventName),
+        Financial.line('asset:cash_awaiting_deposit',0,value,cfg.eventName)
+      ],{occurredAt:rec.openAt,eventId:cfg.eventId,shiftReference:rec.shiftReference,custodyAllocations:out.allocations,actorName:rec.staff});
+      return commitFinancial(db,'event_float_'+rec.id,movement,actor,{...writes,...out.writes});
+    });
+  }
+  const mainId=(await db.ref('/posActiveShift/id').get()).val();
+  EventRegister.check(mainId,'Open the café drawer to release cash on hand.');
+  const balance=await availableCashOnHandAboveFloat(db);
+  EventRegister.check(balance.available>=value,'Insufficient café cash above the protected float.');
+  const payout={id:'event_'+rec.id,amount:value,reason:'Event float '+cfg.eventName,ts:rec.openAt,staff:rec.staff,approvedBy:cfg.createdBy,eventShiftId:rec.id};
+  const held=[];
+  try{
+    for(const root of ['shifts/'+mainId,'posActiveShift']){
+      const claim=await db.ref(root).transaction(row=>{
+        if(!row)return null;
+        if(row.id!==mainId||row.status!=='open'||Number(row.releasePending?.until)>Date.now())return;
+        const drawer={...row.drawer};
+        for(const [k,n] of Object.entries(rec.openCount)){
+          if(!(drawer[k]>=n))return;
+          drawer[k]-=n;
+        }
+        if(ShiftHandover.countCash(drawer)<Math.round(balance.float*100))return;
+        return {...row,releasePending:{id:rec.id,until:Date.now()+90000}};
+      },undefined,false);
+      if(!claim.committed||!claim.snapshot.exists())throw new HttpsError('failed-precondition','Check the café shift, protected float and available denominations.');
+      held.push(root);
+      const row=claim.snapshot.val();
+      // Atomic server increments preserve concurrent drawer deltas from queued sales.
+      for(const [k,n] of Object.entries(rec.openCount))writes[root+'/drawer/'+k]={'.sv':{increment:-n}};
+      writes[root+'/payOuts/'+(row.payOuts||[]).length]=payout;
+      writes[root+'/releasePending']=null;
+      writes[root+'/eventReleaseVersion']=rec.id;
+    }
+    if((await db.ref('/shiftHandovers/'+mainId+'/state').get()).exists())throw new HttpsError('aborted','The café shift is being handed over.');
+    rec.fundingShiftId=mainId;
+    await db.ref().update(writes);
+  }catch(error){
+    await Promise.all(held.map(root=>db.ref(root+'/releasePending').transaction(v=>!v||v.id===rec.id?null:undefined,undefined,false)));
+    throw error;
+  }
+}
+
+// Only current drawer denomination maps, never shift histories or transaction logs.
+async function eventCashHeld(db){
+  const regs=(await db.ref('/posEventRegisters').limitToFirst(16).get()).val()||{};
+  const totals=await Promise.all(Object.keys(regs).map(async id=>{
+    const [drawer,extra]=await Promise.all(['drawer','untrackedCash'].map(field=>db.ref('/posEventActive/'+id+'/'+field).get()));
+    return Math.max(0,Math.round((OfflineSync.drawerDeltaValue(drawer.val())+Number(extra.val()||0))*100));
+  }));
+  return totals.reduce((sum,n)=>sum+n,0)/100;
+}
+// Read on manager request only. Posted movements remain immutable. Event tags reference them.
+async function eventResults(db,eventId){
+  const links=(await db.ref('posEventShifts/'+eventId).limitToFirst(101).get()).val()||{};
+  EventRegister.check(Object.keys(links).length<=100,'More than 100 shifts. Review individual Z reports.');
+  const shifts=[],totals={net:0,cost:0,expenses:0,unresolved:0,orders:0};
+  for(const id of Object.keys(links)){
+    const shift=(await db.ref('shifts/'+id).get()).val();
+    EventRegister.check(shift?.eventId===eventId,'Shift reference mismatch.');
+    const orders=Object.entries(await shiftOrdersForAssurance(db,id));
+    EventRegister.check(totals.orders+orders.length<=1200,'Large event. Review individual Z reports.');
+    const row={id,register:shift.registerName,staff:shift.staff,status:shift.status,net:0,cost:0,orders:0};
+    for(let i=0;i<orders.length;i+=20){
+      await Promise.all(orders.slice(i,i+20).map(async ([orderId,o])=>{
+        if(o.voided)return;
+        const moves=(await db.ref('/financialMovements').orderByChild('sourceId').equalTo(orderId).limitToFirst(51).get()).val()||{};
+        const cost=o.correctedCogsSnapshot??o.cogsSnapshot;
+        if(!moves['sale_'+orderId]||Object.keys(moves).length>50||cost==null||o.costPendingLines>0||!o.inventoryDeducted||o.inventoryReversalRequested&&!o.inventoryReversed)totals.unresolved++;
+        row.orders++;
+        row.net=Financial.money(row.net+Financial.sourceNetSales(Object.values(moves),orderId));
+        if(!o.inventoryReversed)row.cost=Financial.money(row.cost+Number(cost||0));
+      }));
+    }
+    shifts.push(row);
+    totals.orders+=row.orders;
+    totals.net=Financial.money(totals.net+row.net);
+    totals.cost=Financial.money(totals.cost+row.cost);
+  }
+  const tags=(await db.ref('posEventCosts/'+eventId).limitToFirst(101).get()).val()||{};
+  EventRegister.check(Object.keys(tags).length<=100,'Review direct costs separately. More than 100 tags.');
+  const expenses=[];
+  for(const key of Object.keys(tags)){
+    const entry=(await db.ref('financialMovements/'+key).get()).val();
+    const amount=eventExpenseAmount(entry);
+    expenses.push({key,amount});
+    totals.expenses=Financial.money(totals.expenses+amount);
+  }
+  return {eventId,shifts,expenses,totals};
+}
+function eventExpenseAmount(entry){
+  const lines=(entry?.lines||[]).filter(line=>/^(expense:|coa:6\d{3}$)/.test(line.account));
+  EventRegister.check(entry&&entry.sourceType!=='order'&&lines.length,'Choose a posted non-sale operating expense or its reversal.');
+  return Financial.money(lines.reduce((n,line)=>n+Number(line.debit||0)-Number(line.credit||0),0));
+}
+async function tagEventExpense(db,d,actor){
+  const eventId=EventRegister.key(d.eventId),key=financeKey(d.movementId,'Expense movement');
+  EventRegister.check((await db.ref('posEventShifts/'+eventId).limitToFirst(1).get()).exists(),'Unknown event.');
+  const tag='posEventCostTags/'+key,prior=(await db.ref('/posEventCostTags/'+key).get()).val(),remove=d.action==='untag';
+  EventRegister.check(remove?prior===eventId:!prior,'Check the existing event assignment for this expense.');
+  eventExpenseAmount((await db.ref('financialMovements/'+key).get()).val());
+  const now=Date.now();
+  await db.ref().update({[tag]:remove?null:eventId,['posEventCosts/'+eventId+'/'+key]:remove?null:true,
+    ['operationalAudit/event_cost_'+now+'_'+key]:{action:d.action,eventId,sourceId:key,actorUid:actor.uid,ts:now}});
+  return {eventId};
+}
 const PORTAL_ACCOUNT_ROLES = new Set(["superadmin", "admin", "manager", "staff", "cashier", "kitchen", "finance"]);
 // Staff-level module access, one key per Admin nav tab a staff account can be granted.
 // Settings is locked for staff-level roles except Channel Pricing (grantable) and Change
@@ -4614,7 +4831,10 @@ exports.getCurrentCashBalances = onCall(
     await requirePortalPermission(db, request, ["purchases", "cashflow", "payables", "petty"]);
     const [settings, activeShiftSnap] = await Promise.all([readPosSettings(db, ["fixedFloat"]), db.ref("/posActiveShift").get()]);
     const summary = await ensureCashBalanceSummary(db);
-    return CashBalances.clientBalances(summary, settings, activeShiftSnap.val() || {});
+    const result=CashBalances.clientBalances(summary, settings, activeShiftSnap.val() || {});
+    result.eventCashHeld=await eventCashHeld(db);
+    result.balances.cash_on_hand=Financial.money(Math.max(0,result.balances.cash_on_hand-result.eventCashHeld));
+    return result;
   },
 );
 
@@ -4726,7 +4946,7 @@ const POS_HEALTH_ROLE_TTL_MS=10*60*1000,POS_HEALTH_SHIFT_TTL_MS=2*60*1000;
 const POS_DEVICE_SESSION_STALE_MS=12*60*1000;
 const posHealthRoleMemo=new Map();let posHealthShiftMemo={at:0,shift:null};
 async function healthPortalActor(db,request){const uid=request.auth&&request.auth.uid||'',hit=uid&&posHealthRoleMemo.get(uid);if(hit&&Date.now()-hit.at<POS_HEALTH_ROLE_TTL_MS)return hit.actor;const actor=await requirePortalPermission(db,request,['pos']);if(uid)posHealthRoleMemo.set(uid,{at:Date.now(),actor});return actor;}
-async function healthOpenShift(db,shiftId){const hit=posHealthShiftMemo;if(hit.shift&&hit.shift.id===shiftId&&Date.now()-hit.at<POS_HEALTH_SHIFT_TTL_MS)return hit.shift;const shift=(await db.ref('/posActiveShift').get()).val()||{};posHealthShiftMemo={at:Date.now(),shift};return shift;}
+async function healthOpenShift(db,shiftId){const hit=posHealthShiftMemo;if(hit.shift&&hit.shift.id===shiftId&&Date.now()-hit.at<POS_HEALTH_SHIFT_TTL_MS)return hit.shift;const shift=(await db.ref(/^SH-R[0-9a-f]{12}-/.test(shiftId)?EventRegister.activePath(shiftId):'/posActiveShift').get()).val()||{};posHealthShiftMemo={at:Date.now(),shift};return shift;}
 function healthShiftParticipant(shift,uid){const crew=shift&&shift.crew&&shift.crew[uid];return !!(shift&&shift.id&&uid&&(!shift.accountUid||shift.accountUid===uid||(crew&&!crew.leftAt)));}
 function posAssuranceKey(value,label){const key=String(value||'').trim();if(!/^[A-Za-z0-9_-]{3,100}$/.test(key))throw new HttpsError('invalid-argument',`${label} is invalid.`);return key;}
 async function shiftOrdersForAssurance(db,shiftId){const [live,archived]=await Promise.all([db.ref('/orders').orderByChild('shiftId').equalTo(shiftId).get(),db.ref('/archivedOrders').orderByChild('shiftId').equalTo(shiftId).get()]);return Object.assign({},archived.val()||{},live.val()||{});}
@@ -4735,7 +4955,7 @@ async function assurancePostingState(db,orders){const sales=Object.entries(order
 
 exports.reportPosDeviceHealth=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_APP_CHECK,timeoutSeconds:30,memory:'256MiB'},async request=>{const db=getDatabase(),actor=await healthPortalActor(db,request),data=request.data||{},shiftId=posAssuranceKey(data.shiftId,'Shift ID'),deviceId=posAssuranceKey(data.deviceId,'Device ID'),shift=await healthOpenShift(db,shiftId);if(shift.id!==shiftId)throw new HttpsError('failed-precondition','This device is not reporting against the open shift.');if(!healthShiftParticipant(shift,actor.uid))throw new HttpsError('permission-denied','Join this shift before registering a POS device.');const now=Date.now(),sessionRef=db.ref(`/posDeviceSessions/${shiftId}/${actor.uid}`),takeover=data.takeover===true;let previousDeviceId='';const sessionClaim=await sessionRef.transaction(row=>{previousDeviceId=String(row&&row.deviceId||'');if(!row||row.deviceId===deviceId||takeover||now-Number(row.lastContactAt||0)>POS_DEVICE_SESSION_STALE_MS)return{shiftId,uid:actor.uid,deviceId,claimedAt:row&&row.deviceId===deviceId?Number(row.claimedAt)||now:now,lastContactAt:now,schemaVersion:1};return row;},undefined,false),session=sessionClaim.snapshot.val()||{},primaryDevice=session.deviceId===deviceId;const bounded=value=>Math.max(0,Math.min(10000,Math.floor(Number(value)||0))),record={shiftId,deviceId,staff:financeText(shift.staff,100),staffId:financeText(shift.staffId,100),online:true,adminBuild:bounded(data.adminBuild),pending:bounded(data.pending),syncing:bounded(data.syncing),failed:bounded(data.failed),outstanding:bounded(data.pending)+bounded(data.syncing)+bounded(data.failed),oldestUnsyncedAt:Math.max(0,Number(data.oldestUnsyncedAt)||0),lastContactAt:now,idle:data.idle===true,reportedBy:actor.uid,primaryDevice,primaryDeviceId:session.deviceId||'',schemaVersion:4};const writes={[`posDeviceHealth/${shiftId}/${deviceId}`]:record};if(takeover&&primaryDevice&&previousDeviceId&&previousDeviceId!==deviceId)writes[`operationalAudit/${now}_pos_device_takeover_${shiftId}_${actor.uid}`]={action:'pos_device_takeover',sourceType:'shift',sourceId:shiftId,actorUid:actor.uid,actorRole:actor.role,previousDeviceId,nextDeviceId:deviceId,accounting:'No sale, drawer, inventory, Finance movement or Books journal changed. Existing device queues remain recoverable and idempotent.',ts:now,schemaVersion:1};await db.ref().update(writes);return{accepted:true,lastContactAt:record.lastContactAt,primaryDevice,primaryDeviceId:record.primaryDeviceId,takenOver:takeover&&primaryDevice};});
 
-exports.verifyShiftCloseReadiness=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_APP_CHECK,timeoutSeconds:60,memory:'256MiB'},async request=>{const db=getDatabase(),actor=await requirePortalPermission(db,request,['pos','registerOps']),data=request.data||{},shiftId=posAssuranceKey(data.shiftId,'Shift ID'),deviceId=posAssuranceKey(data.deviceId,'Device ID'),shift=(await db.ref('/posActiveShift').get()).val()||{};if(shift.id!==shiftId||shift.status==='closed')throw new HttpsError('failed-precondition','The selected shift is not open.');const devices=(await db.ref(`/posDeviceHealth/${shiftId}`).get()).val()||{},health=devices[deviceId]||{};if(health.shiftId!==shiftId||health.deviceId!==deviceId||health.reportedBy!==actor.uid||Date.now()-Number(health.lastContactAt||0)>POS_HEALTH_MAX_AGE_MS)throw new HttpsError('failed-precondition','This cashier device has no recent synchronization confirmation.');const outstandingDevices=Object.values(devices).filter(row=>row&&row.shiftId===shiftId&&Number(row.outstanding||0)>0);if(outstandingDevices.length){const outstanding=outstandingDevices.reduce((sum,row)=>sum+Number(row.outstanding||0),0);throw new HttpsError('failed-precondition',`${outstanding} local sale(s) on ${outstandingDevices.length} POS device(s) still require synchronization.`);}const state=await assurancePostingState(db,await shiftOrdersForAssurance(db,shiftId));if(state.inventoryOutstanding.length||state.financeOutstanding.length)throw new HttpsError('failed-precondition',`Wait for server posting to finish. Inventory: ${state.inventoryOutstanding.length}${state.inventoryOutstanding.length?` (${state.inventoryOutstanding.slice(0,3).join(', ')})`:''}; Finance Books: ${state.financeOutstanding.length}${state.financeOutstanding.length?` (${state.financeOutstanding.slice(0,3).join(', ')})`:''}. If this does not clear within a minute, hand over the shift and tell a manager these order numbers.`);const verifiedAt=Date.now(),verification={shiftId,deviceId,verifiedAt,verifiedBy:actor.uid,reportedDeviceCount:Object.keys(devices).length,outstandingDeviceCount:0,saleCount:state.saleCount,inventoryOutstanding:0,financeOutstanding:0,schemaVersion:2};await db.ref(`/shiftCloseVerifications/${shiftId}`).set(verification);return verification;});
+exports.verifyShiftCloseReadiness=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_APP_CHECK,timeoutSeconds:60,memory:'256MiB'},async request=>{const db=getDatabase(),actor=await requirePortalPermission(db,request,['pos','registerOps']),data=request.data||{},shiftId=posAssuranceKey(data.shiftId,'Shift ID'),deviceId=posAssuranceKey(data.deviceId,'Device ID'),shift=(await db.ref(/^SH-R[0-9a-f]{12}-/.test(shiftId)?EventRegister.activePath(shiftId):'/posActiveShift').get()).val()||{};if(shift.id!==shiftId||shift.status==='closed')throw new HttpsError('failed-precondition','The selected shift is not open.');const devices=(await db.ref(`/posDeviceHealth/${shiftId}`).get()).val()||{},health=devices[deviceId]||{};if(health.shiftId!==shiftId||health.deviceId!==deviceId||health.reportedBy!==actor.uid||Date.now()-Number(health.lastContactAt||0)>POS_HEALTH_MAX_AGE_MS)throw new HttpsError('failed-precondition','This cashier device has no recent synchronization confirmation.');const outstandingDevices=Object.values(devices).filter(row=>row&&row.shiftId===shiftId&&Number(row.outstanding||0)>0);if(outstandingDevices.length){const outstanding=outstandingDevices.reduce((sum,row)=>sum+Number(row.outstanding||0),0);throw new HttpsError('failed-precondition',`${outstanding} local sale(s) on ${outstandingDevices.length} POS device(s) still require synchronization.`);}const state=await assurancePostingState(db,await shiftOrdersForAssurance(db,shiftId));if(state.inventoryOutstanding.length||state.financeOutstanding.length)throw new HttpsError('failed-precondition',`Wait for server posting to finish. Inventory: ${state.inventoryOutstanding.length}${state.inventoryOutstanding.length?` (${state.inventoryOutstanding.slice(0,3).join(', ')})`:''}; Finance Books: ${state.financeOutstanding.length}${state.financeOutstanding.length?` (${state.financeOutstanding.slice(0,3).join(', ')})`:''}. If this does not clear within a minute, hand over the shift and tell a manager these order numbers.`);const verifiedAt=Date.now(),verification={shiftId,deviceId,verifiedAt,verifiedBy:actor.uid,reportedDeviceCount:Object.keys(devices).length,outstandingDeviceCount:0,saleCount:state.saleCount,inventoryOutstanding:0,financeOutstanding:0,schemaVersion:2};await db.ref(`/shiftCloseVerifications/${shiftId}`).set(verification);return verification;});
 
 // Super-Admin-only emergency action: sign every portal session out (Admin, POS, Finance Books).
 // Revokes each portal account's refresh tokens, so no tab can renew its sign-in, and records
@@ -4949,8 +5169,9 @@ exports.manageShiftHandover=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_
   if(!shift)throw new HttpsError('not-found','Shift was not found.');
   if(!manager&&shift.accountUid!==actor.uid)throw new HttpsError('permission-denied','This shift belongs to another cashier.');
   if(action==='submit'){
+    if(Number(shift.releasePending?.until)>Date.now())throw new HttpsError('aborted','Finish the event float release first.');
     if(!handover){
-      const active=(await db.ref('/posActiveShift').get()).val();
+      const active=(await db.ref(/^SH-R[0-9a-f]{12}-/.test(id)?EventRegister.activePath(id):'/posActiveShift').get()).val();
       if(!active||active.id!==id||shift.status!=='open')throw new HttpsError('failed-precondition','This shift is no longer active.');
       const at=Date.now(),deviceId=posAssuranceKey(data.deviceId,'Device ID');
       const frozenFloat=shift.floatMode==='fixed'&&shift.configuredFloat!=null?Number(shift.configuredFloat):shift.floatMode==='opening-count'?Number(shift.openingFloat||0):(await db.ref('/posSettings/fixedFloat').get()).val();
@@ -4974,9 +5195,10 @@ exports.manageShiftHandover=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_
     if(handover.state==='resolved'){const closed=(await sref.get()).val()||{};return {shiftId:id,alreadyResolved:true,resolved:true,cash:handover.cash,zReport:closed.zReport||null,shift:handoverShiftSummary(closed,handover)};}
     // A retry after a lost response must preserve the first cash count and must never
     // clear an incoming cashier's shift. Saving evidence precedes releasing the till.
-    await sref.transaction(row=>row&&row.status!=='closed'?{...row,status:'handover_pending',handoverAt:handover.at,closeAt:handover.at,...handover.cash,reconciliationStatus:'pending',handoverId:id}:row,undefined,false);
+    const pendingShift=await sref.transaction(row=>Number(row?.releasePending?.until)>Date.now()?undefined:row&&row.status!=='closed'?{...row,status:'handover_pending',handoverAt:handover.at,closeAt:handover.at,...handover.cash,reconciliationStatus:'pending',handoverId:id}:row,undefined,false);
+    if(!pendingShift.committed)throw new HttpsError('aborted','Retry after the event float release.');
     await db.ref().update({[`pendingShiftHandovers/${id}`]:{staff:handover.staff,...shiftReferenceField(shift),at:handover.at,cash:handover.cash},[`operationalAudit/handover_${id}`]:{action:'cashier_shift_handover',sourceType:'shift',sourceId:id,actorUid:handover.by,ts:handover.at,countedCash:handover.cash.countedCash,cashToSettle:handover.cash.cashToSettle,closeCheckError:handover.closeCheckError||'',managerCashAttested:!!handover.managerCashAttestation,managerCashCountReason:financeText(handover.managerCashAttestation&&handover.managerCashAttestation.reason,300)},[`ownerDailySummaries/${financeDateFromTimestamp(handover.at)}/${id}`]:{shiftId:id,staff:handover.staff,closedAt:handover.at,status:'handover_pending',controlTotals:handover.cash}});
-    await db.ref('/posActiveShift').transaction(row=>row&&row.id===id?null:row,undefined,false);
+    await db.ref(/^SH-R[0-9a-f]{12}-/.test(id)?EventRegister.activePath(id):'/posActiveShift').transaction(row=>row&&row.id===id?null:row,undefined,false);
     await OfflineSync.endShiftCrew(db,id,handover.at,handover.by,'shift_handover');
     const pendingSales=Object.keys(handover.commands||{}).length;
     // The server replays the retained sales itself and closes when the evidence is clean.
@@ -5027,7 +5249,7 @@ async function linkedPosStaff(db,uid){
 }
 async function mirrorCrewMember(db,shiftId,uid,mirror){
   // Display copies only. posActiveShift is updated only while it is still this shift.
-  await db.ref('/posActiveShift').transaction(row=>{
+  await db.ref(/^SH-R[0-9a-f]{12}-/.test(shiftId)?EventRegister.activePath(shiftId):'/posActiveShift').transaction(row=>{
     if(row==null)return null;
     if(row.id!==shiftId)return row;
     const crew=Object.assign({},row.crew||{});if(mirror)crew[uid]=mirror;else delete crew[uid];
@@ -5041,7 +5263,7 @@ async function mirrorCrewMember(db,shiftId,uid,mirror){
 exports.managePosShiftCrew=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_APP_CHECK,timeoutSeconds:30,memory:'256MiB'},async request=>{
   const db=getDatabase(),actor=await requirePortalPermission(db,request,['pos','registerOps']),data=request.data||{},action=String(data.action||'');
   const shiftId=posAssuranceKey(data.shiftId,'Shift ID'),manager=POS_MANAGEMENT_ROLES.includes(actor.role);
-  const [activeSnap,shiftSnap]=await Promise.all([db.ref('/posActiveShift').get(),db.ref(`/shifts/${shiftId}`).get()]),active=activeSnap.val()||{},shift=shiftSnap.val();
+  const [activeSnap,shiftSnap]=await Promise.all([db.ref(/^SH-R[0-9a-f]{12}-/.test(shiftId)?EventRegister.activePath(shiftId):'/posActiveShift').get(),db.ref(`/shifts/${shiftId}`).get()]),active=activeSnap.val()||{},shift=shiftSnap.val();
   if(!shift)throw new HttpsError('not-found','Shift was not found.');
   const crewRef=db.ref(`/shiftCrews/${shiftId}`),now=Date.now();
   if(action==='join'){
@@ -5049,6 +5271,7 @@ exports.managePosShiftCrew=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_A
     if(!shift.accountUid||shift.accountUid===actor.uid)return {shiftId,owner:true};
     const {staffId,row}=await linkedPosStaff(db,actor.uid);
     if(!posPinValid(data.pin,await posStaffPinRow(db,staffId,row)))throw new HttpsError('permission-denied','Your POS PIN is incorrect.');
+    if(shift.registerId && (await db.ref("/posEventRegisters/"+shift.registerId+"/staffAccounts/"+staffId).get()).val()!==actor.uid)throw new HttpsError("permission-denied","Not assigned to this booth.");
     const member={uid:actor.uid,staffId,staff:posStaffText(row.name,'Staff name',120),joinedBy:actor.uid};
     let created=false;
     const result=await crewRef.child(actor.uid).transaction(current=>{const next=ShiftCrew.joinRecord(current,member,now);created=next!==current;return next;},undefined,false);
@@ -6662,11 +6885,14 @@ async function rebuildActiveOrders(db, force = false) {
   const ordersSnap = /* download-ok: bounded live orders only (archived at shift close), swept at most every six hours */await db.ref("/orders").get();
   const orders = ordersSnap.val() || {};
   const existing = activeSnap.val() || {};
+  const openEvents=new Set();
+  const eventIds=[...new Set(Object.values(orders).map(o=>o.shiftId).filter(id=>/^SH-R[0-9a-f]{12}-/.test(id)))];
+  for(const id of eventIds)if((await db.ref(EventRegister.activePath(id)+'/id').get()).val()===id)openEvents.add(id);
   const activeShift = activeShiftSnap.val() || null;
   const writes = {};
   let kept = 0;
   Object.keys(orders).forEach((id) => {
-    if (shouldProjectOrder(orders[id], activeShift, now)) {
+    if (shouldProjectOrder(orders[id], openEvents.has(orders[id].shiftId)?{id:orders[id].shiftId}:activeShift, now)) {
       writes[`activeOrders/${id}`] = activeOrderProjection(orders[id]);
       kept++;
     } else if (archivesWhenNotLive(orders[id])) {
@@ -6676,7 +6902,7 @@ async function rebuildActiveOrders(db, force = false) {
     }
   });
   Object.keys(existing).forEach((id) => {
-    if (!Object.prototype.hasOwnProperty.call(orders, id) || !shouldProjectOrder(orders[id], activeShift, now)) writes[`activeOrders/${id}`] = null;
+    if (!Object.prototype.hasOwnProperty.call(orders, id) || !shouldProjectOrder(orders[id], openEvents.has(orders[id].shiftId)?{id:orders[id].shiftId}:activeShift, now)) writes[`activeOrders/${id}`] = null;
   });
   writes["systemMaintenance/activeOrdersLastSweep"] = now;
   await db.ref().update(writes);
@@ -6777,9 +7003,17 @@ function packageEligibleServer(pkg, line) {
   const eligibleItems = listFromFirebase(pkg.eligibleItems).map(String);
   return (pkg.eligibleCat && line.cat === pkg.eligibleCat) || eligibleItems.includes(line.itemKey);
 }
-function priceOrderLinesServer(rawLines, menuItems, optionGroups, availability, packages) {
+function priceOrderLinesServer(rawLines, menuItems, optionGroups, availability, packages, eventMenu) {
   if (!Array.isArray(rawLines) || !rawLines.length || rawLines.length > 60) throw new HttpsError("invalid-argument", "Order must contain between 1 and 60 lines.");
   const lines = rawLines.map((line) => priceLineServer(line, menuItems, optionGroups, availability));
+  if(eventMenu){
+    const menu=JSON.parse(eventMenu);
+    for(const line of lines){
+      const product=menu[line.itemKey];
+      line.unitTotal=Financial.money(product?.prices?.[line.size||'S']+line.optLabels.reduce((sum,k)=>sum+Number(product?.extras?.[k]),0));
+    }
+    EventRegister.validateLines({eventMenu},lines);
+  }
   const totalQty = lines.reduce((sum, line) => sum + line.qty, 0);
   if (totalQty > 100) throw new HttpsError("invalid-argument", "Order quantity is too large.");
   let total = 0;
@@ -7196,7 +7430,7 @@ exports.syncActiveOrderProjection = onValueWritten(
       await db.ref(`/activeOrders/${orderId}`).remove();
       return;
     }
-    const activeShift = (await db.ref("/posActiveShift").get()).val() || null;
+    const activeShift = (await db.ref(/^SH-R[0-9a-f]{12}-/.test(order.shiftId)?EventRegister.activePath(order.shiftId):'/posActiveShift').get()).val() || null;
     if (shouldProjectOrder(order, activeShift)) {
       await db.ref(`/activeOrders/${orderId}`).set(activeOrderProjection(order));
       // Trigger runs can finish out of order. Archiving writes the claim and then deletes the
@@ -7918,7 +8152,7 @@ async function availableCashOnHandAboveFloat(db) {
   const [current, settings, activeShiftSnap] = await Promise.all([currentCashBalances(db), readPosSettings(db, ["fixedFloat"]), db.ref("/posActiveShift").get()]);
   const gross = CashBalances.pesos(current.balances.registerCents);
   const float = resolveRegisterFloat(settings, activeShiftSnap.val()).amount;
-  return {gross: Financial.money(gross), float, available: Financial.money(Math.max(0, gross - float))};
+  return {gross: Financial.money(gross), float, available: Financial.money(Math.max(0, gross - float - await eventCashHeld(db)))};
 }
 function poolCustodyInflowRecord(cid, value, label, occurredAt, movementId) {
   return {[`cashCustody/${cid}`]: {shiftId: cid, staff: financeText(label, 100), amount: Financial.money(value), depositedAmount: 0, remaining: Financial.money(value), retainedFloat: 0, status: "awaiting_deposit", closedAt: Number(occurredAt || Date.now()), movementId, source: "pool_inflow", schemaVersion: 2}};
@@ -9226,7 +9460,7 @@ exports.processOrderAdjustment = onCall(
     const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["registerOps"]); const data = request.data || {}; let found = await findOrder(db, data.orderId), o = found.order;
     if (data.action === "start_instore_preparation") {
       if (found.node !== "orders" || o.source !== "pos" || String(o.channel || "instore").toLowerCase() !== "instore" || o.status !== "Completed") throw new HttpsError("failed-precondition", "Only a current in-store completed sale can start preparation.");
-      const active = (await db.ref("/posActiveShift").get()).val() || null;
+      const active = (await db.ref(/^SH-R[0-9a-f]{12}-/.test(o.shiftId)?EventRegister.activePath(o.shiftId):'/posActiveShift').get()).val() || null;
       if (!active || active.id !== o.shiftId || active.status === "closed") throw new HttpsError("failed-precondition", "This sale is not in the currently open shift.");
       if (o.preparationStatus === "preparing") return {duplicate:true,preparationStatus:"preparing"};
       if (o.preparationStatus !== "not_prepared" || o.correctionPending || o.completedOrderCorrectionId) throw new HttpsError("failed-precondition", "This sale is no longer eligible to start preparation from this screen.");
@@ -9325,7 +9559,7 @@ exports.processOrderAdjustment = onCall(
       const resolvedAccount = directPosting && !receipts && direct.length === 1 ? direct[0].receivingAccountId : receivingAccountId || (!directPosting && data.expectedPayment ? financeKey(data.expectedPayment.accountId, "Expected receiving account") : "");
       const validated = Object.assign({}, o, {paymentReceivingAccountId: resolvedAccount || null, paymentSelfCheck: verifierCheck.selfCheck, payments, paymentStatus: "manager_validated", paymentVerificationPolicy: verificationPolicy, managerValidatedAt: now, managerValidatedBy: approval.record.approvedBy, managerValidatedRole: approval.record.approvedRole, managerValidatedName: approvedBy, paymentApprovalId: approval.id, status: nextStatus});
       if (nextStatus !== o.status) { validated.statusUpdatedAt = now; validated.statusUpdatedBy = actor.uid; }
-      const activeShift = (await db.ref("/posActiveShift").get()).val() || null;
+      const activeShift = (await db.ref(/^SH-R[0-9a-f]{12}-/.test(o.shiftId)?EventRegister.activePath(o.shiftId):'/posActiveShift').get()).val() || null;
       const writes = Object.assign({}, approval.usedWrites, {[`${found.node}/${o.id}`]: validated, [`activeOrders/${o.id}`]: shouldProjectOrder(validated, activeShift, now) ? activeOrderProjection(validated) : null, [`operationalAudit/${now}_manager_validate_${o.id}`]: {action: "manager_validate_payment", sourceType: "order", sourceId: o.id, actorUid: actor.uid, actorRole: actor.role, approvedBy: approval.record.approvedBy, approvedRole: approval.record.approvedRole, approvalId: approval.id, ts: now, schemaVersion: 1}});
       if (validated.ownerUid) writes[`customerOrders/${validated.ownerUid}/${o.id}/status`] = nextStatus;
       if (directPosting) {
@@ -9408,7 +9642,7 @@ exports.processOrderAdjustment = onCall(
       const rejection = changed.snapshot.val();
       if (blocked || !changed.committed || !rejection) throw new HttpsError("aborted", "The order changed. Refresh and try again.");
       if (rejection.refundPaidAt !== now) return {orderId: o.id, duplicate: true};
-      const updated = Object.assign({}, o, {rejection}), activeShift = (await db.ref("/posActiveShift").get()).val() || null;
+      const updated = Object.assign({}, o, {rejection}), activeShift = (await db.ref(/^SH-R[0-9a-f]{12}-/.test(o.shiftId)?EventRegister.activePath(o.shiftId):'/posActiveShift').get()).val() || null;
       await db.ref().update({
         [`activeOrders/${o.id}`]: shouldProjectOrder(updated, activeShift) ? activeOrderProjection(updated) : null,
         [`operationalAudit/${now}_rejection_refund_${o.id}`]: operationalAuditRecord("record_rejection_refund", "order", o.id, actor, {amount: Financial.money(rejection.refundAmount), method, reference, accounting: "Clears 2030 Customer Change / Refund Payable (posted by onOrderRejectionFinancial)."}),
@@ -9433,12 +9667,12 @@ exports.processOrderAdjustment = onCall(
       if(Math.abs(Financial.money(payment.amount)-Financial.money(o.total))>.009)throw new HttpsError("failed-precondition","The original payment must exactly match the posted sale before item correction.");
       if(o.inventoryDeducted!==true)throw new HttpsError("failed-precondition","Wait for the original sale inventory posting to finish, then retry.");
       if(Object.keys(o.costCorrections||{}).length)throw new HttpsError("failed-precondition","A manager already posted the missing recipe cost for this sale. Use manager review; no stock was changed.");
-      const active=(await db.ref("/posActiveShift").get()).val()||null;if(!active||active.id!==o.shiftId||active.status==="closed")throw new HttpsError("failed-precondition","This order is not in the currently open shift.");
+      const active=(await db.ref(/^SH-R[0-9a-f]{12}-/.test(o.shiftId)?EventRegister.activePath(o.shiftId):'/posActiveShift').get()).val()||null;if(!active||active.id!==o.shiftId||active.status==="closed")throw new HttpsError("failed-precondition","This order is not in the currently open shift.");
       const reason=financeText(data.reason,300),acknowledgement=financeText(data.customerAcknowledgement,160);if(!reason||!acknowledgement)throw new HttpsError("invalid-argument","Reason and customer acknowledgement are required.");
       const [availabilitySnap,oldPlanSnap,posSettings,accountsSnap,taxSettingsSnap]=await Promise.all([db.ref("/availability").get(),db.ref(`/orderInventoryPlans/${o.id}`).get(),readPosSettings(db,["denomTracking"]),db.ref("/cfAccounts").get(),db.ref("/taxSettings").get()]);
       const paymentKind=OrderCorrection.paymentKind(o,accountsSnap.val()||{});if(!paymentKind)throw new HttpsError("failed-precondition","Completed-order changes require one verified bank or configured e-wallet payment.");
       const oldPlan=oldPlanSnap.val();if(!UncostedSales.validPlan(oldPlan))throw new HttpsError("failed-precondition","The original immutable inventory plan is missing. Use manager review; no stock was changed.");
-      const priced=await readCatalogKeyed(db,["menuItems","optionGroups","packages"],(maps)=>priceOrderLinesServer(data.lineItems,maps.menuItems,maps.optionGroups,availabilitySnap.val()||{},maps.packages)),correctionTax=Financial.effectiveTaxFor(taxSettingsSnap.val()||{},Number(o.completedAt||o.timestamp||Date.now())),expected=Financial.money(data.expectedTotal),originalTotal=Financial.money(o.total);
+      const priced=await readCatalogKeyed(db,["menuItems","optionGroups","packages"],(maps)=>priceOrderLinesServer(data.lineItems,maps.menuItems,maps.optionGroups,availabilitySnap.val()||{},maps.packages,active.eventMenu)),correctionTax=Financial.effectiveTaxFor(taxSettingsSnap.val()||{},Number(o.completedAt||o.timestamp||Date.now())),expected=Financial.money(data.expectedTotal),originalTotal=Financial.money(o.total);
       // Tax-exclusive original sale: the corrected order carries the same add-on the
       // original was charged (original regime via the effective-date wall), so the cash
       // refund includes the tax on removed items and matches the POS cart's math.
@@ -9453,14 +9687,14 @@ exports.processOrderAdjustment = onCall(
       if(!settings.denomTracking&&Object.keys(drawerDelta).length)throw new HttpsError("invalid-argument","Drawer denominations are disabled for this shift.");
       if(settings.denomTracking&&Math.abs(OfflineSync.drawerDeltaValue(drawerDelta)+refund)>.009)throw new HttpsError("invalid-argument","Cash refund denominations must equal the calculated refund.");
       if(settings.denomTracking)for(const key of Object.keys(drawerDelta))if(-Number(drawerDelta[key]||0)>Number((shiftRow.drawer||{})[key]||0))throw new HttpsError("failed-precondition","The drawer no longer has the selected refund denominations.");
-      if(refund>0){const cash=await availableCashOnHandAboveFloat(db);if(refund>cash.available+.009)throw new HttpsError("failed-precondition",`Refund exceeds register cash available above the protected float by ${Financial.money(refund-cash.available).toFixed(2)}.`);}
+      if(refund>0){const cash=active.registerId?{available:Math.max(0,OfflineSync.drawerDeltaValue(active.drawer)+Number(active.untrackedCash||0)-Number(active.openingFloat||0))}:await availableCashOnHandAboveFloat(db);if(refund>cash.available+.009)throw new HttpsError("failed-precondition",`Refund exceeds register cash available above the protected float by ${Financial.money(refund-cash.available).toFixed(2)}.`);}
       const plan=await calculateOrderInventoryPlan(db,{lineItems:priced.lines},now);
       const approvalOperation=`completed_order_correction_${o.id}_${requestId}`,correctionApproval=await claimManagerApproval(db,data,"correct_completed_order",o.id,originalTotal,approvalOperation,actor.uid),refundApproval=refund>0?await claimManagerApproval(db,{approvalId:data.refundApprovalId},"completed_order_cash_refund",o.id,refund,`${approvalOperation}_cash_refund`,actor.uid):null,approvedBy=correctionApproval.record.approvedName||correctionApproval.record.approvedEmail||correctionApproval.record.approvedRole;
       const claim=await commandRef.transaction((current)=>{if(current)return current;return{status:"processing",orderId:o.id,correctionId,claimedAt:now,actorUid:actor.uid,schemaVersion:1};},undefined,false),claimValue=claim.snapshot.val()||{};
       if(!claim.committed||claimValue.orderId!==o.id){if(claimValue.status==="posted")return{duplicate:true,correctionId:claimValue.correctionId,refundAmount:Number(claimValue.refundAmount)||0,correctedOrderTotal:Number(claimValue.correctedOrderTotal)||0};throw new HttpsError("aborted","This correction request is already being processed.");}
       const locked=await db.ref(`/orders/${o.id}`).transaction((current)=>{if(current==null)return null;if(current.archivePending||current.preparationStatus!=="not_prepared"||current.preparationStartedAt||current.completedOrderCorrectionId||(current.correctionPending&&current.correctionPending!==requestId))return;return Object.assign({},current,{correctionPending:requestId,correctionPendingAt:now});},undefined,false);
       if(!locked.committed||!locked.snapshot.exists()){await commandRef.transaction((current)=>current&&current.status==="processing"?null:current,undefined,false);throw new HttpsError("aborted","The order changed or preparation started. Refresh before trying again.");}
-      if(refund>0){const shifted=await db.ref(`/shifts/${o.shiftId}`).transaction((row)=>OfflineSync.applyDrawerDelta(row,requestId,drawerDelta,now,actor),undefined,false);if(!shifted.committed||!shifted.snapshot.exists())throw new HttpsError("failed-precondition","The order's shift is closed or missing, so the refund cannot come from its drawer.");await db.ref("/posActiveShift").transaction((row)=>row&&row.id===o.shiftId?OfflineSync.applyDrawerDelta(row,requestId,drawerDelta,now,actor):row,undefined,false);}
+      if(refund>0){const shifted=await db.ref(`/shifts/${o.shiftId}`).transaction((row)=>OfflineSync.applyDrawerDelta(row,requestId,drawerDelta,now,actor,-refund),undefined,false);if(!shifted.committed||!shifted.snapshot.exists())throw new HttpsError("failed-precondition","The order's shift is closed or missing, so the refund cannot come from its drawer.");await db.ref(/^SH-R[0-9a-f]{12}-/.test(o.shiftId)?EventRegister.activePath(o.shiftId):'/posActiveShift').transaction((row)=>row&&row.id===o.shiftId?OfflineSync.applyDrawerDelta(row,requestId,drawerDelta,now,actor,-refund):row,undefined,false);}
       await applyCompletedOrderCorrectionInventory(db,o,plan,token,now,actor);
       const initiatedByStaff=financeText(active.staff,100),correctedMeta=correctionPlanMetadata(plan,now),updated=Object.assign({},o,{correctedOrderId:correctionId,completedOrderCorrectionId:correctionId,correctedOrderTotal:correctedTotal,correctedLineItems:priced.lines,correctedItems:correctionItemText(priced.lines),correctedPackages:priced.packages,correctedExtraCost:priced.extraCost,correctedAt:now,correctedBy:actor.uid,correctionInitiatedByStaff:initiatedByStaff,correctionReason:reason,correctionCustomerAcknowledgement:acknowledgement,correctionApprovalId:correctionApproval.id,correctionApprovedBy:approvedBy,correctionApprovedByUid:correctionApproval.record.approvedBy,correctionApprovedRole:correctionApproval.record.approvedRole,correctionReviewStatus:"manager_approved",preparationStatus:"not_prepared",refundAmount:refund,refundPayments:refund>0?Object.assign({},o.refundPayments||{},{Cash:refund}):(o.refundPayments||{}),refunded:refund>0,refundedAt:refund>0?now:(o.refundedAt||null),refundedBy:refund>0?actor.uid:(o.refundedBy||""),refundReason:refund>0?reason:(o.refundReason||""),cashRefundApprovalId:refundApproval?refundApproval.id:(o.cashRefundApprovalId||""),cashRefundApprovedBy:refundApproval?(refundApproval.record.approvedName||refundApproval.record.approvedEmail||refundApproval.record.approvedRole):(o.cashRefundApprovedBy||""),cashRefundApprovedByUid:refundApproval?refundApproval.record.approvedBy:(o.cashRefundApprovedByUid||""),cashRefundReviewStatus:refund>0?"manager_approved":(o.cashRefundReviewStatus||""),cashRefundShiftId:refund>0?o.shiftId:(o.cashRefundShiftId||""),correctedInventoryUsage:correctedMeta.inventoryUsage,correctionInventoryToken:token,correctedCogsSnapshot:correctedMeta.cogsSnapshot,correctedCogsCategorySnapshot:correctedMeta.cogsCategorySnapshot,correctedCogsAccountSnapshot:correctedMeta.cogsAccountSnapshot,correctedCogsCovered:correctedMeta.cogsCovered,correctionPending:null});
       const correctedUncosted=Array.isArray(plan.uncostedLines)?plan.uncostedLines:[],uncostedVariant=`cor_${token.slice(0,8)}`;updated.costPendingLines=correctedUncosted.length||null;
@@ -9485,7 +9719,7 @@ exports.processOrderAdjustment = onCall(
       const original = (Array.isArray(o.payments) && o.payments.length ? o.payments : [{method:o.payment || "", amount:o.total}]), direct = PaymentVerification.directPaymentRows(original);
       if (!direct.length || original.some((row) => String(row && row.method || "").trim().toLowerCase() === "cash")) throw new HttpsError("failed-precondition", "Cashier order-change refunds are only for orders paid fully by GCash, Maya, or bank transfer.");
       if (direct.some((row) => !financeText(row.ref, 120))) throw new HttpsError("failed-precondition", "The verified electronic payment must keep its transaction reference.");
-      const activeShift = (await db.ref("/posActiveShift").get()).val() || null;
+      const activeShift = (await db.ref(/^SH-R[0-9a-f]{12}-/.test(o.shiftId)?EventRegister.activePath(o.shiftId):'/posActiveShift').get()).val() || null;
       if (!activeShift || !activeShift.id || activeShift.status === "closed") throw new HttpsError("failed-precondition", "Open a POS shift before returning cash.");
       if (!o.shiftId || o.shiftId !== activeShift.id) throw new HttpsError("failed-precondition", "This order is not captured in the currently open shift. Use the controlled manager refund workflow for an earlier shift.");
       const originalTotal = Financial.money(o.total), already = Financial.money(o.refundAmount), currentNet = Financial.money(Math.max(0, originalTotal - already)), correctedTotal = Financial.money(data.correctedTotal);
@@ -9493,7 +9727,7 @@ exports.processOrderAdjustment = onCall(
       const delta = Financial.money(currentNet - correctedTotal), cumulative = Financial.money(already + delta), acknowledgement = financeText(data.customerAcknowledgement, 160), inventoryOutcome = financeText(data.inventoryOutcome, 80), effectiveStatus = o.status === "Archived" ? o.prevStatus : o.status, processed = ["Completed", "Received"].includes(String(effectiveStatus || ""));
       if (!acknowledgement) throw new HttpsError("invalid-argument", "Customer acknowledgement is required before cash is released.");
       if (processed && !inventoryOutcome) throw new HttpsError("invalid-argument", "Record what happened to the prepared or issued items.");
-      const cash = await availableCashOnHandAboveFloat(db); if (delta > cash.available + 0.009) throw new HttpsError("failed-precondition", `Refund exceeds register cash available above the protected float by ${Financial.money(delta-cash.available).toFixed(2)}.`);
+      const cash = activeShift.registerId?{available:Math.max(0,OfflineSync.drawerDeltaValue(activeShift.drawer)+Number(activeShift.untrackedCash||0)-Number(activeShift.openingFloat||0))}:await availableCashOnHandAboveFloat(db); if (delta > cash.available + 0.009) throw new HttpsError("failed-precondition", `Refund exceeds register cash available above the protected float by ${Financial.money(delta-cash.available).toFixed(2)}.`);
       const lockRef=db.ref(`/orderCashRefundLocks/${o.id}`),lockToken=crypto.randomBytes(12).toString("hex"),lock=await lockRef.transaction((current)=>{if(!current||Number(current.claimedAt||0)<now-60000)return{token:lockToken,claimedAt:now,actorUid:actor.uid};return;},undefined,false);
       if(!lock.committed)throw new HttpsError("aborted","Another refund is being processed for this order. Refresh before trying again.");
       const latest=(await db.ref(`/${found.node}/${o.id}`).get()).val()||{};
@@ -10715,7 +10949,7 @@ function paymentDirectAmount(order) {
 function paymentVerificationQueueRow(order, amount, movementId, occurredAt, receipts) {
   const direct = paymentDirectRows(order), saleAt = Number(occurredAt || order.completedAt || order.receivedAt || order.timestamp || Date.now());
   return {
-    orderId: String(order.id), amount: Financial.money(amount), total: Financial.money(order.total), saleAt, saleDate: financeDateFromTimestamp(saleAt),
+    registerId:order.registerId||null,eventName:order.eventName||null,registerName:order.registerName||null,orderId: String(order.id), amount: Financial.money(amount), total: Financial.money(order.total), saleAt, saleDate: financeDateFromTimestamp(saleAt),
     customer: financeText(order.name || "Walk-in", 120), staff: financeText(order.staff || order.onDuty || "", 120), shiftId: financeText(order.shiftId || "", 160) || null,
     channel: financeText(String(order.channel || "instore").toLowerCase(), 40), methods: direct.map((row) => financeText(row.method, 40)).filter(Boolean).join(", "),
     references: direct.map((row) => financeText(row.ref, 120)).filter(Boolean).join(", "), movementId, createdAt: Date.now(), schemaVersion: 1,
