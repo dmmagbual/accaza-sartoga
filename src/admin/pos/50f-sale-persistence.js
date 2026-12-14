@@ -11,6 +11,9 @@ function chargeSale(sub,total,payments,platform,discountApproval,cashierVerifica
   if((shift.registerId||'')!==(window.posRegisterId||'')||keys.some(function(k){
     var c=posCart[k];return (c.registerId||'')!==(shift.registerId||'')||(shift.registerId&&(c.eventShiftId!==shift.id||boothUnavailable(c.itemKey)));
   })){alert('Register, shift or availability changed. Review the cart before payment.');return;}
+  if(shift.floatSource==='cashless'&&(preCompletionRefund||(payments||[]).some(function(p){return !p.method||isCashMethod(p.method);}))){
+    alert('Cashless booth. Use an electronic payment without a cash refund.');return;
+  }
   var seller=posSellerState(); if(!seller.ok){alert('This shift belongs to '+seller.owner+'. Join the shift before taking payment.');return;}
   var isPlat=!!platform;
   var cust=(document.getElementById('posCust').value||'').trim()||'Walk-in';

@@ -28,16 +28,16 @@ function label(s) {
   return s.trim();
 }
 function register(data,actor,now) {
-  const {start,end,floatSource,pricing={},openingFloat}=data;
+  const {start,end,pricing={}}=data;
   for(const day of [start,end])check(/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day,'Invalid event date.');
-  check(start<=end && ['cash','undeposited'].includes(floatSource),'Check dates and float source.');
+  check(start<=end,'Check event dates.');
   const {mode}=pricing;
   check(['standard','fixed','percent','custom'].includes(mode),'Invalid pricing mode.');
   const staffIds=map(data.staffIds);
   check(Object.keys(staffIds).length,'Assign a cashier.');
   return {eventId:key(data.eventId),eventName:label(data.eventName),venue:label(data.venue),registerName:label(data.registerName),
     start,end,staffIds,pricing:{mode,amount:['fixed','percent'].includes(mode)?amount(pricing.amount):0,prices:mode==='custom'?map(pricing.prices,true):{}},
-    unavailable:map(data.unavailable),floatSource,openingFloat:amount(openingFloat),status:'active',createdBy:actor.uid,createdAt:now};
+    unavailable:map(data.unavailable),status:'active',createdBy:actor.uid,createdAt:now};
 }
 function stamp(order,shift) {
   for(const field of ['eventId','eventName','registerId','registerName','venue','eventPriceRule']){

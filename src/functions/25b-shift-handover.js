@@ -48,7 +48,7 @@ function openItemBlocker(items,scope){
 }
 // Staff and managers quote the server-issued shift reference, never the internal shifts/<id>
 // key. Records that outlive the shift screen carry it so every surface shows the same number.
-function shiftReferenceField(shift){const ref=financeText(shift&&shift.shiftReference,80);return ref?{shiftReference:ref}:{};}
+function shiftReferenceField(shift){const ref=financeText(shift&&shift.shiftReference,80);return {...(ref?{shiftReference:ref}:{}),...(shift?.eventName?{eventName:shift.eventName,registerName:shift.registerName||''}:{})};}
 function closeExceptions(items){const out={};for(const key of ['retainedSales','otherDevices','crewUnreported','postingInventory','postingFinance'])if(items[key].length)out[key]=items[key];return Object.keys(out).length?out:null;}
 async function finalizeShiftHandover(db,id,actor,options){
   const href=db.ref(`/shiftHandovers/${id}`),sref=db.ref(`/shifts/${id}`),mode=options.mode,reason=options.reason;

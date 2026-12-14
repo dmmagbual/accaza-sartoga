@@ -29,7 +29,7 @@ function showRegisterBars(){
       bar.querySelector('button').onclick=showEventRegisters;
       root.parentNode.insertBefore(bar,root);
     }
-    bar.querySelector('strong').textContent=label+(activeShift?' · '+activeShift.staff:'');
+    bar.querySelector('strong').textContent=label+(activeShift?' · '+activeShift.staff+(activeShift.floatSource==='cashless'?' · Cashless':''):'');
   });
 }
 function eventSwitchBlock(){
@@ -69,8 +69,6 @@ function eventSetupForm(r){
     '<label>Event name<input name="eventName" required maxlength="80"></label><label>Venue<input name="venue" maxlength="80" required></label>'+
     '<label>Start date<input name="start" type="date" value="'+today+'" required></label><label>End date<input name="end" type="date" value="'+today+'" required></label>')+
     '<label>Register name<input name="registerName" placeholder="Booth 01" maxlength="60" required></label>'+
-    '<label>Opening float (₱)<input type="number" name="openingFloat" required min="0" step=".01" value="'+esc(fixedFloatCfg||0)+'"></label>'+
-    '<label>Float source<select name="floatSource"><option value="cash">Cash on Hand</option><option value="undeposited">Undeposited Collection</option></select></label>'+
     '<label>Menu pricing<select name="mode"><option value="standard">Standard café prices</option><option value="fixed">Fixed increase (₱)</option><option value="percent">Percentage increase (%)</option><option value="custom">Custom prices</option></select></label>'+
     '<label hidden id="eventAmount">Increase<input name="amount" type="number" min=".01" step=".01"></label></div>'+
     '<fieldset hidden id="eventPrices"><legend>Base prices in pesos · leave blank for standard</legend>'+(eventMenuRows()||'Open POS to load the product menu.')+'</fieldset>'+
@@ -84,7 +82,7 @@ function eventCreateRequest(form,r){
     form.querySelectorAll('[data-price]').forEach(function(input){if(input.value)prices[input.dataset.price]=Number(input.value);});
     if(!Object.keys(prices).length)throw new Error('Enter at least one custom price.');
   }
-  var data={action:'create',registerName:values.get('registerName').trim(),staffIds:staffIds,openingFloat:Number(values.get('openingFloat')),floatSource:values.get('floatSource'),
+  var data={action:'create',registerName:values.get('registerName').trim(),staffIds:staffIds,
     pricing:{mode:mode,amount:Number(values.get('amount'))||0,prices:prices}};
   ['eventName','venue','start','end'].forEach(function(k){data[k]=r?r[k]:values.get(k).trim();});
   if(r)data.eventId=r.eventId;
@@ -109,7 +107,7 @@ function showEventRegisters(){
       var r=regs[id],selected=id===window.posRegisterId,assigned=eventAssigned(r);
       if(!manager&&!assigned&&!selected)return;
       html+='<section style="border-top:1px solid #ddd1c5;margin-top:.85rem;padding:.85rem 0"><strong>'+esc(eventLabel(r))+'</strong>'+
-        '<p>'+esc(r.venue)+' · '+esc(r.start)+' – '+esc(r.end)+'<br>Opening float '+peso(r.openingFloat)+' · '+(r.floatSource==='cash'?'Cash on Hand':'Undeposited Collection')+'</p>'+
+        '<p>'+esc(r.venue)+' · '+esc(r.start)+' – '+esc(r.end)+'<br>Count cash or choose cashless when opening each shift.</p>'+
         '<div style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:center">';
       if(manager)html+=button('Event results','results',r.eventId);
       if(selected)html+='<b>Selected</b>';

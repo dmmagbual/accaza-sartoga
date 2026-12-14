@@ -7,16 +7,38 @@ import Handover from '../functions/lib/shift-handover.js';
 const now=Date.parse('2026-12-12T04:00:00Z');
 const db=createFakeDatabase({menuItems:{latte:{priceS:95,optionsSet:true}},admins:{m:'manager',a:'cashier',b:'cashier'},adminPerms:{a:{pos:true},b:{pos:true}},
   posStaff:{a:{name:'Cafe',accountUid:'a'},b:{name:'Booth',accountUid:'b'}}});
-const {exports:f,internal}=loadFunctions(db,{expose:['posPinSecret'],now,libOverrides:{'./lib/write-safety':{...Safety,safeAtomicUpdate:(db,w)=>Safety.safeAtomicUpdate(db,structuredClone(w))}}});
+const {exports:f,internal}=loadFunctions(db,{expose:['posPinSecret','boothOpeningHash'],now,libOverrides:{'./lib/write-safety':{...Safety,safeAtomicUpdate:(db,w)=>Safety.safeAtomicUpdate(db,structuredClone(w))}}});
 for(const id of ['a','b'])await db.ref('posStaffSecrets/'+id).set(internal.posPinSecret('5432'));
 const req=(uid,data)=>({auth:{uid,token:{}},data});
-const setup={action:'create',eventName:'Market',venue:'Campus',registerName:'North',staffIds:{b:true},start:'2026-12-11',end:'2026-12-12',openingFloat:0,floatSource:'undeposited',pricing:{mode:'fixed',amount:5}};
+const setup={action:'create',eventName:'Market',venue:'Campus',registerName:'North',staffIds:{b:true},start:'2026-12-11',end:'2026-12-12',pricing:{mode:'fixed',amount:5}};
 await assert.rejects(f.managePosEvent(req('a',setup)),/permission/);
-await assert.rejects(f.managePosEvent(req('m',{...setup,openingFloat:-1})),/amount/);
+assert.throws(()=>internal.boothOpeningHash('r','b',-1,{}),/amount/);
 const {registerId,eventId}=await f.managePosEvent(req('m',setup));
-const open=(uid,id)=>f.openLinkedPosShift(req(uid,{pin:'5432',openingFloat:0,openCount:{},registerId:id}));
+assert.equal(db.data().posEventRegisters[registerId].openingFloat,undefined);
+let seq=0;
+async function approved(uid,id,source='cashless',amount=0,openCount={}){
+  const data={pin:'5432',openingFloat:amount,openCount,registerId:id,floatSource:source,approvalId:'booth_approval_'+(++seq)};
+  const changeHash=internal.boothOpeningHash(id,uid,amount,data);
+  await db.ref('financialApprovals/'+data.approvalId).set({action:'booth_opening_float',sourceId:id,amount,requestedBy:uid,approvedBy:'m',expiresAt:now+10000,changeHash});
+  return data;
+}
+const open=async(uid,id)=>f.openLinkedPosShift(req(uid,id?await approved(uid,id):{pin:'5432',openingFloat:0,openCount:{}}));
 await assert.rejects(open('a',registerId),/assignment/);
-const main=(await open('a')).shift,booth=(await open('b',registerId)).shift;
+const main=(await open('a')).shift;
+await db.ref('posSettings/fixedFloat').set(4000);
+await db.ref('posEventRegisters/'+registerId).update({openingFloat:4000,floatSource:'undeposited'});
+const zero=await approved('b',registerId);
+await assert.rejects(f.openLinkedPosShift(req('b',{...zero,openingFloat:null})),/amount/);
+await assert.rejects(f.openLinkedPosShift(req('b',{...zero,floatSource:'cash'})),/source/);
+await assert.rejects(f.openLinkedPosShift(req('b',{...zero,approvalId:'missing'})),/approval/);
+const booth=(await f.openLinkedPosShift(req('b',zero))).shift;
+assert.equal(booth.floatSource,'cashless');
+assert.equal(booth.floatMode,'opening-count');
+assert.equal(booth.configuredFloat,null);
+assert.equal(db.data().financialApprovals[zero.approvalId].usedBy,'open_'+booth.id);
+assert.equal(db.data().financialMovements,undefined);
+const txn0='pos_event_zero_test';
+await assert.rejects(f.syncOfflinePosSale(req('b',{transactionId:txn0,order:{id:'POS-BOOTHZERO',clientTxnId:txn0,shiftId:booth.id,source:'pos',status:'Completed',timestamp:now,total:100,subtotal:100,payment:'Cash',payments:[{method:'Cash',amount:100,tendered:100,change:0}],lineItems:[{itemKey:'latte',qty:1,unitTotal:100}]},drawerDelta:{b100:1}})),/disabled/);
 assert.equal(db.data().posActiveShift.id,main.id);
 assert.equal(db.data().posEventActive[registerId].id,booth.id);
 assert.equal(Event.activePath(booth.id),'/posEventActive/'+registerId);
@@ -49,8 +71,11 @@ await assert.rejects(call({action:'complete',registerId}),/verification/);
 await db.ref('shiftCloseReceipts/'+booth.id).set({status:'verified'});
 await call({action:'complete',registerId});
 await assert.rejects(open('b',registerId),/assignment/);
-const funded=await call({...setup,openingFloat:100});
-const fund=id=>f.openLinkedPosShift(req('b',{pin:'5432',registerId:id,openingFloat:100,openCount:{b100:1}}));
+const funded=await call(setup);
+const fund=async(id,source='undeposited')=>f.openLinkedPosShift(req('b',await approved('b',id,source,100,{b100:1})));
+const changed=await approved('b',funded.registerId,'undeposited',100,{b100:1});
+await assert.rejects(f.openLinkedPosShift(req('b',{...changed,floatSource:'cash'})),/approval/);
+await assert.rejects(f.openLinkedPosShift(req('b',{...changed,openCount:{b50:2}})),/approval/);
 await assert.rejects(fund(funded.registerId),/Insufficient/);
 await db.ref('cashCustody/source').set({remaining:150,amount:150,closedAt:now-500});
 const shift=(await fund(funded.registerId)).shift;
@@ -65,8 +90,8 @@ console.log('PASS posted event contribution, refunds, completed register, custod
 await db.ref().update({['shifts/'+shift.id+'/status']:'closed',['posEventActive/'+funded.registerId]:null,
   'financialMovements/cafe_cash':{id:'cafe_cash',sourceType:'order',occurredAt:now,postedAt:now,lines:[{account:'asset:register_cash',debit:5000},{account:'revenue:sales',credit:5000}]},
   'posActiveShift/drawer':{b100:50},['shifts/'+main.id+'/drawer']:{b100:50}});
-const local=await call({...setup,openingFloat:100,floatSource:'cash'});
-const cashShift=(await fund(local.registerId)).shift;
+const local=await call(setup);
+const cashShift=(await fund(local.registerId,'cash')).shift;
 assert.equal(cashShift.fundingShiftId,main.id);
 assert.equal(db.data().posActiveShift.payOuts[0].amount,100);
 assert.equal(db.data().shifts[main.id].payOuts[0].eventShiftId,cashShift.id);

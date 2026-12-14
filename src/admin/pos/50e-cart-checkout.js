@@ -18,7 +18,7 @@ function renderPosCart(options){
       : '<div style="display:flex;align-items:center;gap:0.4rem;min-width:0;font-size:0.76rem;color:#8a5a00;"><button class="pz-btn ok" id="posJoinShift" style="flex:none;padding:0.25rem 0.6rem;font-size:0.74rem;">Join shift</button><span style="min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;">🟠 This shift belongs to <b>'+esc(seller.owner)+'</b>. Join the shift to take payments under your own name.</span></div>';
   var isPlat=posIsPlatform();
   var _ccfg=channelsCfg();
-  var chanOpts=[{k:'instore',lbl:'🏪 In-store'}].concat(POS_CHANNELS.filter(function(d){return _ccfg[d.k].active!==false;}).map(function(d){return {k:d.k,lbl:(d.k==='grabfood'?'🟢 ':'🩷 ')+_ccfg[d.k].label};}));
+  var chanOpts=[{k:'instore',lbl:window.posRegisterId?'Event Booth':'🏪 In-store'}].concat(POS_CHANNELS.filter(function(d){return _ccfg[d.k].active!==false;}).map(function(d){return {k:d.k,lbl:(d.k==='grabfood'?'🟢 ':'🩷 ')+_ccfg[d.k].label};}));
   var chLabel=isPlat?channelLabel(posChannel):'';
   var platDiscountRows=isPlat?'<div style="margin-top:0.55rem;padding:0.55rem;background:#f7f3ec;border:1px solid var(--cd);border-radius:7px;"><div class="pz-lbl" style="margin-bottom:0.35rem;">'+esc(chLabel)+' discounts</div>'
     +platDiscDefs(posChannel).map(function(r){return '<div style="display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:0.45rem;align-items:end;margin-top:0.35rem;"><label><span class="pz-lbl">Discount type</span><input class="pz-in" data-plat-discount id="'+r[0]+'" placeholder="'+r[3]+'" value="'+r[2]+'"/></label><label><span class="pz-lbl">Discount '+(r[4]==='percent'?'%':'₱')+'</span><input class="pz-in" data-plat-discount id="'+r[1]+'" type="number" min="0" step="any" placeholder="0" style="text-align:right;"/></label></div>';}).join('')
@@ -169,7 +169,7 @@ function renderPosCart(options){
   if(denomTrackingOn()){ document.querySelectorAll('[data-prd]').forEach(function(inp){inp.oninput=refreshDenom;}); refreshDenom(); }
   splitChk=document.getElementById('posSplitChk');
   function renderSplit(){
-    var tot=grandTotal(); if(!splitRows.length)splitRows=[{method:'Cash',amount:tot}];
+    var tot=grandTotal(); if(!splitRows.length)splitRows=[{method:shift&&shift.floatSource==='cashless'?(posActiveMethods()[0]||{}).name:'Cash',amount:tot}];
     var cont=document.getElementById('posSplitRows');
     cont.innerHTML=splitRows.map(function(r,i){var opts=posActiveMethods().map(function(m){return '<option'+(r.method===m.name?' selected':'')+'>'+m.name+'</option>';}).join('');var row='<div style="display:flex;gap:0.3rem;margin-bottom:0.3rem;"><select class="pz-in" data-pm="'+i+'" style="flex:1;">'+opts+'</select><input class="pz-in" data-pa="'+i+'" type="number" step="any" style="width:100px;" value="'+r.amount+'"/>'+(splitRows.length>1?'<button class="pz-btn warn" data-pd="'+i+'" style="padding:0.2rem 0.45rem;">✕</button>':'')+'</div>';
       if(!isCashMethod(r.method)){var accts=paymentAccountOptions(r.method);if(!r.receivingAccountId&&accts.length===1)r.receivingAccountId=accts[0].id;row+='<select class="pz-in" data-pacct="'+i+'" style="margin-bottom:.3rem;font-size:.78rem;">'+(accts.length?accts.map(function(a){return '<option value="'+esc(a.id)+'"'+(r.receivingAccountId===a.id?' selected':'')+'>'+esc(a.name)+'</option>';}).join(''):'<option value="">No receiving account assigned</option>')+'</select><input class="pz-in" data-pr="'+i+'" placeholder="Ref no. for '+r.method+' — required" value="'+(r.ref||'')+'" style="margin-bottom:0.5rem;font-size:0.78rem;"/>';}
@@ -257,7 +257,7 @@ function renderPosCart(options){
     }
     var verificationSignature=paymentVerificationSignature(payments,tot),direct=directPaymentRows(payments),verificationPolicy=paymentVerificationPolicy(payments),cashierVerification=null,receiptSignature=JSON.stringify(direct.map(function(p){return[p.method,p.receivingAccountId,Math.round((+p.amount||0)*100)/100,p.ref];})),receiptVerified=posPaymentVerification&&posPaymentVerification.receiptSignature===receiptSignature;
     if(direct.length&&verificationPolicy==='cashier_manager'&&(!posPaymentVerification||posPaymentVerification.signature!==verificationSignature&&!receiptVerified)){
-      var receivedTotal=Math.round(direct.reduce(function(s,p){return s+(+p.amount||0);},0)*100)/100;try{cashierVerification=await cashierVerificationGate(payments,receivedTotal,'In-store payment received');}catch(e){return;}
+      var receivedTotal=Math.round(direct.reduce(function(s,p){return s+(+p.amount||0);},0)*100)/100;try{cashierVerification=await cashierVerificationGate(payments,receivedTotal,window.posRegisterId?'Event booth payment received':'In-store payment received');}catch(e){return;}
       posPaymentVerification={required:true,reference:cashierVerification.reference||'',signature:paymentVerificationSignature(payments,tot),receiptSignature:receiptSignature,receivedAmount:receivedTotal};var paidField=document.getElementById('posPaidAmount');if(paidField&&!paidField.value){paidField.value=receivedTotal;posDraft.posPaidAmount={value:String(receivedTotal),checked:false,type:'number'};}
       (window.accazaToast||function(){})('Payment verified · complete the sale when ready','ok');return;
     }

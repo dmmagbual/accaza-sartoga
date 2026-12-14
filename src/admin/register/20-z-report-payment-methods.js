@@ -26,7 +26,7 @@ function computeZ(shift,sourceOrders){
   // Audit A-07 (4 Nov 2026): the same rule as the close and the server (shift-handover.js cashSnapshot):
   // cash to settle never goes below zero; a drawer under the float is a float shortfall, shown separately.
   z.cashToSettle=Math.max(0,Math.round((z.expectedCash-z.retainedFloat)*100)/100);z.expectedFloatShortfall=Math.max(0,Math.round((z.retainedFloat-z.expectedCash)*100)/100);
-  z.floatMismatch=(fixedFloatCfg!=null&&fixedFloatCfg>0&&Math.abs((Number(shift.openingFloat)||0)-fixedFloatCfg)>0.001);
+  z.floatMismatch=!shift.registerId&&(fixedFloatCfg!=null&&fixedFloatCfg>0&&Math.abs((Number(shift.openingFloat)||0)-fixedFloatCfg)>0.001);
   return z;
 }
 

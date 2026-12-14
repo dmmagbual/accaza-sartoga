@@ -1,5 +1,6 @@
 
 function cashMove(dir){
+  if(activeShift&&activeShift.floatSource==='cashless')return alert('Cashless booth. No drawer movements are allowed.');
   if(!activeShift){alert('Open a shift first.');return;}
   var shiftId=activeShift.id;
   var mask=document.createElement('div'); mask.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:1rem;';

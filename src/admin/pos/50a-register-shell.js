@@ -1,4 +1,8 @@
 /* ══════════ POS REGISTER ══════════ */
+function boothCounterLabel(){
+  var config=(window.posEventRegisters||{})[window.posRegisterId]||window.__posShift||{};
+  return 'Event Booth'+(config.eventName?' · '+config.eventName:'');
+}
 function buildPOS(){
   var _t=performance.now();
   var root=document.getElementById('posRoot'); if(!root)return;
@@ -8,7 +12,7 @@ function buildPOS(){
   var incoming=onlineOrderRows().filter(function(o){return !o.shiftId&&o.status!=='Rejected';}).length;
   var qrPending=qrOrderRows().filter(function(o){return o.status==='pending';}).length;
   var activeCount=shiftOrderRows().length;
-  root.innerHTML='<div class="pos-shell"><aside id="posServeQueue" class="pos-serve-queue" aria-label="Order flow"></aside><div class="pos-shell-main"><div class="pos-channel-switch" role="tablist" aria-label="POS sales channels"><button type="button" class="pz-btn '+(posView==='counter'?'ok':'sec')+'" data-pos-view="counter" role="tab" aria-selected="'+(posView==='counter')+'">🏪 In-store</button><button type="button" class="pz-btn '+(posView==='qr'?'ok':'sec')+'" data-pos-view="qr" role="tab" aria-selected="'+(posView==='qr')+'">📱 QR Orders <span id="posQrCount" class="pos-online-count"'+(qrPending?'':' hidden')+'>'+qrPending+'</span></button><button type="button" class="pz-btn '+(posView==='online'?'ok':'sec')+'" data-pos-view="online" role="tab" aria-selected="'+(posView==='online')+'">🌐 Online Orders <span id="posOnlineCount" class="pos-online-count"'+(incoming?'':' hidden')+'>'+incoming+'</span></button><button type="button" class="pz-btn '+(posView==='active'?'ok':'sec')+'" data-pos-view="active" role="tab" aria-selected="'+(posView==='active')+'">🧾 Shift Orders <span id="posActiveCount" title="Orders in the current shift" class="pos-active-count"'+(activeCount?'':' hidden')+'>'+activeCount+'</span></button></div>'
+  root.innerHTML='<div class="pos-shell"><aside id="posServeQueue" class="pos-serve-queue" aria-label="Order flow"></aside><div class="pos-shell-main"><div class="pos-channel-switch" role="tablist" aria-label="POS sales channels"><button type="button" class="pz-btn '+(posView==='counter'?'ok':'sec')+'" data-pos-view="counter" role="tab" aria-selected="'+(posView==='counter')+'"> ' + (window.posRegisterId?esc(boothCounterLabel()):'🏪 In-store') + '</button><button type="button" class="pz-btn '+(posView==='qr'?'ok':'sec')+'" data-pos-view="qr" role="tab" aria-selected="'+(posView==='qr')+'">📱 QR Orders <span id="posQrCount" class="pos-online-count"'+(qrPending?'':' hidden')+'>'+qrPending+'</span></button><button type="button" class="pz-btn '+(posView==='online'?'ok':'sec')+'" data-pos-view="online" role="tab" aria-selected="'+(posView==='online')+'">🌐 Online Orders <span id="posOnlineCount" class="pos-online-count"'+(incoming?'':' hidden')+'>'+incoming+'</span></button><button type="button" class="pz-btn '+(posView==='active'?'ok':'sec')+'" data-pos-view="active" role="tab" aria-selected="'+(posView==='active')+'">🧾 Shift Orders <span id="posActiveCount" title="Orders in the current shift" class="pos-active-count"'+(activeCount?'':' hidden')+'>'+activeCount+'</span></button></div>'
     +(posView==='qr'?'<div id="posQrOrdersPanel"></div>':posView==='online'?'<div id="posOnlineOrdersPanel"></div>':posView==='active'?'<div id="posActiveOrdersPanel"></div>':(
     '<div class="pz-posgrid pos-selling-grid" style="display:grid;grid-template-columns:1.7fr 1fr;gap:1rem;align-items:start;">'
       +'<div class="pos-menu-deck"><label class="pos-menu-search"><input class="pz-in" id="posMenuSearch" type="search" aria-label="Search menu items" autocomplete="off" placeholder="Search menu items" value="'+esc(posSearch)+'"/></label><div id="posChips" class="pos-category-rail">'+chips+'</div><div id="posItems" class="pos-item-grid"></div></div>'
@@ -31,7 +35,7 @@ function shiftOrderRows(){var shift=window.__posShift||null;return Object.keys(o
 function activeOrderRows(){return shiftOrderRows().filter(function(o){return o.channel==='online'&&!o.voided&&['Pending','Confirmed','Preparing','Ready'].indexOf(o.status)>=0;}).sort(function(a,b){var rank={Ready:0,Preparing:1,Confirmed:2,Pending:3};return(rank[a.status]-rank[b.status])||((Number(a.timestamp)||0)-(Number(b.timestamp)||0));});}
 function updateActiveOrderCount(){var badge=document.getElementById('posActiveCount');if(!badge)return;var count=shiftOrderRows().length;badge.textContent=count;badge.hidden=!count;}
 function updatePosOrderCounts(){updateQrOrderCount();updateOnlineOrderCount();updateActiveOrderCount();}
-function activeChannelLabel(o){return o.channel==='online'?'Online':o.channel==='grabfood'?'GrabFood':o.channel==='foodpanda'?'FoodPanda':'In-store';}
+function activeChannelLabel(o){if(o.eventName)return 'Event Booth · '+o.eventName;return o.channel==='online'?'Online':o.channel==='grabfood'?'GrabFood':o.channel==='foodpanda'?'FoodPanda':'In-store';}
 function paymentVerificationSignature(payments,total){
   var cart=Object.keys(posCart).sort().map(function(k){var c=posCart[k]||{};return[k,Number(c.qty)||0,Number(c.unitTotal)||0];});
   var direct=directPaymentRows(payments).map(function(p){return[String(p.method||''),String(p.receivingAccountId||''),Math.round((Number(p.amount)||0)*100)/100,String(p.ref||'').trim()];});
@@ -96,6 +100,16 @@ function boothUnavailable(key){
 }
 function drawPosItems(){
   var wrap=document.getElementById('posItems'); if(!wrap)return;
+  if(window.posRegisterId){
+    var tab=document.querySelector('[data-pos-view=counter]');if(tab)tab.textContent=boothCounterLabel();
+    var shift=window.__posShift,register=(window.posEventRegisters||{})[window.posRegisterId];
+    var message=!shift?'Open your booth shift to start selling.':shift.registerId!==window.posRegisterId?'Check the selected register before selling.':!register||!shift.eventMenu?'Your booth menu is still loading. Check your connection and shift status.':'';
+    if(message){
+      wrap.innerHTML='<div class="pos-menu-empty" role="status"><b>'+message+'</b><button class="pz-btn ok" type="button">Go to Register Ops</button></div>';
+      wrap.querySelector('button').onclick=function(){window.openAdminWorkspaceTab('ops');};
+      return;
+    }
+  }
   var q=String(posSearch||'').trim().toLowerCase();
   var visibleCats=(A().getCats?A().getCats():[]).filter(function(c){return c.showInMenu!==false;});
   var visibleCatIds={};visibleCats.forEach(function(c){visibleCatIds[c.id]=1;});

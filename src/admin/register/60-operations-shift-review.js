@@ -8,12 +8,12 @@ function renderOps(){
   html+='<div class="pz-card" style="margin-bottom:1rem;">';
   if(activeShift){
     var z=computeZ(activeShift);
-    html+='<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;"><div><span style="color:#2a9d5c;font-weight:700;">🟢 Shift open</span> · Cashier <b>'+esc(activeShift.staff)+'</b> · since '+new Date(activeShift.openAt).toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'})+'</div><button class="pz-btn warn" id="opsClose">Close shift &amp; Z-report</button></div>';
+    html+='<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;"><div><span style="color:#2a9d5c;font-weight:700;">🟢 Shift open</span>'+(activeShift.eventName?' · '+esc(shiftReferenceLabel(activeShift,true)):'')+' · Cashier <b>'+esc(activeShift.staff)+'</b> · since '+new Date(activeShift.openAt).toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'})+'</div><button class="pz-btn warn" id="opsClose">Close shift &amp; Z-report</button></div>';
     html+='<div style="display:flex;gap:0.5rem;margin-top:0.6rem;flex-wrap:wrap;align-items:center;"><button class="pz-btn ok" id="opsReview">📋 Shift review</button><button class="pz-btn sec" id="opsCashIn">➕ Cash in</button>'+(denomTrackingOnR()?'<button class="pz-btn sec" id="opsSwap">🔁 Break a bill</button><button class="pz-btn sec" id="opsRecount">🧮 Recount drawer</button>':'')+'<span style="font-size:0.72rem;color:var(--tl);">The register drawer is for sales intake. Expenses and supplier payments use Financials → Cash Payments.</span></div>';
     html+=crewPanelHtml(activeShift);
     html+='<div class="az-kpis" style="margin-top:0.8rem;">'+kpi('Sales',z.tx)+kpi('Net',peso(z.net))+kpi('Cash in',peso(z.cashSales))+kpi('Tips',peso(z.tips))+kpi('Expected drawer',peso(z.expectedCash))+kpi('Cash to settle',peso(z.cashToSettle))+kpi('Voids',z.voidCount)+kpi('Refunds',peso(z.refunds))+kpi('⏳ Cashier check',peso(z.pending)+(z.pendingCount?' ('+z.pendingCount+')':''))+kpi('🔎 Manager review',peso(z.managerPending)+(z.managerPendingCount?' ('+z.managerPendingCount+')':''))+'</div>';
   } else {
-    html+='<div style="font-weight:600;color:var(--bd);margin-bottom:0.5rem;">Open a shift</div>'
+    html+='<div style="font-weight:600;color:var(--bd);margin-bottom:0.5rem;">Open a shift</div>'+(window.posRegisterId?'<p>Count the booth cash below, then select its source in Open my shift. For cashless service leave the count at ₱0.</p>':'')
       +(staffArr().length?('<div style="display:flex;gap:0.5rem;align-items:end;flex-wrap:wrap;margin-bottom:0.6rem;"><div style="font-size:.82rem;color:var(--tl);">Your signed-in staff profile will be used. A manager must link it first in POS Settings.</div><button class="pz-btn ok" id="opsOpen">Open my shift</button></div>'
           +'<span class="pz-lbl">Opening cash float — count denominations</span>'+denomGridHtml('opsOpenDenom'))
         :'<p class="az-note">Add at least one staff member with a PIN below first.</p>');
@@ -36,7 +36,12 @@ function renderOps(){
   html+='<div class="az-sec" style="display:flex;justify-content:space-between;align-items:center;"><span id="opsLogToggle" style="cursor:pointer;user-select:none;">'+(logCollapsed?'▸':'▾')+' Activity log <span style="font-weight:400;color:var(--tl);font-size:0.78rem;">('+acts.length+')</span></span> <button class="pz-btn sec" id="opsArchiveLog" style="padding:0.2rem 0.6rem;font-size:0.72rem;font-weight:400;">Archive entries &gt; 60 days</button></div><div class="pz-card" id="opsLogBody"'+(logCollapsed?' style="display:none;"':'')+'><table class="pz-tbl"><tbody>'
     +(acts.length?acts.map(function(x){return '<tr><td style="white-space:nowrap;color:var(--tl);font-size:0.75rem;">'+new Date(x.ts).toLocaleString('en-PH',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})+'</td><td><b>'+esc(x.action)+'</b> '+esc(activityRefLabel(x))+'</td><td>'+esc(x.detail||'')+'</td><td style="color:var(--tl);">'+esc(x.staff||'')+'</td></tr>';}).join(''):'<tr><td class="az-note" style="padding:0.5rem;">No activity yet.</td></tr>')
     +'</tbody></table></div>';
+  // Live orders can rerender Ops while a cashier is counting. Preserve only this register's unfinished opening.
+  var counted={};
+  if(!activeShift&&window.posRegisterId)root.querySelectorAll('[data-dp="opsOpenDenom"]').forEach(function(el){counted[el.dataset.dk]=el.value;});
   root.innerHTML=html;
+  if(!activeShift&&window.posRegisterId)root.querySelectorAll('[data-dp="opsOpenDenom"]').forEach(function(el){el.value=counted[el.dataset.dk]||'';});
+  if(activeShift&&activeShift.floatSource==='cashless')['opsCashIn','opsSwap','opsRecount'].forEach(function(id){var el=document.getElementById(id);if(el)el.disabled=true;});
   if(window.AccazaSaleDetails)window.AccazaSaleDetails.bind(root,function(id){return ordersMap[id]&&Object.assign({id:id},ordersMap[id]);});
   // wire
   var handovers=document.getElementById('opsHandovers');if(handovers)handovers.onclick=reviewShiftHandovers;
@@ -73,6 +78,10 @@ function renderOps(){
 // Activity log entries for shift events stored the shift key; show the shift reference instead.
 function activityRefLabel(x){var stored=window.AccazaRef?AccazaRef.text(x&&x.refLabel):String(x&&x.refLabel||'');if(stored)return stored;var ref=String(x&&x.ref||'');if(!ref)return '';if(shiftsMap[ref]||(activeShift&&activeShift.id===ref))return shiftReferenceLabel(Object.assign({id:ref},shiftsMap[ref]||activeShift),true);return window.AccazaRef?AccazaRef.text(ref):ref;}
 function shiftReferenceLabel(shift,quiet){
+  var ref=durableRegisterReference(shift,quiet);
+  return shift&&shift.eventName?'Event · '+shift.eventName+(shift.registerName?' · '+shift.registerName:'')+' · '+ref:ref;
+}
+function durableRegisterReference(shift,quiet){
   if(!shift)return '—';
   var known=String(shift.shiftReference||'').trim();
   if(known)return known;

@@ -210,7 +210,7 @@ function returnSupplierPayment(id){
 }
 function addReplenishment(){
   var amt=Number(fv('prAmount'))||0; if(!(amt>0)){alert('Enter an amount greater than zero.');return;}
-  var source=fv('prSource'); var note=(fv('prNote')||'').trim(); var a=A();
+  var source=fv('prSource');if(source==='register'&&activeShift&&activeShift.floatSource==='cashless')return alert('A cashless booth cannot fund a replenishment.'); var note=(fv('prNote')||'').trim(); var a=A();
   // Audit SEC-05: the entry is stamped with the server's time and saved before any drawer pay-out, so a
   // refused write can never leave a pay-out with no Revolving Fund record behind it.
   a.set(a.ref(a.db,'pettyCashReplenishments/'+uid('pr_')),{amount:amt,source:source,note:note,by:(activeShift&&activeShift.staff)||'Admin',ts:{'.sv':'timestamp'},clientTs:Date.now(),date:window.AccazaDate.key()}).then(function(){

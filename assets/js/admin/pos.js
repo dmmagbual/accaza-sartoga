@@ -270,7 +270,7 @@ function resolvedPayment(method,accountId,amount,ref){var opts=paymentAccountOpt
 function directPaymentRows(payments){return(payments||[]).filter(function(p){var m=String(p&&p.method||'').trim().toLowerCase();return m&&m!=='cash'&&m!=='grabfood'&&m!=='foodpanda';});}
 function defaultPaymentVerificationPolicy(method){return /gcash|maya/i.test(String(method||''))?'cashier_manager':'manager_only';}
 function paymentVerificationPolicy(payments){var direct=directPaymentRows(payments),methods=posMethods();if(!direct.length)return null;return direct.some(function(p){var base=p.paymentMethod||p.method,row=methods.find(function(m){return String(m&&m.name||'').trim().toLowerCase()===String(base||'').trim().toLowerCase();}),policy=row&&row.verificationPolicy;return (policy==='cashier_manager'||policy==='manager_only'?policy:defaultPaymentVerificationPolicy(base))==='manager_only';})?'manager_only':'cashier_manager';}
-function posActiveMethods(){return posMethods().filter(function(m){return m.active!==false;});}
+function posActiveMethods(){return posMethods().filter(function(m){return m.active!==false&&(!(window.__posShift&&window.__posShift.floatSource==='cashless')||!isCashMethod(m.name));});}
 function isCashMethod(name){if(String(name||'').trim().toLowerCase()==='cash')return true;var m=posMethods().filter(function(x){return x.name===name;})[0];return m?!!m.cash:false;}
 window.__isCashMethod=isCashMethod;
 function init(){
@@ -2855,6 +2855,10 @@ function renderDedupe(){
   };});
 }
 /* ══════════ POS REGISTER ══════════ */
+function boothCounterLabel(){
+  var config=(window.posEventRegisters||{})[window.posRegisterId]||window.__posShift||{};
+  return 'Event Booth'+(config.eventName?' · '+config.eventName:'');
+}
 function buildPOS(){
   var _t=performance.now();
   var root=document.getElementById('posRoot'); if(!root)return;
@@ -2864,7 +2868,7 @@ function buildPOS(){
   var incoming=onlineOrderRows().filter(function(o){return !o.shiftId&&o.status!=='Rejected';}).length;
   var qrPending=qrOrderRows().filter(function(o){return o.status==='pending';}).length;
   var activeCount=shiftOrderRows().length;
-  root.innerHTML='<div class="pos-shell"><aside id="posServeQueue" class="pos-serve-queue" aria-label="Order flow"></aside><div class="pos-shell-main"><div class="pos-channel-switch" role="tablist" aria-label="POS sales channels"><button type="button" class="pz-btn '+(posView==='counter'?'ok':'sec')+'" data-pos-view="counter" role="tab" aria-selected="'+(posView==='counter')+'">🏪 In-store</button><button type="button" class="pz-btn '+(posView==='qr'?'ok':'sec')+'" data-pos-view="qr" role="tab" aria-selected="'+(posView==='qr')+'">📱 QR Orders <span id="posQrCount" class="pos-online-count"'+(qrPending?'':' hidden')+'>'+qrPending+'</span></button><button type="button" class="pz-btn '+(posView==='online'?'ok':'sec')+'" data-pos-view="online" role="tab" aria-selected="'+(posView==='online')+'">🌐 Online Orders <span id="posOnlineCount" class="pos-online-count"'+(incoming?'':' hidden')+'>'+incoming+'</span></button><button type="button" class="pz-btn '+(posView==='active'?'ok':'sec')+'" data-pos-view="active" role="tab" aria-selected="'+(posView==='active')+'">🧾 Shift Orders <span id="posActiveCount" title="Orders in the current shift" class="pos-active-count"'+(activeCount?'':' hidden')+'>'+activeCount+'</span></button></div>'
+  root.innerHTML='<div class="pos-shell"><aside id="posServeQueue" class="pos-serve-queue" aria-label="Order flow"></aside><div class="pos-shell-main"><div class="pos-channel-switch" role="tablist" aria-label="POS sales channels"><button type="button" class="pz-btn '+(posView==='counter'?'ok':'sec')+'" data-pos-view="counter" role="tab" aria-selected="'+(posView==='counter')+'"> ' + (window.posRegisterId?esc(boothCounterLabel()):'🏪 In-store') + '</button><button type="button" class="pz-btn '+(posView==='qr'?'ok':'sec')+'" data-pos-view="qr" role="tab" aria-selected="'+(posView==='qr')+'">📱 QR Orders <span id="posQrCount" class="pos-online-count"'+(qrPending?'':' hidden')+'>'+qrPending+'</span></button><button type="button" class="pz-btn '+(posView==='online'?'ok':'sec')+'" data-pos-view="online" role="tab" aria-selected="'+(posView==='online')+'">🌐 Online Orders <span id="posOnlineCount" class="pos-online-count"'+(incoming?'':' hidden')+'>'+incoming+'</span></button><button type="button" class="pz-btn '+(posView==='active'?'ok':'sec')+'" data-pos-view="active" role="tab" aria-selected="'+(posView==='active')+'">🧾 Shift Orders <span id="posActiveCount" title="Orders in the current shift" class="pos-active-count"'+(activeCount?'':' hidden')+'>'+activeCount+'</span></button></div>'
     +(posView==='qr'?'<div id="posQrOrdersPanel"></div>':posView==='online'?'<div id="posOnlineOrdersPanel"></div>':posView==='active'?'<div id="posActiveOrdersPanel"></div>':(
     '<div class="pz-posgrid pos-selling-grid" style="display:grid;grid-template-columns:1.7fr 1fr;gap:1rem;align-items:start;">'
       +'<div class="pos-menu-deck"><label class="pos-menu-search"><input class="pz-in" id="posMenuSearch" type="search" aria-label="Search menu items" autocomplete="off" placeholder="Search menu items" value="'+esc(posSearch)+'"/></label><div id="posChips" class="pos-category-rail">'+chips+'</div><div id="posItems" class="pos-item-grid"></div></div>'
@@ -2887,7 +2891,7 @@ function shiftOrderRows(){var shift=window.__posShift||null;return Object.keys(o
 function activeOrderRows(){return shiftOrderRows().filter(function(o){return o.channel==='online'&&!o.voided&&['Pending','Confirmed','Preparing','Ready'].indexOf(o.status)>=0;}).sort(function(a,b){var rank={Ready:0,Preparing:1,Confirmed:2,Pending:3};return(rank[a.status]-rank[b.status])||((Number(a.timestamp)||0)-(Number(b.timestamp)||0));});}
 function updateActiveOrderCount(){var badge=document.getElementById('posActiveCount');if(!badge)return;var count=shiftOrderRows().length;badge.textContent=count;badge.hidden=!count;}
 function updatePosOrderCounts(){updateQrOrderCount();updateOnlineOrderCount();updateActiveOrderCount();}
-function activeChannelLabel(o){return o.channel==='online'?'Online':o.channel==='grabfood'?'GrabFood':o.channel==='foodpanda'?'FoodPanda':'In-store';}
+function activeChannelLabel(o){if(o.eventName)return 'Event Booth · '+o.eventName;return o.channel==='online'?'Online':o.channel==='grabfood'?'GrabFood':o.channel==='foodpanda'?'FoodPanda':'In-store';}
 function paymentVerificationSignature(payments,total){
   var cart=Object.keys(posCart).sort().map(function(k){var c=posCart[k]||{};return[k,Number(c.qty)||0,Number(c.unitTotal)||0];});
   var direct=directPaymentRows(payments).map(function(p){return[String(p.method||''),String(p.receivingAccountId||''),Math.round((Number(p.amount)||0)*100)/100,String(p.ref||'').trim()];});
@@ -2952,6 +2956,16 @@ function boothUnavailable(key){
 }
 function drawPosItems(){
   var wrap=document.getElementById('posItems'); if(!wrap)return;
+  if(window.posRegisterId){
+    var tab=document.querySelector('[data-pos-view=counter]');if(tab)tab.textContent=boothCounterLabel();
+    var shift=window.__posShift,register=(window.posEventRegisters||{})[window.posRegisterId];
+    var message=!shift?'Open your booth shift to start selling.':shift.registerId!==window.posRegisterId?'Check the selected register before selling.':!register||!shift.eventMenu?'Your booth menu is still loading. Check your connection and shift status.':'';
+    if(message){
+      wrap.innerHTML='<div class="pos-menu-empty" role="status"><b>'+message+'</b><button class="pz-btn ok" type="button">Go to Register Ops</button></div>';
+      wrap.querySelector('button').onclick=function(){window.openAdminWorkspaceTab('ops');};
+      return;
+    }
+  }
   var q=String(posSearch||'').trim().toLowerCase();
   var visibleCats=(A().getCats?A().getCats():[]).filter(function(c){return c.showInMenu!==false;});
   var visibleCatIds={};visibleCats.forEach(function(c){visibleCatIds[c.id]=1;});
@@ -3179,7 +3193,7 @@ function renderPosCart(options){
       : '<div style="display:flex;align-items:center;gap:0.4rem;min-width:0;font-size:0.76rem;color:#8a5a00;"><button class="pz-btn ok" id="posJoinShift" style="flex:none;padding:0.25rem 0.6rem;font-size:0.74rem;">Join shift</button><span style="min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;">🟠 This shift belongs to <b>'+esc(seller.owner)+'</b>. Join the shift to take payments under your own name.</span></div>';
   var isPlat=posIsPlatform();
   var _ccfg=channelsCfg();
-  var chanOpts=[{k:'instore',lbl:'🏪 In-store'}].concat(POS_CHANNELS.filter(function(d){return _ccfg[d.k].active!==false;}).map(function(d){return {k:d.k,lbl:(d.k==='grabfood'?'🟢 ':'🩷 ')+_ccfg[d.k].label};}));
+  var chanOpts=[{k:'instore',lbl:window.posRegisterId?'Event Booth':'🏪 In-store'}].concat(POS_CHANNELS.filter(function(d){return _ccfg[d.k].active!==false;}).map(function(d){return {k:d.k,lbl:(d.k==='grabfood'?'🟢 ':'🩷 ')+_ccfg[d.k].label};}));
   var chLabel=isPlat?channelLabel(posChannel):'';
   var platDiscountRows=isPlat?'<div style="margin-top:0.55rem;padding:0.55rem;background:#f7f3ec;border:1px solid var(--cd);border-radius:7px;"><div class="pz-lbl" style="margin-bottom:0.35rem;">'+esc(chLabel)+' discounts</div>'
     +platDiscDefs(posChannel).map(function(r){return '<div style="display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:0.45rem;align-items:end;margin-top:0.35rem;"><label><span class="pz-lbl">Discount type</span><input class="pz-in" data-plat-discount id="'+r[0]+'" placeholder="'+r[3]+'" value="'+r[2]+'"/></label><label><span class="pz-lbl">Discount '+(r[4]==='percent'?'%':'₱')+'</span><input class="pz-in" data-plat-discount id="'+r[1]+'" type="number" min="0" step="any" placeholder="0" style="text-align:right;"/></label></div>';}).join('')
@@ -3330,7 +3344,7 @@ function renderPosCart(options){
   if(denomTrackingOn()){ document.querySelectorAll('[data-prd]').forEach(function(inp){inp.oninput=refreshDenom;}); refreshDenom(); }
   splitChk=document.getElementById('posSplitChk');
   function renderSplit(){
-    var tot=grandTotal(); if(!splitRows.length)splitRows=[{method:'Cash',amount:tot}];
+    var tot=grandTotal(); if(!splitRows.length)splitRows=[{method:shift&&shift.floatSource==='cashless'?(posActiveMethods()[0]||{}).name:'Cash',amount:tot}];
     var cont=document.getElementById('posSplitRows');
     cont.innerHTML=splitRows.map(function(r,i){var opts=posActiveMethods().map(function(m){return '<option'+(r.method===m.name?' selected':'')+'>'+m.name+'</option>';}).join('');var row='<div style="display:flex;gap:0.3rem;margin-bottom:0.3rem;"><select class="pz-in" data-pm="'+i+'" style="flex:1;">'+opts+'</select><input class="pz-in" data-pa="'+i+'" type="number" step="any" style="width:100px;" value="'+r.amount+'"/>'+(splitRows.length>1?'<button class="pz-btn warn" data-pd="'+i+'" style="padding:0.2rem 0.45rem;">✕</button>':'')+'</div>';
       if(!isCashMethod(r.method)){var accts=paymentAccountOptions(r.method);if(!r.receivingAccountId&&accts.length===1)r.receivingAccountId=accts[0].id;row+='<select class="pz-in" data-pacct="'+i+'" style="margin-bottom:.3rem;font-size:.78rem;">'+(accts.length?accts.map(function(a){return '<option value="'+esc(a.id)+'"'+(r.receivingAccountId===a.id?' selected':'')+'>'+esc(a.name)+'</option>';}).join(''):'<option value="">No receiving account assigned</option>')+'</select><input class="pz-in" data-pr="'+i+'" placeholder="Ref no. for '+r.method+' — required" value="'+(r.ref||'')+'" style="margin-bottom:0.5rem;font-size:0.78rem;"/>';}
@@ -3418,7 +3432,7 @@ function renderPosCart(options){
     }
     var verificationSignature=paymentVerificationSignature(payments,tot),direct=directPaymentRows(payments),verificationPolicy=paymentVerificationPolicy(payments),cashierVerification=null,receiptSignature=JSON.stringify(direct.map(function(p){return[p.method,p.receivingAccountId,Math.round((+p.amount||0)*100)/100,p.ref];})),receiptVerified=posPaymentVerification&&posPaymentVerification.receiptSignature===receiptSignature;
     if(direct.length&&verificationPolicy==='cashier_manager'&&(!posPaymentVerification||posPaymentVerification.signature!==verificationSignature&&!receiptVerified)){
-      var receivedTotal=Math.round(direct.reduce(function(s,p){return s+(+p.amount||0);},0)*100)/100;try{cashierVerification=await cashierVerificationGate(payments,receivedTotal,'In-store payment received');}catch(e){return;}
+      var receivedTotal=Math.round(direct.reduce(function(s,p){return s+(+p.amount||0);},0)*100)/100;try{cashierVerification=await cashierVerificationGate(payments,receivedTotal,window.posRegisterId?'Event booth payment received':'In-store payment received');}catch(e){return;}
       posPaymentVerification={required:true,reference:cashierVerification.reference||'',signature:paymentVerificationSignature(payments,tot),receiptSignature:receiptSignature,receivedAmount:receivedTotal};var paidField=document.getElementById('posPaidAmount');if(paidField&&!paidField.value){paidField.value=receivedTotal;posDraft.posPaidAmount={value:String(receivedTotal),checked:false,type:'number'};}
       (window.accazaToast||function(){})('Payment verified · complete the sale when ready','ok');return;
     }
@@ -3444,6 +3458,9 @@ function chargeSale(sub,total,payments,platform,discountApproval,cashierVerifica
   if((shift.registerId||'')!==(window.posRegisterId||'')||keys.some(function(k){
     var c=posCart[k];return (c.registerId||'')!==(shift.registerId||'')||(shift.registerId&&(c.eventShiftId!==shift.id||boothUnavailable(c.itemKey)));
   })){alert('Register, shift or availability changed. Review the cart before payment.');return;}
+  if(shift.floatSource==='cashless'&&(preCompletionRefund||(payments||[]).some(function(p){return !p.method||isCashMethod(p.method);}))){
+    alert('Cashless booth. Use an electronic payment without a cash refund.');return;
+  }
   var seller=posSellerState(); if(!seller.ok){alert('This shift belongs to '+seller.owner+'. Join the shift before taking payment.');return;}
   var isPlat=!!platform;
   var cust=(document.getElementById('posCust').value||'').trim()||'Walk-in';

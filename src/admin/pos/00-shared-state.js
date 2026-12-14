@@ -270,7 +270,7 @@ function resolvedPayment(method,accountId,amount,ref){var opts=paymentAccountOpt
 function directPaymentRows(payments){return(payments||[]).filter(function(p){var m=String(p&&p.method||'').trim().toLowerCase();return m&&m!=='cash'&&m!=='grabfood'&&m!=='foodpanda';});}
 function defaultPaymentVerificationPolicy(method){return /gcash|maya/i.test(String(method||''))?'cashier_manager':'manager_only';}
 function paymentVerificationPolicy(payments){var direct=directPaymentRows(payments),methods=posMethods();if(!direct.length)return null;return direct.some(function(p){var base=p.paymentMethod||p.method,row=methods.find(function(m){return String(m&&m.name||'').trim().toLowerCase()===String(base||'').trim().toLowerCase();}),policy=row&&row.verificationPolicy;return (policy==='cashier_manager'||policy==='manager_only'?policy:defaultPaymentVerificationPolicy(base))==='manager_only';})?'manager_only':'cashier_manager';}
-function posActiveMethods(){return posMethods().filter(function(m){return m.active!==false;});}
+function posActiveMethods(){return posMethods().filter(function(m){return m.active!==false&&(!(window.__posShift&&window.__posShift.floatSource==='cashless')||!isCashMethod(m.name));});}
 function isCashMethod(name){if(String(name||'').trim().toLowerCase()==='cash')return true;var m=posMethods().filter(function(x){return x.name===name;})[0];return m?!!m.cash:false;}
 window.__isCashMethod=isCashMethod;
 function init(){

@@ -197,6 +197,8 @@ async function syncOfflinePosSaleCommand(ctx) {
     if (saleTime !== clientTime) saleTimeOverride = {timestamp: saleTime, clientTimestamp: clientTime || null, timestampAdjusted: true};
   }
   if(!seller)throw new HttpsError('permission-denied',`This sale belongs to ${ownedShift.staff||'another cashier'}'s shift. Join the shift before ringing sales.`);
+  if(!existing&&ownedShift.floatSource==='cashless'&&(Object.keys(delta).length||raw.preCompletionCashRefund||Number(raw.tipRounding)||PaymentVerification.isCashMethod(raw.payment)||(raw.payments||[]).some(p=>PaymentVerification.isCashMethod(p.method))))
+    throw new HttpsError('failed-precondition','Cash payments and cash refunds are disabled for this booth shift.');
   if(!existing&&ownedShift.registerId)require('./event-register').validateLines(ownedShift,lines);
   let qrTicket=null,qrGateRef=null,qrSaleSaved=false;
   const syncToken=await claimShiftSync(db,shiftId,transactionId,now);
