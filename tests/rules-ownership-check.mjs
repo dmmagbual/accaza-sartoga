@@ -90,6 +90,12 @@ try{
   await assertFails(update(ref(cashier,activePath),{eventId:'fake'}));
   await assertFails(set(ref(cashier,activePath),null));
   await assertSucceeds(update(ref(cashier,activePath),{drawer:{b100:4}}));
+  await assertFails(update(ref(cashier,activePath),{floatApprovalId:'forged'}));
+  const zero={...booth,id:'SH-R123456789013-1',registerId:'R123456789013',floatSource:'cashless'};
+  await env.withSecurityRulesDisabled(c=>update(ref(c.database()),{['posEventActive/'+zero.registerId]:zero,['shifts/'+zero.id]:zero}));
+  await assertFails(update(ref(cashier,'shifts/'+zero.id),{payIns:[{amount:50}]}));
+  await assertFails(update(ref(cashier,'posEventActive/'+zero.registerId),{drawer:{b100:1}}));
+  await assertSucceeds(update(ref(cashier),{['posEventActive/'+zero.registerId]:null,['shifts/'+zero.id]:{...zero,status:'closed',zReport:{payIns:0,payOuts:0},actualFloatRetained:0,countedCash:0,cashToSettle:0}}));
   const closeBooth={...booth,status:'closed',actualFloatRetained:0,cashToSettle:400,countedCash:400};
   await assertFails(set(ref(cashier,shiftPath),closeBooth));
   await assertSucceeds(update(ref(cashier),{[activePath]:null,[shiftPath]:closeBooth}));

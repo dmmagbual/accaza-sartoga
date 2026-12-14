@@ -1725,7 +1725,7 @@ exports.acceptOnlineOrder = onCall(
 const MANAGER_APPROVAL_ACTIONS = new Set([
   "validate_payment", "payment_not_received", "refund", "void", "settle_platform_payout", "reopen_cash_count", "reopen_discrepancy",
   "delete_archived_order", "review_discrepancy", "approve_petty_voucher", "correct_petty_voucher", "void_replace_legacy_petty_voucher",
-  "reject_petty_voucher", "void_petty_voucher", "return_supplier_payment", "manual_discount", "cash_in", "fixed_float_exception", "reverse_purchase",
+  "reject_petty_voucher", "void_petty_voucher", "return_supplier_payment", "manual_discount", "cash_in", "fixed_float_exception", "booth_opening_float", "reverse_purchase",
   "rekey_platform_order", "reverse_platform_payout", "correct_platform_presettlement", "set_undeposited_opening_balance", "retire_revolving_fund",
   "repair_closed_shift_turnover", "repair_shift_declared_tips", "repair_reversed_payout_deposit", "reconcile_undeposited_custody", "certify_financial_close",
   "convert_suspense_supplier_advance", "adopt_journal_staff_advance", "correct_completed_order", "completed_order_cash_refund", "liquidate_staff_advance", "reverse_staff_advance_settlement",
@@ -1765,7 +1765,8 @@ exports.createManagerApproval = onCall(
     // A cash voucher correction approval binds the exact change (date, amount, category, payee ...).
     const bindsVoucherChange = ["correct_petty_voucher","void_replace_legacy_petty_voucher"].includes(action), bindsReversalDate = ["void_petty_voucher","reverse_purchase","void","reverse_platform_payout"].includes(action), bindsPlatformPayout=action==="settle_platform_payout";
     const receivingAccountId = action === "validate_payment" && data.change && data.change.receivingAccountId ? financeKey(data.change.receivingAccountId, "Receiving account") : "";
-    const changeHash = receivingAccountId ? receivingAccountApprovalFingerprint(sourceId, receivingAccountId) : bindsVoucherChange && data.change && typeof data.change === "object" ? voucherChangeFingerprint(sourceId, data.change, action) : bindsReversalDate && data.change && typeof data.change === "object" ? reversalApprovalFingerprint(action, sourceId, data.change) : bindsPlatformPayout&&data.change&&typeof data.change==="object"?platformPayoutApprovalFingerprint(sourceId,data.change):"";
+    if(action==='booth_opening_float' && (managerSnap.val()?.disabled===true||managerSnap.val()?.active===false))throw new HttpsError('permission-denied','This approver is inactive.');
+    const changeHash = action==='booth_opening_float'?boothOpeningHash(sourceId,requester.uid,data.amount,data.change):receivingAccountId ? receivingAccountApprovalFingerprint(sourceId, receivingAccountId) : bindsVoucherChange && data.change && typeof data.change === "object" ? voucherChangeFingerprint(sourceId, data.change, action) : bindsReversalDate && data.change && typeof data.change === "object" ? reversalApprovalFingerprint(action, sourceId, data.change) : bindsPlatformPayout&&data.change&&typeof data.change==="object"?platformPayoutApprovalFingerprint(sourceId,data.change):"";
     if ((bindsVoucherChange || bindsReversalDate || bindsPlatformPayout) && !changeHash) throw new HttpsError("failed-precondition", "This approval screen is out of date. Refresh the portal and try the correction again.");
     await db.ref(`/financialApprovals/${id}`).set({action, sourceId, amount, reason: financeText(data.reason, 300), requestedBy: requester.uid, approvedBy: decoded.uid, approvedEmail: financeText(decoded.email, 160), approvedName: financeText(decoded.name, 160), approvedRole: managerRole, approvedAt: now, expiresAt: now + 5 * 60 * 1000, changeHash: changeHash || null, schemaVersion: 1});
     return {approvalId: id, approvedBy: decoded.email || managerRole, expiresAt: now + 5 * 60 * 1000};
@@ -1774,7 +1775,7 @@ exports.createManagerApproval = onCall(
 
 exports.consumeManagerApproval = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 30, memory: "256MiB"},
-  async (request) => {const db = getDatabase(); await requirePortalPermission(db, request, ["registerOps", "pos"]); const data = request.data || {}, action = financeText(data.action, 40), sourceId = financeText(data.sourceId, 160), op = financeKey(data.operationKey || `${action}_${sourceId}`, "Operation ID"), approval = await claimManagerApproval(db, data, action, sourceId, data.amount, op); await db.ref().update(approval.usedWrites); return {approvalId: approval.id, approvedBy: approval.record.approvedName || approval.record.approvedEmail || approval.record.approvedRole, approvedByUid: approval.record.approvedBy, approvedRole: approval.record.approvedRole};},
+  async (request) => {const db = getDatabase(); await requirePortalPermission(db, request, ["registerOps", "pos"]); const data = request.data || {}, action = financeText(data.action, 40), sourceId = financeText(data.sourceId, 160), op = financeKey(data.operationKey || `${action}_${sourceId}`, "Operation ID"); if(action==="booth_opening_float")throw new HttpsError("failed-precondition","Use this approval only when opening a booth."); const approval = await claimManagerApproval(db, data, action, sourceId, data.amount, op); await db.ref().update(approval.usedWrites); return {approvalId: approval.id, approvedBy: approval.record.approvedName || approval.record.approvedEmail || approval.record.approvedRole, approvedByUid: approval.record.approvedBy, approvedRole: approval.record.approvedRole};},
 );
 
 // ---------------------------------------------------------------------------
@@ -1904,7 +1905,7 @@ exports.openLinkedPosShift = onCall(
     const [staffId, staff] = matches[0]; if (!posPinValid(data.pin, await posStaffPinRow(db, staffId, staff))) throw new HttpsError("permission-denied", "Your POS PIN is incorrect.");
     const counts = posOpenCountMap(data.openCount), openingFloat = Number(data.openingFloat);
     if (!Number.isFinite(openingFloat) || openingFloat < 0 || openingFloat > 1000000) throw new HttpsError("invalid-argument", "Opening cash count is invalid.");
-    const settings=(/* download-ok: bounded one POS settings document is required to enforce the configured register float */await db.ref("/posSettings").get()).val()||{},fixed=settings.fixedFloat==null?null:Number(settings.fixedFloat),now = Date.now(), registerId=data.registerId?EventRegister.key(data.registerId):"", id = `SH-${registerId?registerId+"-":""}${now.toString().slice(-6)}-${crypto.randomBytes(3).toString("hex")}`, rec = {id,staff:posStaffText(staff.name,"Staff name",120),staffId,accountUid:actor.uid,openingFloat:Math.round(openingFloat*100)/100,openCount:counts,drawer:counts,openAt:now,status:"open",floatMode:fixed==null?"opening-count":"fixed",configuredFloat:fixed,openedByUid:actor.uid,schemaVersion:2};
+    const settings=data.registerId?{}:(/* download-ok: bounded one POS settings document is required to enforce the configured register float */await db.ref("/posSettings").get()).val()||{},fixed=settings.fixedFloat==null?null:Number(settings.fixedFloat),now = Date.now(), registerId=data.registerId?EventRegister.key(data.registerId):"", id = `SH-${registerId?registerId+"-":""}${now.toString().slice(-6)}-${crypto.randomBytes(3).toString("hex")}`, rec = {id,staff:posStaffText(staff.name,"Staff name",120),staffId,accountUid:actor.uid,openingFloat:Math.round(openingFloat*100)/100,openCount:counts,drawer:counts,openAt:now,status:"open",floatMode:fixed==null?"opening-count":"fixed",configuredFloat:fixed,openedByUid:actor.uid,schemaVersion:2};
     // Issue the durable reference when the shift opens, so a new shift is never stamped with
     // the historical -LEGACY- form that the on-demand backfill would otherwise assign it.
     if(registerId)rec.registerId=registerId;
@@ -1919,7 +1920,7 @@ exports.openLinkedPosShift = onCall(
       if(data.registerId){
         if((await db.ref('/posActiveShift/accountUid').get()).val()===actor.uid)
           throw new HttpsError('failed-precondition','Close your café drawer first.');
-        await openEventRegister(db,rec,actor,writes);
+        await openEventRegister(db,rec,actor,writes,data);
       }else{
     const claim = await db.ref("/posActiveShift").transaction(current => { if (current && current.status !== "closed") return; return rec; }, undefined, false);
     if (!claim.committed) throw new HttpsError("failed-precondition", "Another shift is already open. It remains assigned to its original staff member.");
@@ -1988,7 +1989,18 @@ exports.managePosEvent=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_APP_C
     return {registerId:id,eventId:create?writes[path].eventId:null};
   });
 });
-async function openEventRegister(db,rec,actor,writes){
+// Approval binds the authenticated cashier, register, funding source and exact denominations.
+function boothOpeningHash(registerId,uid,value,change){
+  const source=change?.floatSource,counts=change?.openCount;
+  EventRegister.check(typeof value==='number' && Number.isFinite(value) && value>=0 && value<=1000000 && Financial.money(value)===value,'Enter the actual booth opening amount.');
+  EventRegister.check(value===0?source==='cashless':['cash','undeposited'].includes(source),'Select the source for this shift or choose cashless for a zero count.');
+  EventRegister.check(counts && typeof counts==='object' && !Array.isArray(counts),'Enter a valid denomination count.');
+  let cents;
+  try{cents=ShiftHandover.countCash(counts);}catch(e){throw new HttpsError('invalid-argument',e.message);}
+  EventRegister.check(cents===Math.round(value*100),'Opening cash must match the counted denominations.');
+  return crypto.createHash('sha256').update(JSON.stringify([registerId,uid,source,cents,Object.entries(counts).sort()])).digest('hex');
+}
+async function openEventRegister(db,rec,actor,writes,data){
   const id=rec.registerId, path='posEventRegisters/'+id;
   const cfg=(await db.ref('/posEventRegisters/'+id).get()).val(),today=financeDateFromTimestamp(rec.openAt);
   if(!cfg||cfg.status!=='active'||cfg.staffAccounts?.[rec.staffId]!==actor.uid||today<cfg.start||today>cfg.end)
@@ -1997,8 +2009,16 @@ async function openEventRegister(db,rec,actor,writes){
   if(cfg.lastShiftId&&(await db.ref('shifts/'+cfg.lastShiftId+'/status').get()).val()!=='closed')
     throw new HttpsError('failed-precondition','Resolve the previous handover first.');
   const value=rec.openingFloat;
-  EventRegister.check(value===cfg.openingFloat && ShiftHandover.countCash(rec.openCount)===Math.round(value*100),'Count the exact opening float approved for this register.');
-  Object.assign(rec,{eventId:cfg.eventId,eventName:cfg.eventName,venue:cfg.venue,registerName:cfg.registerName,eventPriceRule:JSON.stringify(cfg.pricing),floatSource:cfg.floatSource,floatAuthorizedBy:cfg.createdBy});
+  const fingerprint=boothOpeningHash(id,actor.uid,data.openingFloat,data);
+  const approval=await claimManagerApproval(db,data,'booth_opening_float',id,value,'open_'+rec.id,null,fingerprint);
+  const approver=approval.record.approvedBy;
+  EventRegister.check(approval.record.requestedBy===actor.uid && approval.record.amount===value && approver,'The opening approval does not match this cashier or amount.');
+  const manager=(await db.ref('/admins/'+approver).get()).val();
+  if(!['superadmin','admin','manager'].includes(portalRoleValue(manager))||manager?.disabled===true||manager?.active===false)
+    throw new HttpsError('permission-denied','Request approval from an active manager.');
+  Object.assign(writes,approval.usedWrites);
+  writes['operationalAudit/'+rec.openAt+'_pos_shift_open_'+rec.id].approvalId=approval.id;
+  Object.assign(rec,{eventId:cfg.eventId,eventName:cfg.eventName,venue:cfg.venue,registerName:cfg.registerName,eventPriceRule:JSON.stringify(cfg.pricing),floatSource:data.floatSource,floatAuthorizedBy:approver,floatApprovalId:approval.id});
   // Freeze prices for this shift so a later menu edit cannot reprice offline receipts.
   const [items,groups]=await Promise.all([db.ref('/menuItems').limitToFirst(301).get(),db.ref('/optionGroups').limitToFirst(101).get()]);
   const menu=items.val()||{},options=groups.val()||{},snapshot={};
@@ -2021,7 +2041,7 @@ async function openEventRegister(db,rec,actor,writes){
   writes['posEventShifts/'+cfg.eventId+'/'+rec.id]=id;
   if(!value)return db.ref().update(writes);
   await assertAccountingPeriodOpen(db,rec.openAt,'funding an event drawer');
-  if(cfg.floatSource==='undeposited'){
+  if(rec.floatSource==='undeposited'){
     return withCustodyPool(db,'event_'+rec.id,async()=>{
       const out=await poolCustodyOutflow(db,value);
       EventRegister.check(!out.shortfall,'Insufficient undeposited cash.');
@@ -2036,7 +2056,7 @@ async function openEventRegister(db,rec,actor,writes){
   EventRegister.check(mainId,'Open the café drawer to release cash on hand.');
   const balance=await availableCashOnHandAboveFloat(db);
   EventRegister.check(balance.available>=value,'Insufficient café cash above the protected float.');
-  const payout={id:'event_'+rec.id,amount:value,reason:'Event float '+cfg.eventName,ts:rec.openAt,staff:rec.staff,approvedBy:cfg.createdBy,eventShiftId:rec.id};
+  const payout={id:'event_'+rec.id,amount:value,reason:'Event float '+cfg.eventName,ts:rec.openAt,staff:rec.staff,approvedBy:approver,eventShiftId:rec.id};
   const held=[];
   try{
     for(const root of ['shifts/'+mainId,'posActiveShift']){
@@ -5032,7 +5052,7 @@ function openItemBlocker(items,scope){
 }
 // Staff and managers quote the server-issued shift reference, never the internal shifts/<id>
 // key. Records that outlive the shift screen carry it so every surface shows the same number.
-function shiftReferenceField(shift){const ref=financeText(shift&&shift.shiftReference,80);return ref?{shiftReference:ref}:{};}
+function shiftReferenceField(shift){const ref=financeText(shift&&shift.shiftReference,80);return {...(ref?{shiftReference:ref}:{}),...(shift?.eventName?{eventName:shift.eventName,registerName:shift.registerName||''}:{})};}
 function closeExceptions(items){const out={};for(const key of ['retainedSales','otherDevices','crewUnreported','postingInventory','postingFinance'])if(items[key].length)out[key]=items[key];return Object.keys(out).length?out:null;}
 async function finalizeShiftHandover(db,id,actor,options){
   const href=db.ref(`/shiftHandovers/${id}`),sref=db.ref(`/shifts/${id}`),mode=options.mode,reason=options.reason;
@@ -9687,7 +9707,7 @@ exports.processOrderAdjustment = onCall(
       if(!settings.denomTracking&&Object.keys(drawerDelta).length)throw new HttpsError("invalid-argument","Drawer denominations are disabled for this shift.");
       if(settings.denomTracking&&Math.abs(OfflineSync.drawerDeltaValue(drawerDelta)+refund)>.009)throw new HttpsError("invalid-argument","Cash refund denominations must equal the calculated refund.");
       if(settings.denomTracking)for(const key of Object.keys(drawerDelta))if(-Number(drawerDelta[key]||0)>Number((shiftRow.drawer||{})[key]||0))throw new HttpsError("failed-precondition","The drawer no longer has the selected refund denominations.");
-      if(refund>0){const cash=active.registerId?{available:Math.max(0,OfflineSync.drawerDeltaValue(active.drawer)+Number(active.untrackedCash||0)-Number(active.openingFloat||0))}:await availableCashOnHandAboveFloat(db);if(refund>cash.available+.009)throw new HttpsError("failed-precondition",`Refund exceeds register cash available above the protected float by ${Financial.money(refund-cash.available).toFixed(2)}.`);}
+      if(refund>0){if(active.floatSource==='cashless')throw new HttpsError('failed-precondition','Cashless booth. Use manager refund review.');const cash=active.registerId?{available:Math.max(0,OfflineSync.drawerDeltaValue(active.drawer)+Number(active.untrackedCash||0)-Number(active.openingFloat||0))}:await availableCashOnHandAboveFloat(db);if(refund>cash.available+.009)throw new HttpsError("failed-precondition",`Refund exceeds register cash available above the protected float by ${Financial.money(refund-cash.available).toFixed(2)}.`);}
       const plan=await calculateOrderInventoryPlan(db,{lineItems:priced.lines},now);
       const approvalOperation=`completed_order_correction_${o.id}_${requestId}`,correctionApproval=await claimManagerApproval(db,data,"correct_completed_order",o.id,originalTotal,approvalOperation,actor.uid),refundApproval=refund>0?await claimManagerApproval(db,{approvalId:data.refundApprovalId},"completed_order_cash_refund",o.id,refund,`${approvalOperation}_cash_refund`,actor.uid):null,approvedBy=correctionApproval.record.approvedName||correctionApproval.record.approvedEmail||correctionApproval.record.approvedRole;
       const claim=await commandRef.transaction((current)=>{if(current)return current;return{status:"processing",orderId:o.id,correctionId,claimedAt:now,actorUid:actor.uid,schemaVersion:1};},undefined,false),claimValue=claim.snapshot.val()||{};
@@ -9727,6 +9747,7 @@ exports.processOrderAdjustment = onCall(
       const delta = Financial.money(currentNet - correctedTotal), cumulative = Financial.money(already + delta), acknowledgement = financeText(data.customerAcknowledgement, 160), inventoryOutcome = financeText(data.inventoryOutcome, 80), effectiveStatus = o.status === "Archived" ? o.prevStatus : o.status, processed = ["Completed", "Received"].includes(String(effectiveStatus || ""));
       if (!acknowledgement) throw new HttpsError("invalid-argument", "Customer acknowledgement is required before cash is released.");
       if (processed && !inventoryOutcome) throw new HttpsError("invalid-argument", "Record what happened to the prepared or issued items.");
+      if(activeShift.floatSource==='cashless')throw new HttpsError('failed-precondition','Cashless booth. Use manager refund review.');
       const cash = activeShift.registerId?{available:Math.max(0,OfflineSync.drawerDeltaValue(activeShift.drawer)+Number(activeShift.untrackedCash||0)-Number(activeShift.openingFloat||0))}:await availableCashOnHandAboveFloat(db); if (delta > cash.available + 0.009) throw new HttpsError("failed-precondition", `Refund exceeds register cash available above the protected float by ${Financial.money(delta-cash.available).toFixed(2)}.`);
       const lockRef=db.ref(`/orderCashRefundLocks/${o.id}`),lockToken=crypto.randomBytes(12).toString("hex"),lock=await lockRef.transaction((current)=>{if(!current||Number(current.claimedAt||0)<now-60000)return{token:lockToken,claimedAt:now,actorUid:actor.uid};return;},undefined,false);
       if(!lock.committed)throw new HttpsError("aborted","Another refund is being processed for this order. Refresh before trying again.");

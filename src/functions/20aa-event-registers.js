@@ -57,7 +57,18 @@ exports.managePosEvent=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_APP_C
     return {registerId:id,eventId:create?writes[path].eventId:null};
   });
 });
-async function openEventRegister(db,rec,actor,writes){
+// Approval binds the authenticated cashier, register, funding source and exact denominations.
+function boothOpeningHash(registerId,uid,value,change){
+  const source=change?.floatSource,counts=change?.openCount;
+  EventRegister.check(typeof value==='number' && Number.isFinite(value) && value>=0 && value<=1000000 && Financial.money(value)===value,'Enter the actual booth opening amount.');
+  EventRegister.check(value===0?source==='cashless':['cash','undeposited'].includes(source),'Select the source for this shift or choose cashless for a zero count.');
+  EventRegister.check(counts && typeof counts==='object' && !Array.isArray(counts),'Enter a valid denomination count.');
+  let cents;
+  try{cents=ShiftHandover.countCash(counts);}catch(e){throw new HttpsError('invalid-argument',e.message);}
+  EventRegister.check(cents===Math.round(value*100),'Opening cash must match the counted denominations.');
+  return crypto.createHash('sha256').update(JSON.stringify([registerId,uid,source,cents,Object.entries(counts).sort()])).digest('hex');
+}
+async function openEventRegister(db,rec,actor,writes,data){
   const id=rec.registerId, path='posEventRegisters/'+id;
   const cfg=(await db.ref('/posEventRegisters/'+id).get()).val(),today=financeDateFromTimestamp(rec.openAt);
   if(!cfg||cfg.status!=='active'||cfg.staffAccounts?.[rec.staffId]!==actor.uid||today<cfg.start||today>cfg.end)
@@ -66,8 +77,16 @@ async function openEventRegister(db,rec,actor,writes){
   if(cfg.lastShiftId&&(await db.ref('shifts/'+cfg.lastShiftId+'/status').get()).val()!=='closed')
     throw new HttpsError('failed-precondition','Resolve the previous handover first.');
   const value=rec.openingFloat;
-  EventRegister.check(value===cfg.openingFloat && ShiftHandover.countCash(rec.openCount)===Math.round(value*100),'Count the exact opening float approved for this register.');
-  Object.assign(rec,{eventId:cfg.eventId,eventName:cfg.eventName,venue:cfg.venue,registerName:cfg.registerName,eventPriceRule:JSON.stringify(cfg.pricing),floatSource:cfg.floatSource,floatAuthorizedBy:cfg.createdBy});
+  const fingerprint=boothOpeningHash(id,actor.uid,data.openingFloat,data);
+  const approval=await claimManagerApproval(db,data,'booth_opening_float',id,value,'open_'+rec.id,null,fingerprint);
+  const approver=approval.record.approvedBy;
+  EventRegister.check(approval.record.requestedBy===actor.uid && approval.record.amount===value && approver,'The opening approval does not match this cashier or amount.');
+  const manager=(await db.ref('/admins/'+approver).get()).val();
+  if(!['superadmin','admin','manager'].includes(portalRoleValue(manager))||manager?.disabled===true||manager?.active===false)
+    throw new HttpsError('permission-denied','Request approval from an active manager.');
+  Object.assign(writes,approval.usedWrites);
+  writes['operationalAudit/'+rec.openAt+'_pos_shift_open_'+rec.id].approvalId=approval.id;
+  Object.assign(rec,{eventId:cfg.eventId,eventName:cfg.eventName,venue:cfg.venue,registerName:cfg.registerName,eventPriceRule:JSON.stringify(cfg.pricing),floatSource:data.floatSource,floatAuthorizedBy:approver,floatApprovalId:approval.id});
   // Freeze prices for this shift so a later menu edit cannot reprice offline receipts.
   const [items,groups]=await Promise.all([db.ref('/menuItems').limitToFirst(301).get(),db.ref('/optionGroups').limitToFirst(101).get()]);
   const menu=items.val()||{},options=groups.val()||{},snapshot={};
@@ -90,7 +109,7 @@ async function openEventRegister(db,rec,actor,writes){
   writes['posEventShifts/'+cfg.eventId+'/'+rec.id]=id;
   if(!value)return db.ref().update(writes);
   await assertAccountingPeriodOpen(db,rec.openAt,'funding an event drawer');
-  if(cfg.floatSource==='undeposited'){
+  if(rec.floatSource==='undeposited'){
     return withCustodyPool(db,'event_'+rec.id,async()=>{
       const out=await poolCustodyOutflow(db,value);
       EventRegister.check(!out.shortfall,'Insufficient undeposited cash.');
@@ -105,7 +124,7 @@ async function openEventRegister(db,rec,actor,writes){
   EventRegister.check(mainId,'Open the café drawer to release cash on hand.');
   const balance=await availableCashOnHandAboveFloat(db);
   EventRegister.check(balance.available>=value,'Insufficient café cash above the protected float.');
-  const payout={id:'event_'+rec.id,amount:value,reason:'Event float '+cfg.eventName,ts:rec.openAt,staff:rec.staff,approvedBy:cfg.createdBy,eventShiftId:rec.id};
+  const payout={id:'event_'+rec.id,amount:value,reason:'Event float '+cfg.eventName,ts:rec.openAt,staff:rec.staff,approvedBy:approver,eventShiftId:rec.id};
   const held=[];
   try{
     for(const root of ['shifts/'+mainId,'posActiveShift']){

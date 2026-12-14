@@ -122,7 +122,7 @@ exports.openLinkedPosShift = onCall(
     const [staffId, staff] = matches[0]; if (!posPinValid(data.pin, await posStaffPinRow(db, staffId, staff))) throw new HttpsError("permission-denied", "Your POS PIN is incorrect.");
     const counts = posOpenCountMap(data.openCount), openingFloat = Number(data.openingFloat);
     if (!Number.isFinite(openingFloat) || openingFloat < 0 || openingFloat > 1000000) throw new HttpsError("invalid-argument", "Opening cash count is invalid.");
-    const settings=(/* download-ok: bounded one POS settings document is required to enforce the configured register float */await db.ref("/posSettings").get()).val()||{},fixed=settings.fixedFloat==null?null:Number(settings.fixedFloat),now = Date.now(), registerId=data.registerId?EventRegister.key(data.registerId):"", id = `SH-${registerId?registerId+"-":""}${now.toString().slice(-6)}-${crypto.randomBytes(3).toString("hex")}`, rec = {id,staff:posStaffText(staff.name,"Staff name",120),staffId,accountUid:actor.uid,openingFloat:Math.round(openingFloat*100)/100,openCount:counts,drawer:counts,openAt:now,status:"open",floatMode:fixed==null?"opening-count":"fixed",configuredFloat:fixed,openedByUid:actor.uid,schemaVersion:2};
+    const settings=data.registerId?{}:(/* download-ok: bounded one POS settings document is required to enforce the configured register float */await db.ref("/posSettings").get()).val()||{},fixed=settings.fixedFloat==null?null:Number(settings.fixedFloat),now = Date.now(), registerId=data.registerId?EventRegister.key(data.registerId):"", id = `SH-${registerId?registerId+"-":""}${now.toString().slice(-6)}-${crypto.randomBytes(3).toString("hex")}`, rec = {id,staff:posStaffText(staff.name,"Staff name",120),staffId,accountUid:actor.uid,openingFloat:Math.round(openingFloat*100)/100,openCount:counts,drawer:counts,openAt:now,status:"open",floatMode:fixed==null?"opening-count":"fixed",configuredFloat:fixed,openedByUid:actor.uid,schemaVersion:2};
     // Issue the durable reference when the shift opens, so a new shift is never stamped with
     // the historical -LEGACY- form that the on-demand backfill would otherwise assign it.
     if(registerId)rec.registerId=registerId;
@@ -137,7 +137,7 @@ exports.openLinkedPosShift = onCall(
       if(data.registerId){
         if((await db.ref('/posActiveShift/accountUid').get()).val()===actor.uid)
           throw new HttpsError('failed-precondition','Close your café drawer first.');
-        await openEventRegister(db,rec,actor,writes);
+        await openEventRegister(db,rec,actor,writes,data);
       }else{
     const claim = await db.ref("/posActiveShift").transaction(current => { if (current && current.status !== "closed") return; return rec; }, undefined, false);
     if (!claim.committed) throw new HttpsError("failed-precondition", "Another shift is already open. It remains assigned to its original staff member.");
