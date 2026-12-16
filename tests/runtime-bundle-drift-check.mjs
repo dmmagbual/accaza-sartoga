@@ -4,8 +4,9 @@ import path from 'node:path';
 const root=process.cwd();
 const bundles=[
   {source:'src/admin/pos',target:'assets/js/admin/pos.js'},
-  {source:'src/admin/register',target:'assets/js/admin/register.js',exclude:['72-tax-compliance.js']},
+  {source:'src/admin/register',target:'assets/js/admin/register.js',exclude:['02-event-manager.js','72-tax-compliance.js']},
   {source:'src/admin/register',target:'assets/js/admin/register-tax.js',include:['72-tax-compliance.js']},
+  {source:'src/admin/register',target:'assets/js/admin/register-events.js',include:['02-event-manager.js']},
   {source:'src/admin/rewards',target:'assets/js/admin/rewards.js'},
   {source:'src/admin/analytics',target:'assets/js/admin/analytics.js'},
   {source:'src/admin/finance',target:'assets/js/admin/finance.js'},

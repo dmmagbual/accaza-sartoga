@@ -1,3 +1,10 @@
+(function(){
+'use strict';
+// Its own file since 5 Nov 2026, so it cannot see the register closure: it carries its own helpers
+// and exposes the one function the register's tab handler calls.
+function A(){return window.__accaza;}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function peso(n){n=Number(n)||0;return '₱'+n.toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});}
 
 function renderTaxCompliance(){
   var root=document.getElementById('taxComplianceRoot');if(!root)return;
@@ -307,3 +314,5 @@ function wireTaxReturns(){
   draw();
   refreshHistory();
 }
+window.renderTaxCompliance=renderTaxCompliance;
+})();

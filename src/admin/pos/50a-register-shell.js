@@ -122,9 +122,9 @@ function drawPosItems(){
   wrap.innerHTML=items.map(function(it){
     var pr;
     if(plat){ var s=channelPriceOf(posChannel,it.key,'S'),m=channelPriceOf(posChannel,it.key,'M'),l=channelPriceOf(posChannel,it.key,'L'); pr=(it.priceM||it.priceL)?('S '+(s||'–')+' · M '+(m||'–')+' · L '+(l||'–')):(s?('₱'+s):'no price'); }
-    else { it=Object.assign({},it,{priceS:posBasePrice(it,'S'),priceM:it.priceM?posBasePrice(it,'M'):0,priceL:it.priceL?posBasePrice(it,'L'):0}); pr=it.priceM?('S '+it.priceS+' · M '+it.priceM+' · L '+it.priceL):('₱'+(it.priceS||0)); }
+    else { it=Object.assign({},it,{priceS:posBasePrice(it,'S'),priceM:posBasePrice(it,'M'),priceL:posBasePrice(it,'L')}); pr=it.priceM?('S '+it.priceS+' · M '+it.priceM+' · L '+it.priceL):('₱'+(it.priceS||0)); }
     var cat=(A().getCatLabel?A().getCatLabel(it.cat):'')||it.cat||'Menu';
-    if(boothUnavailable(it.key)||!posIsAvail(it.name)){ return '<button class="pz-item" disabled style="opacity:0.45;cursor:not-allowed;'+(tileBg?'background:'+tileBg+';border-color:'+tileBd+';':'')+'"><span class="pos-item-cat">'+esc(cat)+'</span><div class="n">'+esc(it.name)+'</div><div class="p" style="color:#c0392b;">Unavailable</div></button>'; }
+    if(window.posRegisterId?boothUnavailable(it.key):!posIsAvail(it.name)){ return '<button class="pz-item" disabled style="opacity:0.45;cursor:not-allowed;'+(tileBg?'background:'+tileBg+';border-color:'+tileBd+';':'')+'"><span class="pos-item-cat">'+esc(cat)+'</span><div class="n">'+esc(it.name)+'</div><div class="p" style="color:#c0392b;">Unavailable</div></button>'; }
     var image=it.img?'<img class="pos-item-photo" src="'+esc(it.img)+'" alt="" loading="lazy" decoding="async"/>':'';
     return '<button class="pz-item'+(image?' has-photo':'')+'"'+st+' data-item="'+esc(it.key)+'">'+image+'<span class="pos-item-cat">'+esc(cat)+'</span><div class="n">'+esc(it.name)+'</div><div class="p">'+esc(pr)+'</div><span class="pos-item-add" aria-hidden="true">＋</span></button>';}).join('');
   wrap.querySelectorAll('[data-item]').forEach(function(b){b.onclick=function(){openPosItem(b.getAttribute('data-item'));};});

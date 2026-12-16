@@ -1,3 +1,7 @@
+// A booth keeps taking GCash, Maya and bank payments when the signal drops (owner decision, 16 Dec 2026).
+// The reference is still required; the sale is queued and a manager verifies the money later.
+var BOOTH_OFFLINE_NOTE='No signal: this payment cannot be checked now.\n\nOK only if you saw the successful payment on the customer\'s phone and the reference number matches. The sale is saved and a manager verifies the payment later.';
+function boothOffline(){return !!window.posRegisterId&&window.__online===false;}
 function chargeSale(sub,total,payments,platform,discountApproval,cashierVerification,preCompletionRefund){
   if(window.AccazaPosTabGuard&&!window.AccazaPosTabGuard.canCharge()){window.AccazaPosTabGuard.explain();return;}
   var keys=Object.keys(posCart); if(!keys.length)return;
@@ -34,6 +38,7 @@ function chargeSale(sub,total,payments,platform,discountApproval,cashierVerifica
   var tipTotal=(payments||[]).reduce(function(s,x){return s+(Number(x.tipRounding)||0);},0);
   var payLabel=isPlat?channelLabel(platform.channel):(payments.length>1?'Split':payments[0].method);
   var _pendingPay=(!isPlat)&&directPaymentRows(payments).length>0,_verificationPolicy=_pendingPay?paymentVerificationPolicy(payments):null;
+  if(_pendingPay&&boothOffline()&&!(cashierVerification&&cashierVerification.required))_verificationPolicy='manager_only';
   var now=new Date();
   /* Snapshot the live tax regime at charge time so reprints show what the customer was actually charged (server posting derives its own regime via the effective-date wall). */
   var _tax=posTaxNow(); _tax=_tax?{mode:_tax.mode,rate:_tax.rate,inclusive:isPlat?true:(_tax.inclusive!==false),tin:(window.__taxSettings&&window.__taxSettings.tin)||'',branchCode:(window.__taxSettings&&window.__taxSettings.branchCode)||'',ptu:(window.__taxSettings&&window.__taxSettings.ptu)||''}:null;
@@ -49,7 +54,7 @@ function chargeSale(sub,total,payments,platform,discountApproval,cashierVerifica
     var _sh=window.__posShift;
     if(_sh){ var nd=mergeDenoms(shiftDrawer(), rcv); Object.keys(chgD).forEach(function(k){ nd[k]=(Number(nd[k])||0)-(Number(chgD[k])||0); }); _sh.drawer=nd; }
   }
-  if(!isPlat && window.__online===false && (payments||[]).some(function(pp){return pp.method!=='Cash';})){
+  if(!isPlat && window.__online===false && !window.posRegisterId && (payments||[]).some(function(pp){return pp.method!=='Cash';})){
     alert("You're offline. Only CASH sales can be rung until the Wi-Fi/connection returns. Take this as cash, or wait to reconnect for G-Cash/bank.");
     return;
   }
@@ -90,4 +95,4 @@ async function completeCompletedOrderCorrection(total){
   posCompletedCorrection=null;posCart={};posDraft={};posPaymentVerification=null;posScopedDisc=[];window.__posPkgs=[];renderPosCart({fresh:true});showReceipt(receipt);alert('POS confirmed the corrected order, inventory and Finance Books.'+(refund>0?' Hand '+peso(refund)+' cash to the customer now.':''));
 }
 window.__posBeginCompletedCorrection=beginCompletedOrderCorrection;
-window.__pos={refreshEventMenu:function(){if(document.getElementById('posItems'))drawPosItems();},render:function(){if(document.getElementById('posCartPanel'))renderPosCart();},loadCart:function(c){posCompletedCorrection=null;posQrTicket=null;posCart=c||{};if(window.switchTab)window.switchTab('pos',document.querySelector('.admin-tab'));buildPOS();},hasItems:function(){return !!posCompletedCorrection||Object.keys(posCart).length>0;},busy:function(){return posChargeBusy;},addPackage:function(components,meta){if(posCompletedCorrection){alert('Packages cannot be added while correcting a completed order.');return;}(components||[]).forEach(function(c){var key=uid('pc_');posCart[key]={itemKey:c.itemKey,name:c.name,cat:c.cat||'',size:c.size||null,optLabels:c.optLabels||[],details:c.details||('pkg: '+meta.name),qty:c.qty,unitTotal:c.unitTotal,stream:(meta.type==='promo'?'promo':'events'),pkgId:meta.id};});window.__posPkgs=window.__posPkgs||[];window.__posPkgs.push(meta);renderPosCart();}};
+window.__pos={available:posIsAvail,refreshEventMenu:function(){if(document.getElementById('posItems'))drawPosItems();},render:function(){if(document.getElementById('posCartPanel'))renderPosCart();},loadCart:function(c){posCompletedCorrection=null;posQrTicket=null;posCart=c||{};if(window.switchTab)window.switchTab('pos',document.querySelector('.admin-tab'));buildPOS();},hasItems:function(){return !!posCompletedCorrection||Object.keys(posCart).length>0;},busy:function(){return posChargeBusy;},addPackage:function(components,meta){if(posCompletedCorrection){alert('Packages cannot be added while correcting a completed order.');return;}(components||[]).forEach(function(c){var key=uid('pc_');posCart[key]={registerId:window.posRegisterId||'',eventShiftId:(window.__posShift||{}).id,itemKey:c.itemKey,name:c.name,cat:c.cat||'',size:c.size||null,optLabels:c.optLabels||[],details:c.details||('pkg: '+meta.name),qty:c.qty,unitTotal:c.unitTotal,stream:(meta.type==='promo'?'promo':'events'),pkgId:meta.id};});window.__posPkgs=window.__posPkgs||[];window.__posPkgs.push(meta);renderPosCart();}};

@@ -6,6 +6,8 @@
 // Cash postings attributable to a closed shift must net to exactly zero, and the register's
 // ledger balance must equal the float plus whatever the open shift has taken in so far.
 
+const {cashTransferCents} = require("./event-register");
+
 const REGISTER_ACCOUNT = "asset:register_cash";
 // Shifts closed before this Manila date ran on the old drawer-pool model (float draws, drawer
 // pay-outs, legacy resets). Their register postings do not net per shift, so per-shift checks
@@ -50,30 +52,39 @@ function shiftRegisterNet(shiftId, shift, movements) {
     net += value;
     rows.push({movementId: id, type: String(movement.type || ""), amount: pesos(value)});
   });
+  const transferred = cashTransferCents(shift);
+  net += transferred;
+  if (transferred) rows.push({movementId: "", type: "event_float_transfer", amount: pesos(transferred)});
   return {shiftId, net: pesos(net), rows};
 }
 
 // Whole-register control. movements: every financial movement; orderShiftOf(orderId) -> shiftId;
 // floatAmount: the protected float; activeShift: /posActiveShift; shifts: {id: shift} for the
-// per-shift detail (optional).
+// per-shift detail and for event booths, which trade beside the café with their own open shift.
 function registerDrawerControl(input) {
   input = input || {};
   const movements = input.movements || {}, activeShift = input.activeShift || {}, openId = activeShift && activeShift.status !== "closed" ? String(activeShift.id || "") : "";
   const shifts = input.shifts || {}, byShift = {};
   let gross = 0, openNet = 0, handoverNet = 0;
+  const isOpen = (id) => id === openId || Boolean(shifts[id] && shifts[id].registerId && shifts[id].status === "open");
+  function assign(owner, value) {
+    if (!owner) return;
+    if (isOpen(owner)) openNet += value;
+    // A handed-over shift waits for its final Z report before its variance and tips post.
+    else if (shifts[owner] && shifts[owner].status === "handover_pending") handoverNet += value;
+    byShift[owner] = (byShift[owner] || 0) + value;
+  }
   Object.keys(movements).forEach((id) => {
     const movement = movements[id] || {}, value = registerCents(movement);
     if (!value) return;
     gross += value;
-    const owner = movementShiftId(movement, input.orderShiftOf);
-    if (owner && owner === openId) openNet += value;
-    // A handed-over shift waits for its final Z report before its variance and tips post.
-    else if (owner && shifts[owner] && shifts[owner].status === "handover_pending") handoverNet += value;
-    if (owner) byShift[owner] = (byShift[owner] || 0) + value;
+    assign(movementShiftId(movement, input.orderShiftOf), value);
   });
+  // Café cash handed to a booth moves between two drawers of the same account.
+  Object.keys(shifts).forEach((id) => {const moved = cashTransferCents(shifts[id]); if (moved) assign(id, moved);});
   const residual = gross - cents(input.floatAmount) - openNet - handoverNet;
   const shiftsOff = Object.keys(byShift).filter((id) => {
-    if (id === openId || !byShift[id]) return false;
+    if (isOpen(id) || !byShift[id]) return false;
     const shift = shifts[id];
     return Boolean(shift && shift.status === "closed" && Number(shift.closeAt || 0) >= PER_SHIFT_CONTROL_FROM);
   }).map((id) => ({shiftId: id, staff: String(shifts[id].staff || ""), closedAt: Number(shifts[id].closeAt || 0), net: pesos(byShift[id]), tips: Number(shifts[id].tips || 0) || 0}))

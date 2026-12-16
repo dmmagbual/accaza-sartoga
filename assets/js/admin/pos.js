@@ -282,6 +282,8 @@ function init(){
   a.subscribe('booksChart',function(s){booksChartMap=s.val()||{};if(isTab('purchases'))renderPurchases();});
   a.subscribe('.info/connected', function(sn){ window.__online=(sn.val()===true); updateOfflineUI(); if(window.__online) flushOfflineQueue(); });
   try{ window.addEventListener('online', function(){ window.__online=true; updateOfflineUI(); flushOfflineQueue(); }); window.addEventListener('offline', function(){ window.__online=false; updateOfflineUI(); }); }catch(e){}
+  // Signing in again needs a connection, so a reload without signal would close the till mid-shift.
+  window.addEventListener('beforeunload',function(event){if(window.__online===false&&window.__posShift){event.preventDefault();event.returnValue='';}});
   checkPosStorageHealth();
   flushOfflineQueue();
   // Audit REL-01: retry failed sales that are due, every 30 s while online and visible.
@@ -2978,9 +2980,9 @@ function drawPosItems(){
   wrap.innerHTML=items.map(function(it){
     var pr;
     if(plat){ var s=channelPriceOf(posChannel,it.key,'S'),m=channelPriceOf(posChannel,it.key,'M'),l=channelPriceOf(posChannel,it.key,'L'); pr=(it.priceM||it.priceL)?('S '+(s||'–')+' · M '+(m||'–')+' · L '+(l||'–')):(s?('₱'+s):'no price'); }
-    else { it=Object.assign({},it,{priceS:posBasePrice(it,'S'),priceM:it.priceM?posBasePrice(it,'M'):0,priceL:it.priceL?posBasePrice(it,'L'):0}); pr=it.priceM?('S '+it.priceS+' · M '+it.priceM+' · L '+it.priceL):('₱'+(it.priceS||0)); }
+    else { it=Object.assign({},it,{priceS:posBasePrice(it,'S'),priceM:posBasePrice(it,'M'),priceL:posBasePrice(it,'L')}); pr=it.priceM?('S '+it.priceS+' · M '+it.priceM+' · L '+it.priceL):('₱'+(it.priceS||0)); }
     var cat=(A().getCatLabel?A().getCatLabel(it.cat):'')||it.cat||'Menu';
-    if(boothUnavailable(it.key)||!posIsAvail(it.name)){ return '<button class="pz-item" disabled style="opacity:0.45;cursor:not-allowed;'+(tileBg?'background:'+tileBg+';border-color:'+tileBd+';':'')+'"><span class="pos-item-cat">'+esc(cat)+'</span><div class="n">'+esc(it.name)+'</div><div class="p" style="color:#c0392b;">Unavailable</div></button>'; }
+    if(window.posRegisterId?boothUnavailable(it.key):!posIsAvail(it.name)){ return '<button class="pz-item" disabled style="opacity:0.45;cursor:not-allowed;'+(tileBg?'background:'+tileBg+';border-color:'+tileBd+';':'')+'"><span class="pos-item-cat">'+esc(cat)+'</span><div class="n">'+esc(it.name)+'</div><div class="p" style="color:#c0392b;">Unavailable</div></button>'; }
     var image=it.img?'<img class="pos-item-photo" src="'+esc(it.img)+'" alt="" loading="lazy" decoding="async"/>':'';
     return '<button class="pz-item'+(image?' has-photo':'')+'"'+st+' data-item="'+esc(it.key)+'">'+image+'<span class="pos-item-cat">'+esc(cat)+'</span><div class="n">'+esc(it.name)+'</div><div class="p">'+esc(pr)+'</div><span class="pos-item-add" aria-hidden="true">＋</span></button>';}).join('');
   wrap.querySelectorAll('[data-item]').forEach(function(b){b.onclick=function(){openPosItem(b.getAttribute('data-item'));};});
@@ -3025,11 +3027,24 @@ function renderQrOrders(){
 }
 // ---- item customize modal ----
 var mSel={};
+// The booth sells only the add-ons frozen when its shift opened: a later café menu edit must not offer
+// something the booth menu cannot price. A choice group left empty by that rule is not asked for.
+function posItemGroups(item){
+  var groups=(A().getItemOptionGroups?A().getItemOptionGroups(item):[]);
+  if(!window.posRegisterId)return groups;
+  var extras=(eventProduct(item.key)||{}).extras||{};
+  return groups.map(function(g){
+    var choices=Array.isArray(g.choices)?g.choices:Object.values(g.choices||{});
+    return Object.assign({},g,{choices:choices.filter(function(c){return c&&Object.prototype.hasOwnProperty.call(extras,c.label);})});
+  }).filter(function(g){return g.choices.length;});
+}
 function openPosItem(key){
   var _raw=A().menuItemsMap[key]; if(!_raw)return;
   var item=Object.assign({key:key},_raw);
   if(boothUnavailable(key)){alert('Unavailable at this booth.');return;}
-  if(!posIsAvail(item.name)){alert(item.name+' is marked unavailable — it can’t be sold. Toggle it back on in Availability first.');return;}
+  // Sizes also come from the opening menu: one added later has no booth price.
+  if(window.posRegisterId)['S','M','L'].forEach(function(size){item['price'+size]=posBasePrice(item,size);});
+  if(!window.posRegisterId&&!posIsAvail(item.name)){alert(item.name+' is marked unavailable — it can’t be sold. Toggle it back on in Availability first.');return;}
   var body=document.getElementById('pzItemBody'); var titleEl=document.getElementById('pzItemTitle');
   titleEl.textContent=item.name;
   var plat=posIsPlatform();
@@ -3040,7 +3055,7 @@ function openPosItem(key){
   if(hasAB){ html+=sizeBlock([['S',item.labelS||'Option 1',posBasePrice(item,'S')],['L',item.labelL||'Option 2',posBasePrice(item,'L')]]); }
   else if(hasM){ html+=sizeBlock([['S','Small',posBasePrice(item,'S')],['M','Medium',posBasePrice(item,'M')],['L','Large',posBasePrice(item,'L')]]); }
   else { mSel.size='S'; mSel.price=posBasePrice(item,'S'); }
-  var groups=(A().getItemOptionGroups?A().getItemOptionGroups(item):[]);
+  var groups=posItemGroups(item);
   groups.forEach(function(g){
     html+='<div style="margin-top:0.8rem;"><span class="pz-lbl">'+esc(g.name)+(g.type!=='multi'&&g.required!==false?' (required)':'')+'</span>';
     html+=(g.choices||[]).map(function(c,ci){var pp=window.posRegisterId?(eventProduct(key).extras[c.label]||0):optChoicePrice(g.id,c.label,c.price);return '<div class="pz-opt" data-g="'+esc(g.id)+'" data-multi="'+(g.type==='multi'?1:0)+'" data-label="'+esc(c.label)+'" data-price="'+pp+'"><span>'+esc(c.label)+'</span><span>'+(pp>0?'+₱'+pp:'Free')+'</span></div>';}).join('');
@@ -3070,7 +3085,7 @@ function pzAddToCart(){
   var hasM=item.priceM&&item.priceL, hasAB=item.labelS&&item.labelL&&item.priceL;
   if((hasM||hasAB)&&!mSel.size){alert('Please select a size.');return;}
   if(plat&&!(posBasePrice(item,mSel.size||'S')>0)){alert('No '+channelLabel(posChannel)+' price set for this item/size — set it in Channel Pricing first.');return;}
-  var groups=(A().getItemOptionGroups?A().getItemOptionGroups(item):[]);
+  var groups=posItemGroups(item);
   for(var i=0;i<groups.length;i++){var g=groups[i];if(g.type!=='multi'&&g.required!==false&&!(mSel.opts[g.id]&&mSel.opts[g.id].length)){alert('Please select: '+g.name);return;}}
   var optLabels=[],details=[]; Object.keys(mSel.opts).forEach(function(g){(mSel.opts[g]||[]).forEach(function(c){optLabels.push(c.label);details.push(c.label);});});
   var key=uid('pc_');
@@ -3431,12 +3446,13 @@ function renderPosCart(options){
       else { var tv=Number((document.getElementById('posTender')||{}).value)||0; if(tv&&tv<tot){alert('Cash tendered is less than the total.');return;} var chg2=tv?Math.max(0,Math.round((tv-tot)*100)/100):0; var tip2=posKeepTip(chg2); payments=[{method:m,amount:tot,tendered:tv,change:Math.round((chg2-tip2)*100)/100,ref:'',tipRounding:tip2}]; }
     }
     var verificationSignature=paymentVerificationSignature(payments,tot),direct=directPaymentRows(payments),verificationPolicy=paymentVerificationPolicy(payments),cashierVerification=null,receiptSignature=JSON.stringify(direct.map(function(p){return[p.method,p.receivingAccountId,Math.round((+p.amount||0)*100)/100,p.ref];})),receiptVerified=posPaymentVerification&&posPaymentVerification.receiptSignature===receiptSignature;
-    if(direct.length&&verificationPolicy==='cashier_manager'&&(!posPaymentVerification||posPaymentVerification.signature!==verificationSignature&&!receiptVerified)){
+    if(direct.length&&boothOffline()&&!receiptVerified){if(!confirm(BOOTH_OFFLINE_NOTE))return;}
+    else if(direct.length&&verificationPolicy==='cashier_manager'&&(!posPaymentVerification||posPaymentVerification.signature!==verificationSignature&&!receiptVerified)){
       var receivedTotal=Math.round(direct.reduce(function(s,p){return s+(+p.amount||0);},0)*100)/100;try{cashierVerification=await cashierVerificationGate(payments,receivedTotal,window.posRegisterId?'Event booth payment received':'In-store payment received');}catch(e){return;}
       posPaymentVerification={required:true,reference:cashierVerification.reference||'',signature:paymentVerificationSignature(payments,tot),receiptSignature:receiptSignature,receivedAmount:receivedTotal};var paidField=document.getElementById('posPaidAmount');if(paidField&&!paidField.value){paidField.value=receivedTotal;posDraft.posPaidAmount={value:String(receivedTotal),checked:false,type:'number'};}
       (window.accazaToast||function(){})('Payment verified · complete the sale when ready','ok');return;
     }
-    cashierVerification=direct.length&&verificationPolicy==='cashier_manager'?posPaymentVerification:{required:false};
+    cashierVerification=direct.length&&verificationPolicy==='cashier_manager'&&posPaymentVerification||{required:false};
     var prepaidRefund=null,ePaid=Math.round(direct.reduce(function(s,p){return s+(+p.amount||0);},0)*100)/100,aPaid=Math.round(payments.reduce(function(s,p){return s+(+p.amount||0);},0)*100)/100,excess=Math.round((aPaid-tot)*100)/100;
     if(direct.length&&excess<-.009){alert('Payments are '+peso(-excess)+' short of the corrected order total.');return;}
     if(excess>.009){if(splitChk.checked||direct.length!==1||payments.length!==1){alert('Before-completion cash refund supports one GCash, Maya, or bank payment only.');return;}if(window.__online===false){alert('Reconnect before recording or paying this cash refund.');return;}if(verificationPolicy!=='cashier_manager'||!receiptVerified){alert('Verify the full electronic payment before returning cash.');return;}var refundDenoms={};if(denomTrackingOn()){var changePlan=makeChange(excess,shiftDrawer());if(!changePlan.ok){alert('The drawer cannot provide exactly '+peso(excess)+' without using unavailable notes or coins.');return;}refundDenoms=changePlan.denoms;}var rv;try{rv=await F().run({title:'Complete corrected sale · cash refund',subtitle:'Received '+peso(ePaid)+' electronically · corrected sale '+peso(tot)+' · return '+peso(excess)+' cash',submitLabel:'Complete sale and record refund',busyLabel:'Saving sale and refund…',fields:[{name:'reason',label:'What changed?',type:'textarea',required:true,maxLength:300,placeholder:'Example: Large Iced Latte changed to Regular Iced Latte'},{name:'customerAcknowledgement',label:'Customer acknowledgement',required:true,maxLength:160,placeholder:'Customer name, receipt note, or signature reference'},{name:'confirmed',label:'I understand cash is handed over only after POS confirms this transaction',type:'checkbox',required:true}]},function(v){return v;});}catch(e){return;}prepaidRefund={amount:excess,paidAmount:ePaid,refundMethod:'Cash',reason:rv.reason,customerAcknowledgement:rv.customerAcknowledgement,shiftId:shift.id,denoms:refundDenoms};}
@@ -3445,6 +3461,10 @@ function renderPosCart(options){
     })();}finally{posChargeBusy=false;if(document.body.contains(chargeButton))refreshChargeAction();}
   };
 }
+// A booth keeps taking GCash, Maya and bank payments when the signal drops (owner decision, 16 Dec 2026).
+// The reference is still required; the sale is queued and a manager verifies the money later.
+var BOOTH_OFFLINE_NOTE='No signal: this payment cannot be checked now.\n\nOK only if you saw the successful payment on the customer\'s phone and the reference number matches. The sale is saved and a manager verifies the payment later.';
+function boothOffline(){return !!window.posRegisterId&&window.__online===false;}
 function chargeSale(sub,total,payments,platform,discountApproval,cashierVerification,preCompletionRefund){
   if(window.AccazaPosTabGuard&&!window.AccazaPosTabGuard.canCharge()){window.AccazaPosTabGuard.explain();return;}
   var keys=Object.keys(posCart); if(!keys.length)return;
@@ -3481,6 +3501,7 @@ function chargeSale(sub,total,payments,platform,discountApproval,cashierVerifica
   var tipTotal=(payments||[]).reduce(function(s,x){return s+(Number(x.tipRounding)||0);},0);
   var payLabel=isPlat?channelLabel(platform.channel):(payments.length>1?'Split':payments[0].method);
   var _pendingPay=(!isPlat)&&directPaymentRows(payments).length>0,_verificationPolicy=_pendingPay?paymentVerificationPolicy(payments):null;
+  if(_pendingPay&&boothOffline()&&!(cashierVerification&&cashierVerification.required))_verificationPolicy='manager_only';
   var now=new Date();
   /* Snapshot the live tax regime at charge time so reprints show what the customer was actually charged (server posting derives its own regime via the effective-date wall). */
   var _tax=posTaxNow(); _tax=_tax?{mode:_tax.mode,rate:_tax.rate,inclusive:isPlat?true:(_tax.inclusive!==false),tin:(window.__taxSettings&&window.__taxSettings.tin)||'',branchCode:(window.__taxSettings&&window.__taxSettings.branchCode)||'',ptu:(window.__taxSettings&&window.__taxSettings.ptu)||''}:null;
@@ -3496,7 +3517,7 @@ function chargeSale(sub,total,payments,platform,discountApproval,cashierVerifica
     var _sh=window.__posShift;
     if(_sh){ var nd=mergeDenoms(shiftDrawer(), rcv); Object.keys(chgD).forEach(function(k){ nd[k]=(Number(nd[k])||0)-(Number(chgD[k])||0); }); _sh.drawer=nd; }
   }
-  if(!isPlat && window.__online===false && (payments||[]).some(function(pp){return pp.method!=='Cash';})){
+  if(!isPlat && window.__online===false && !window.posRegisterId && (payments||[]).some(function(pp){return pp.method!=='Cash';})){
     alert("You're offline. Only CASH sales can be rung until the Wi-Fi/connection returns. Take this as cash, or wait to reconnect for G-Cash/bank.");
     return;
   }
@@ -3537,7 +3558,7 @@ async function completeCompletedOrderCorrection(total){
   posCompletedCorrection=null;posCart={};posDraft={};posPaymentVerification=null;posScopedDisc=[];window.__posPkgs=[];renderPosCart({fresh:true});showReceipt(receipt);alert('POS confirmed the corrected order, inventory and Finance Books.'+(refund>0?' Hand '+peso(refund)+' cash to the customer now.':''));
 }
 window.__posBeginCompletedCorrection=beginCompletedOrderCorrection;
-window.__pos={refreshEventMenu:function(){if(document.getElementById('posItems'))drawPosItems();},render:function(){if(document.getElementById('posCartPanel'))renderPosCart();},loadCart:function(c){posCompletedCorrection=null;posQrTicket=null;posCart=c||{};if(window.switchTab)window.switchTab('pos',document.querySelector('.admin-tab'));buildPOS();},hasItems:function(){return !!posCompletedCorrection||Object.keys(posCart).length>0;},busy:function(){return posChargeBusy;},addPackage:function(components,meta){if(posCompletedCorrection){alert('Packages cannot be added while correcting a completed order.');return;}(components||[]).forEach(function(c){var key=uid('pc_');posCart[key]={itemKey:c.itemKey,name:c.name,cat:c.cat||'',size:c.size||null,optLabels:c.optLabels||[],details:c.details||('pkg: '+meta.name),qty:c.qty,unitTotal:c.unitTotal,stream:(meta.type==='promo'?'promo':'events'),pkgId:meta.id};});window.__posPkgs=window.__posPkgs||[];window.__posPkgs.push(meta);renderPosCart();}};
+window.__pos={available:posIsAvail,refreshEventMenu:function(){if(document.getElementById('posItems'))drawPosItems();},render:function(){if(document.getElementById('posCartPanel'))renderPosCart();},loadCart:function(c){posCompletedCorrection=null;posQrTicket=null;posCart=c||{};if(window.switchTab)window.switchTab('pos',document.querySelector('.admin-tab'));buildPOS();},hasItems:function(){return !!posCompletedCorrection||Object.keys(posCart).length>0;},busy:function(){return posChargeBusy;},addPackage:function(components,meta){if(posCompletedCorrection){alert('Packages cannot be added while correcting a completed order.');return;}(components||[]).forEach(function(c){var key=uid('pc_');posCart[key]={registerId:window.posRegisterId||'',eventShiftId:(window.__posShift||{}).id,itemKey:c.itemKey,name:c.name,cat:c.cat||'',size:c.size||null,optLabels:c.optLabels||[],details:c.details||('pkg: '+meta.name),qty:c.qty,unitTotal:c.unitTotal,stream:(meta.type==='promo'?'promo':'events'),pkgId:meta.id};});window.__posPkgs=window.__posPkgs||[];window.__posPkgs.push(meta);renderPosCart();}};
 
 /* ══════════ DEDUCTION ENGINE ══════════ */
 function computeUsage(lineItems){
