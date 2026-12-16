@@ -282,6 +282,8 @@ function init(){
   a.subscribe('booksChart',function(s){booksChartMap=s.val()||{};if(isTab('purchases'))renderPurchases();});
   a.subscribe('.info/connected', function(sn){ window.__online=(sn.val()===true); updateOfflineUI(); if(window.__online) flushOfflineQueue(); });
   try{ window.addEventListener('online', function(){ window.__online=true; updateOfflineUI(); flushOfflineQueue(); }); window.addEventListener('offline', function(){ window.__online=false; updateOfflineUI(); }); }catch(e){}
+  // Signing in again needs a connection, so a reload without signal would close the till mid-shift.
+  window.addEventListener('beforeunload',function(event){if(window.__online===false&&window.__posShift){event.preventDefault();event.returnValue='';}});
   checkPosStorageHealth();
   flushOfflineQueue();
   // Audit REL-01: retry failed sales that are due, every 30 s while online and visible.

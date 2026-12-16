@@ -7,20 +7,17 @@ function openShift(){
   var fields=[{name:'pin',label:'Your POS PIN',type:'password',required:true,maxLength:6,placeholder:'4–6 digits',validate:function(v){return /^[0-9]{4,6}$/.test(v)?'':'Enter a 4–6 digit PIN.';}}];
   if(registerId){
     fields.unshift(float?{name:'floatSource',label:'Where did the opening cash come from?',type:'select',required:true,options:[
-      {value:'',label:'Select cash source'},{value:'cash',label:'Café Cash on Hand'},{value:'undeposited',label:'Undeposited Collection'}
+      {value:'',label:'Select cash source'},{value:'undeposited',label:'Undeposited Collection'},{value:'cash',label:'Café Cash on Hand (above the café float)'}
     ]}:{name:'cashless',type:'checkbox',label:'Open cashless with ₱0. No cash payments or cash refunds.',required:true,validate:function(v){return v?'':'Confirm cashless operation or cancel and count your opening cash.';}});
   }
   if(mismatch)fields.push({name:'reason',label:'Reason opening float differs from fixed amount',type:'textarea',required:true,maxLength:300});
   var label=registerId?eventLabel(booth):'Main café';
-  F().run({title:'Open my shift',subtitle:label+' · Counted '+peso(float)+(registerId?' · Manager authorization required.':' · Your signed-in staff profile will be recorded.'),submitLabel:mismatch?'Request exception & open':'Open my shift',busyLabel:'Opening…',fields:fields},async function(v){
+  F().run({title:'Open my shift',subtitle:label+' · Counted '+peso(float)+' · Your signed-in staff profile will be recorded.',submitLabel:mismatch?'Request exception & open':'Open my shift',busyLabel:'Opening…',fields:fields},async function(v){
     var p={registerId:registerId,pin:v.pin,openingFloat:float,openCount:od.counts,floatMode:fixedMode?'fixed':'opening-count'};
     var reply;
     try{
     if(registerId){
       p.floatSource=float?v.floatSource:'cashless';
-      var reason=label+' · '+(float?(p.floatSource==='cash'?'Café Cash on Hand':'Undeposited Collection'):'Cashless')+' · '+((window.__accazaAuthz||{}).name||'Signed-in cashier');
-      var approval=await A().managerApproval('booth_opening_float',registerId,float,reason,{change:{floatSource:p.floatSource,openCount:p.openCount}});
-      p.approvalId=approval.approvalId;
     }else if(mismatch){
       var ap=await A().managerApproval('fixed_float_exception','pending',Math.abs(float-fixedFloatCfg),v.reason);
       p.reason=v.reason;p.approvalId=ap.approvalId;

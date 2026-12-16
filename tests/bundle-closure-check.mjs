@@ -46,6 +46,25 @@ for(const b of closure){
   const leaked=[...names].filter(n=>Object.prototype.hasOwnProperty.call(ctx,n));
   assert.deepEqual(leaked,[],`${b.target}: section functions leaked outside the closure: ${leaked.slice(0,10).join(', ')}`);
 }
+// Split files (16 Dec 2026). A bundle built from chosen sections of a sealed folder is a separate page
+// script: it cannot see the folder's closure. Tax Compliance was split on 5 Nov without its helpers and
+// threw "A is not defined" for six weeks. Every split file must be sealed and carry or be handed all it uses.
+{
+  const split=[...tool.matchAll(/\{source:'([^']+)',target:'([^']+)',(include|exclude):\[([^\]]*)\]\}/g)].map(m=>({source:m[1],target:m[2],kind:m[3],files:[...m[4].matchAll(/'([^']+)'/g)].map(x=>x[1])}));
+  const plain=s=>s.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/[^\n]*/g,'').replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g,'""');
+  let checked=0;
+  for(const part of split.filter(b=>b.kind==='include'&&b.source==='src/admin/register')){
+    const built=fs.readFileSync(path.join(root,part.target),'utf8'),body=plain(built);
+    assert.ok(/^\(function\(\)\{/.test(strip(built))&&built.trimEnd().endsWith('})();'),`${part.target} must be sealed in its own closure`);
+    const mine=new Set([...built.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(|(?:\b(?:var|let|const)\s+|,)([A-Za-z_$][\w$]*)\s*=/g)].map(m=>m[1]||m[2]));
+    const others=sectionsOf(part.source).filter(n=>!part.files.includes(n)).map(n=>fs.readFileSync(path.join(root,part.source,n),'utf8')).join('\n');
+    const names=[...others.matchAll(/^(?:async )?function\s+([A-Za-z_$][\w$]*)\s*\(/gm)].map(m=>m[1]).concat(['staffList','activeShift','shiftsMap','cashAccountsMap']);
+    const missing=names.filter(n=>!mine.has(n)&&new RegExp(`(?<![.\\w$])${n.replace(/\$/g,'\\$')}(?![\\w$:])`).test(body));
+    assert.deepEqual(missing,[],`${part.target} uses names that exist only inside the register closure: ${missing.join(', ')}`);
+    checked++;
+  }
+  assert.ok(checked>=2,'the split register files must be checked');
+}
 // Stranded helpers (3 Nov 2026). A function defined in one sealed admin bundle is invisible in the
 // others. The 30 Aug split left num() in the POS bundle while the Register shift review kept calling
 // it, so "Review live cash" threw and did nothing for two months. Every call a bundle makes to a

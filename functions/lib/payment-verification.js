@@ -20,5 +20,11 @@ function paymentPolicy(payments, payMethods) {
   if (!direct.length) return null;
   return direct.some((row) => methodPolicy(row.paymentMethod||row.method, payMethods) === MANAGER_ONLY) ? MANAGER_ONLY : CASHIER_MANAGER;
 }
+// A booth payment taken without signal was never checked by the cashier, so it stays with the manager
+// whatever the method's usual setting says (16 Dec 2026).
+function orderPolicy(order, payments, payMethods) {
+  if (order && order.registerId && order.paymentVerificationPolicy === MANAGER_ONLY && directPaymentRows(payments).length) return MANAGER_ONLY;
+  return paymentPolicy(payments, payMethods);
+}
 
-module.exports={CASHIER_MANAGER,MANAGER_ONLY,RECEIVING_ACCOUNT,isCashMethod,isPlatformMethod,directPaymentRows,defaultPolicy,methodPolicy,paymentPolicy};
+module.exports={CASHIER_MANAGER,MANAGER_ONLY,RECEIVING_ACCOUNT,isCashMethod,isPlatformMethod,directPaymentRows,defaultPolicy,methodPolicy,paymentPolicy,orderPolicy};

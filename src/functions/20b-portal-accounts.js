@@ -71,6 +71,7 @@ async function activeSuperAdminCount(db, excludingUid) {
 }
 
 async function assertAccountNotOnOpenShift(db, uid) {
+  if (await onOpenEventShift(db, uid)) throw new HttpsError("failed-precondition", "This account belongs to an open event booth shift. Close that shift or remove the person from its crew before disabling access.");
   const shift = (await db.ref("/posActiveShift").get()).val();
   if (!shift || shift.status === "closed") return;
   const crew = shift.crew && shift.crew[uid];

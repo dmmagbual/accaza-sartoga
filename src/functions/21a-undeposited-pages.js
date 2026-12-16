@@ -43,6 +43,7 @@ function cashCustodyProjection(id, row) {
     closedAt: Number(row.closedAt || row.createdAt || 0),
     shiftId: financeText(row.shiftId, 160),
     shiftReference: financeText(row.shiftReference || row.reference, 120),
+    ...(row.eventName ? {eventName: financeText(row.eventName, 80), registerName: financeText(row.registerName, 80)} : {}),
     staff: financeText(row.staff, 120),
     movementId: financeText(row.movementId, 160),
     source: financeText(row.source, 80),

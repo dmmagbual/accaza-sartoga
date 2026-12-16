@@ -7,7 +7,7 @@ function savedShiftCashSales(shift) {
     const refunds = order.refundPayments || {};
     cash = Financial.money(cash - Financial.money(refunds.Cash || refunds.cash));
   });
-  return Financial.money(Math.max(0, cash));
+  return cash;
 }
 
 exports.repairClosedShiftTurnover = onCall(
@@ -17,7 +17,8 @@ exports.repairClosedShiftTurnover = onCall(
     const [shiftSnap, movementSnap, custodySnap] = await Promise.all([db.ref(`/shifts/${shiftId}`).get(), db.ref(`/financialMovements/${movementId}`).get(), db.ref(`/cashCustody/${shiftId}`).get()]);
     const shift = shiftSnap.val() || null;
     if (!shift || shift.status !== "closed") throw new HttpsError("failed-precondition", "Select a closed shift.");
-    const amount = savedShiftCashSales(shift);
+    // A booth hands over its opening float with its sales. Cash the café released to a booth already left its drawer.
+    const amount = Financial.money(Math.max(0, savedShiftCashSales(shift) + (shift.registerId ? Number(shift.openingFloat) || 0 : 0) - EventRegister.releasedCents(shift) / 100));
     if (!(amount > 0)) throw new HttpsError("failed-precondition", "The saved shift transaction lines contain no cash turnover to repair.");
     if (movementSnap.exists() || custodySnap.exists()) return {shiftId, amount, duplicate: true, preview: data.preview === true};
     if (data.preview === true) return {shiftId, amount, staff: financeText(shift.staff, 100), closedAt: Number(shift.closeAt || 0), preview: true, duplicate: false};

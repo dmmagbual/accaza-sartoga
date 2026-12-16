@@ -100,6 +100,7 @@ export const BUNDLE_BUDGETS=Object.freeze({
 // ~5% above the reviewed 265,488 bytes.
 'assets/js/admin/audit-registers.mjs':5900, // 5 Nov 2026: read-only price history and cancelled invoice lists, loaded when opened; measured 5,052
 'assets/js/admin/report-coverage.mjs':3200, // 5 Nov 2026: audit A-08 data coverage stamp; measured 2,712
+'assets/js/admin/register-events.js':20000, // split from register.js 16 Dec 2026: event setup and results load when opened; measured 15,600
 'assets/js/admin/register-tax.js':36000, // split from register.js 5 Nov 2026: Tax Compliance (owner-only) loads with its own tab; measured 31,865 source bytes
 'assets/js/admin/register.js':319400, // reviewed 304,100; re-based 1 Nov 2026 (admin 733): the 300,000 review point was passed by 4,100 bytes after builds 728/731/732 added cashier features (verified-payment hold, in-page confirm, exact change and drawer recount). Trim cannot restore it -- no section declares an unreachable function and comments are only 9.7 KB (3.2%) -- and the helper-migration split is still deferred (reverted 13 Oct 2026; see docs/plans/register-bundle-headroom.md), so under the budget policy above the ceiling is set ~5% above the reviewed size. The bundle is generated from fifteen INTERDEPENDENT sections -- eager sections call helpers defined in the same or a later file (60-operations-shift-review calls shiftSales and openShiftReview from 90-shift-review-export; the always-on discrepancies subscription calls updateDiscBadge and discList from 30-discrepancy-controls) -- so a split is not a build-config change but a helper migration across the cashier's screen.
   // Build 527 secures completed-sale corrections while retaining the sales reconciliation bridge;
@@ -153,6 +154,7 @@ export const BUNDLE_BUDGETS=Object.freeze({
   'assets/js/admin/realtime-hub.mjs':36700, // reviewed 34,948
   'assets/js/customer/rewards.js':34700, // reviewed 32,991
   'assets/js/admin/sales-history.js':30000, // reviewed 28,541
+  'assets/js/admin/live-operations.js':13500, // 16 Dec 2026 event booth cards; reviewed 11,253
   'assets/js/admin/reservations.mjs':28300, // reviewed 26,945
   'assets/js/books/live-pos.mjs':29500, // reviewed 26,882; re-based 13 Oct 2026; 23 Oct 2026: server-function connectors split to finance-callables.mjs, now 26,346
   'assets/js/books/finance-callables.mjs':3500, // 23 Oct 2026 split from live-pos.mjs (connectors, text unchanged); reviewed 3,301

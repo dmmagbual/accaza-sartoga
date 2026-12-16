@@ -20,8 +20,8 @@ const env=await initializeTestEnvironment({projectId,database:{rules}});
 try{
   await env.withSecurityRulesDisabled(async(context)=>{
     await set(ref(context.database()),{
-      admins:{payablesOnly:'staff',owner:true,manager:'manager',staff:'staff',cashier:'staff',kitchen:'kitchen',disabled:{role:'disabled',active:false,disabled:true}},
-      adminPerms:{payablesOnly:{payables:true},staff:{orders:true,pos:true,possettings:true,discrepancy:true,petty:true,availability:true},cashier:{pos:true},kitchen:{orders:true},disabled:{pos:true,registerOps:true}},
+      admins:{payablesOnly:'staff',owner:true,manager:'manager',staff:'staff',cashier:'staff',kitchen:'kitchen',liveViewer:'staff',disabled:{role:'disabled',active:false,disabled:true}},
+      adminPerms:{payablesOnly:{payables:true},staff:{orders:true,pos:true,possettings:true,discrepancy:true,petty:true,availability:true},cashier:{pos:true},kitchen:{orders:true},liveViewer:{liveoperations:true},disabled:{pos:true,registerOps:true}},
       menuItems:{latte:{name:'Latte',cat:'coffee',priceS:100}},
       channelPrices:{grabfood:{latte:{S:130}}},
       availability:{Latte:true},
@@ -96,6 +96,12 @@ try{
   await assertFails(update(ref(cashier,'shifts/'+zero.id),{payIns:[{amount:50}]}));
   await assertFails(update(ref(cashier,'posEventActive/'+zero.registerId),{drawer:{b100:1}}));
   await assertSucceeds(update(ref(cashier),{['posEventActive/'+zero.registerId]:null,['shifts/'+zero.id]:{...zero,status:'closed',zReport:{payIns:0,payOuts:0},actualFloatRetained:0,countedCash:0,cashToSettle:0}}));
+  // Live Operations is a read-only owner view of the booths; it can never write one.
+  const viewer=env.authenticatedContext('liveViewer').database();
+  await assertSucceeds(get(ref(viewer,'posEventRegisters')));
+  await assertSucceeds(get(ref(viewer,activePath+'/staff')));
+  await assertFails(update(ref(viewer,activePath),{drawer:{b100:9}}));
+  await assertFails(get(ref(kitchen,'posEventRegisters')));
   const closeBooth={...booth,status:'closed',actualFloatRetained:0,cashToSettle:400,countedCash:400};
   await assertFails(set(ref(cashier,shiftPath),closeBooth));
   await assertSucceeds(update(ref(cashier),{[activePath]:null,[shiftPath]:closeBooth}));
