@@ -65,7 +65,7 @@ const harness = async (code, store, data) => {
     set: async (value) => { writes.push(path); store[path] = value; },
   })};
   const context = {exports: {}, onCall: (options, handler) => handler, HttpsError, AccountingPeriods, ORDER_REGION: 'x', ENFORCE_APP_CHECK: false,
-    getDatabase: () => db, requirePortalPermission: async () => ({uid: 'u1', role: 'superadmin'}),
+    getDatabase: () => db, requirePortalPermission: async () => ({uid: 'u1', role: 'superadmin'}), bankReconCloseWarnings: async () => [],
     financeText: (value, max = 160) => String(value == null ? '' : value).trim().slice(0, max),
     operationalAuditRecord: (action) => ({action}), Date, console: {warn: () => {}, log: () => {}, error: () => {}}};
   vm.runInNewContext(code, context);
@@ -144,7 +144,7 @@ assert.equal(AccountingPeriods.transition(alreadyOpen, 'reopen', '2026-10', {uid
     set: async () => { if (path.startsWith('/operationalAudit/') && ++audits === 2) throw new Error('write failed'); },
   })};
   const context = {exports: {}, onCall: (o, h) => h, HttpsError, AccountingPeriods, ORDER_REGION: 'x', ENFORCE_APP_CHECK: false, getDatabase: () => db,
-    requirePortalPermission: async () => ({uid: 'u1', role: 'superadmin'}), financeText: (v, m = 160) => String(v ?? '').trim().slice(0, m),
+    requirePortalPermission: async () => ({uid: 'u1', role: 'superadmin'}), bankReconCloseWarnings: async () => [], financeText: (v, m = 160) => String(v ?? '').trim().slice(0, m),
     operationalAuditRecord: (action) => ({action}), Date, console: {warn() {}, log() {}, error() {}}};
   vm.runInNewContext(code, context);
   const error = await context.exports.manageAccountingPeriod({data: {action: 'close', period: '2026-10', reason: 'Month end'}}).catch((e) => e);

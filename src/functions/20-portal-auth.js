@@ -324,7 +324,11 @@ exports.manageAccountingPeriod = onCall(
         throw new HttpsError("failed-precondition", `${period} was reopened automatically. ${late.message}`);
       }
     }
-    return {period, status: record.status, revision: record.revision || 0, duplicate: record.status !== (action === "close" ? "closed" : "open")};
+    // Bank reconciliation warns and never blocks a close (Danilo, 24 Dec 2026). It runs last, after the
+    // audit and the late-payment check are safe; what was open is then added to the same audit record.
+    const bankWarnings = action === "close" ? await bankReconCloseWarnings(db, period) : [];
+    if (bankWarnings.length) await db.ref(`/operationalAudit/${now}_accounting_period_${period}_${record.revision || 0}/unreconciledAccounts`).set(bankWarnings.map((row) => `${row.code} ${row.name}: ${row.label}`)).catch((error) => console.error("accounting_period_bank_warning_audit_failed", String(error && error.message || error)));
+    return {period, status: record.status, revision: record.revision || 0, duplicate: record.status !== (action === "close" ? "closed" : "open"), ...(bankWarnings.length ? {bankWarnings} : {})};
   }
 );
 
