@@ -27,7 +27,7 @@ for(const file of expected){
   if(Buffer.byteLength(source,'utf8')>47500){const message=`tests/static/${file} is ${Buffer.byteLength(source,'utf8')} bytes of its 50 KB bound. Split it before adding more guards.`;console.warn('STATIC MODULE SIZE WARNING: '+message);if(process.env.GITHUB_ACTIONS)console.log(`::warning file=tests/static/${file}::${message}`);}
   if(file!=='00-context.mjs'&&!runner.includes(`./static/${file}`))throw new Error(`Static-check runner omits domain: ${file}`);
 }
-if((combined.match(/\bfail\(/g)||[]).length!==582)throw new Error('Static-check failure-guard inventory changed from the reviewed baseline of 582');
+if((combined.match(/\bfail\(/g)||[]).length!==583)throw new Error('Static-check failure-guard inventory changed from the reviewed baseline of 583');
 if((combined.match(/spawnSync\(/g)||[]).length!==33)throw new Error('Static-check executable-check inventory changed from the reviewed baseline of 33');
 const guardSource=combined.split(/\r?\n/).filter(line=>/\bfail\(|spawnSync\(/.test(line)).map(line=>line.trim()).join('\n');
 const guardDigest=crypto.createHash('sha256').update(guardSource).digest('hex');
@@ -216,6 +216,8 @@ const guardDigest=crypto.createHash('sha256').update(guardSource).digest('hex');
 // Actions menu and its fixed-position panel instead of the retired five-column button grid, and a new
 // guard requires every row action to survive inside the menu. Guard count goes from 581 to 582;
 // executable checks stay at 33.
-if(guardDigest!=='7b46e90b3e7ce0de9626476c6fb98bb235a53ce4eb3f6ca26a9be469711cde59')throw new Error('Static-check guard source changed; review the assertion-level change and update the baseline deliberately');
+// 24 Dec 2026: one new guard in 30-server-release requires the deployment and quality workflows to use the
+// same Java version. No existing guard was changed. Guard count goes from 582 to 583; checks stay at 33.
+if(guardDigest!=='1889ce47de8f1b545e666e6aa8bc6fc9eac39b61b92e3d8c08c544793e620877')throw new Error('Static-check guard source changed; review the assertion-level change and update the baseline deliberately');
 for(const domain of ['syntax','access','release','operations','regressions','finance','summary'])if(!runner.includes(`name:'${domain}'`))throw new Error(`Static-check domain routing missing: ${domain}`);
-console.log('PASS: all 582 static guards and 33 executable checks remain byte-equivalent and routed through bounded domain modules.');
+console.log('PASS: all 583 static guards and 33 executable checks remain byte-equivalent and routed through bounded domain modules.');

@@ -165,6 +165,8 @@ if(!deployWorkflow.includes('concurrency:')||!deployWorkflow.includes('environme
 if(/actions\/(?:checkout|setup-node|setup-java)@v4/.test(deployWorkflow))fail('Firebase deployment workflow still uses deprecated Node 20-based actions');
 const qualityWorkflow=fs.readFileSync(path.join(root,'.github','workflows','quality-gate.yml'),'utf8');
 if(/actions\/(?:checkout|setup-node|setup-java)@v4/.test(qualityWorkflow))fail('quality workflow still uses deprecated Node 20-based actions');
+// 24 Dec 2026: the quality gate moved to Java 25 but the deployment stayed on 21, so PR #951 merged and Functions never deployed.
+const javaOf=(text)=>(text.match(/java-version:\s*"(\d+)"/)||[])[1];if(!javaOf(deployWorkflow)||javaOf(deployWorkflow)!==javaOf(qualityWorkflow))fail('the deployment and quality workflows must use the same Java version');
 if(adminHtml.includes("document.querySelector('.admin-tab:nth-child(3)')"))fail('reservation navigation still depends on fragile DOM position');
 if(!adminHtml.includes("openAdminWorkspaceTab('reservations')"))fail('reservation banner is not routed through the named workspace navigator');
 
