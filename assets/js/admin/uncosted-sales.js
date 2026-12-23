@@ -1,8 +1,7 @@
 /* Sales awaiting cost (24 Sep 2026).
-   Sales are never refused because an item's recipe is missing or broken. Those lines take no
-   stock and no cost at the till and wait here until a manager either applies the recipe once it
+   A sale without a usable recipe is never refused; it waits until a manager either applies the recipe once it
    is built (stock and Cost of Sales are posted as a separate, linked correction) or confirms the
-   item genuinely has no cost. All figures come from the server (manageUncostedSales). */
+   item has no cost. All figures come from manageUncostedSales. */
 (function(){
   'use strict';
   var state={loading:false,data:null,error:''};
@@ -20,7 +19,7 @@
     if(state.loading&&!state.data){el.innerHTML='<div style="padding:.6rem .8rem;color:var(--tl);font-size:.78rem;">Checking sales awaiting cost…</div>';return;}
     if(state.error){el.innerHTML='<div style="margin:0 0 .8rem;padding:.7rem .9rem;border:1px solid #f1b7b7;background:#fff5f5;color:#8b1e1e;border-radius:8px;font-size:.8rem;">Sales awaiting cost could not load: '+esc(state.error)+' <button class="pz-btn sec" data-uc-refresh style="margin-left:.4rem;">Retry</button></div>';wire(el);return;}
     var d=state.data||{groups:[],openCount:0},groups=d.groups||[];
-    if(!groups.length){el.innerHTML=d.canResolve?'<div style="margin:0 0 .8rem;padding:.5rem .8rem;border:1px dashed var(--cd);border-radius:8px;font-size:.76rem;color:var(--tl);display:flex;justify-content:space-between;gap:.6rem;flex-wrap:wrap;align-items:center;"><span>✓ No sales are awaiting recipe cost.</span><button class="pz-btn sec" data-uc-scan style="font-size:.72rem;">Check past sales since '+esc(d.scanFrom||'1 Sep')+'</button></div>':'';wire(el);return;}
+    if(!groups.length){el.innerHTML=(d.canResolve?'<div style="margin:0 0 .8rem;padding:.5rem .8rem;border:1px dashed var(--cd);border-radius:8px;font-size:.76rem;color:var(--tl);display:flex;justify-content:space-between;gap:.6rem;flex-wrap:wrap;align-items:center;"><span>✓ No sales are awaiting recipe cost.</span><button class="pz-btn sec" data-uc-scan style="font-size:.72rem;">Check past sales since '+esc(d.scanFrom||'1 Sep')+'</button></div>':'');wire(el);return;}
     var rows=groups.map(function(g){
       return '<tr><td style="padding:.35rem .4rem;"><b>'+esc(g.itemName)+'</b><div style="font-size:.7rem;color:var(--tl);">'+esc(reasonText(g.reasons))+'</div></td>'
         +'<td style="text-align:right;padding:.35rem .4rem;">'+g.count+'</td><td style="text-align:right;padding:.35rem .4rem;">'+esc(g.qty)+'</td>'
@@ -37,6 +36,7 @@
     wire(el);
   }
   function wire(el){
+    if(state.data&&(state.data.costErrors||[]).length)import('./stock-cost-repair.mjs').then(x=>x.showStockCostErrors(el,state.data,{call,modal,esc,peso,done:load})).catch(()=>el.prepend('⚠ Wrong stock cost found. Refresh to review it.'));
     el.querySelectorAll('[data-uc-refresh]').forEach(function(b){b.onclick=function(){load(true);};});
     el.querySelectorAll('[data-uc-preview]').forEach(function(b){b.onclick=function(){preview(b.getAttribute('data-uc-preview'));};});
     el.querySelectorAll('[data-uc-nocost]').forEach(function(b){b.onclick=function(){noCost(b.getAttribute('data-uc-nocost'),b.getAttribute('data-uc-name'));};});
