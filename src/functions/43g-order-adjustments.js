@@ -142,6 +142,7 @@ exports.processOrderAdjustment = onCall(
       return {validated: true, paymentStatus: "manager_validated", approvedBy, financialPosted: !posted.skipped, duplicate: posted.duplicate === true};
       });
     }
+    if (data.action === "correct_sale_payment") return correctSalePayment(db, o.id, data, actor);
     if (data.action === "payment_not_received") {
       return withPaymentDecisionLock(db, o.id, actor, async () => {
       found = await findOrder(db, o.id); o = found.order;
@@ -268,8 +269,11 @@ exports.processOrderAdjustment = onCall(
       return{duplicate:false,correctionId,refundAmount:refund,correctedOrderTotal:correctedTotal,movementId:movement?movementId:""};
     }
     if (o.unpaidSale && ["refund", "void", "cash_order_change_refund"].includes(data.action)) throw new HttpsError("failed-precondition", "This sale was already reversed because its payment was not received.");
-    if (data.action === "void" && Financial.usesReceivingAccountForReview(o) && Financial.paymentAwaitingVerification(o)) throw new HttpsError("failed-precondition", "Resolve the electronic payment review before voiding this sale. Record it as not received if the transfer is missing.");
     if (Financial.paymentAwaitingVerification(o) && ["refund", "cash_order_change_refund"].includes(data.action)) throw new HttpsError("failed-precondition", "Verify this payment first. A sale whose e-payment has not been verified cannot be refunded — verify it, or record it as not received.");
+    // A replaced sale is voided under the payment decision lock, so it cannot be verified or rejected meanwhile.
+    let replacedSale = null;
+    const unverifiedVoid = () => data.action === "void" && voidNeedsReplacement(o);
+    const adjust = async () => {
     const reason = financeText(data.reason, 300); if (!reason) throw new HttpsError("invalid-argument", "Reason is required."); const accounts = (await db.ref("/cfAccounts").get()).val() || {}, taxSettings = (await db.ref("/taxSettings").get()).val() || {}; await postOrderFinancial(db, o, accounts, {uid: "server", role: "server"}, taxSettings);
     const now = Date.now(), writes = {}, saleTax = Financial.effectiveTaxFor(taxSettings, Number(o.completedAt||o.receivedAt||o.timestamp||Date.now())); let movementId, movement;
     if (data.action === "cash_order_change_refund") {
@@ -309,8 +313,26 @@ exports.processOrderAdjustment = onCall(
     else if (data.action === "void") { if (o.voided) throw new HttpsError("already-exists", "Order is already voided."); const value = Financial.money(Math.max(0, Financial.money(o.total) - Financial.money(o.refundAmount))),originalDate=financeDateFromTimestamp(o.completedAt||o.receivedAt||o.timestamp||now),voidDate=originalDate; if (!(value > 0)) throw new HttpsError("failed-precondition", "Nothing remains to void.");if(data.accountingDate!=null&&data.accountingDate!==""&&financeDate(data.accountingDate)!==originalDate)throw new HttpsError("invalid-argument",`A void posts on the original sale date (${originalDate}) so Finance Books and Admin agree. Refresh the page and void again.`);const earlierDay=originalDate!==financeDateFromTimestamp(now);if(String(o.channel||"instore").toLowerCase()==="instore"&&earlierDay)throw new HttpsError("failed-precondition",`This in-store sale is from ${originalDate}. Its cash was counted in that day's shift, so use Refund instead of Void.`);data.accountingDate=voidDate;{const period=AccountingPeriods.periodForDate(voidDate);if(AccountingPeriods.isClosed((await db.ref(`/accountingPeriods/${period}`).get()).val()))throw new HttpsError("failed-precondition",`${period} is closed, so this sale cannot be voided on its sale date (${originalDate}). Use Refund instead; a refund posts today.`);}await assertAccountingPeriodOpen(db,voidDate,"voiding this completed sale"); movementId = `void_${o.id}`; const approval = await claimManagerApproval(db, data, "void", o.id, value, movementId, null, reversalApprovalFingerprint("void",o.id,{accountingDate:voidDate,amount:value,reason})), original=(Array.isArray(o.payments)&&o.payments.length?o.payments:[{method:o.payment||"Cash",amount:o.total}]), prior=o.refundPayments||{}, tender=[]; if (String(o.channel||"instore").toLowerCase()==="instore") {let rem=value; original.forEach((row)=>{const available=Financial.money(Math.max(0,Financial.money(row.amount)-Financial.money(prior[row.method]))),use=Financial.money(Math.min(rem,available));if(use>0){tender.push({method:row.method,amount:use});rem=Financial.money(rem-use);}});if(rem>0.009)throw new HttpsError("failed-precondition","Original payment allocation cannot support the void reversal.");} movement = await fullOrderVoidMovement(db, o, accounts, tender, taxSettings); if (!movement) throw new HttpsError("failed-precondition", "The void has no remaining financial balance to reverse."); if (earlierDay && (movement.lines||[]).some((line)=>/^asset:(register_cash|cash)/.test(String(line&&line.account||"")))) throw new HttpsError("failed-precondition", `This sale is from ${originalDate} and voiding it would return money today, so use Refund instead of Void.`); Object.assign(writes, approval.usedWrites); writes[`${found.node}/${o.id}/voided`] = true; writes[`${found.node}/${o.id}/voidPayments`] = tender; writes[`${found.node}/${o.id}/voidApprovalId`] = approval.id; writes[`${found.node}/${o.id}/voidApprovedBy`] = approval.record.approvedEmail||approval.record.approvedRole; writes[`${found.node}/${o.id}/voidReason`] = reason; writes[`${found.node}/${o.id}/voidedAt`] = now; writes[`${found.node}/${o.id}/voidAccountingDate`] = voidDate; writes[`${found.node}/${o.id}/voidedBy`] = actor.uid; }
     else throw new HttpsError("invalid-argument", "Adjustment action is invalid.");
     if (data.action === "void") writes[`paymentVerificationQueue/${o.id}`] = null;
+    if (replacedSale) {
+      const detail = {cause: replacedSale.cause, causeLabel: replacedSale.causeLabel, replacementOrderId: replacedSale.replacementId, unverifiedAmount: paymentDirectAmount(o), paymentStatus: o.paymentStatus, selfCheck: replacedSale.selfCheck};
+      writes[`${found.node}/${o.id}/voidReplacedBy`] = replacedSale.replacementId; writes[`${found.node}/${o.id}/voidUnverifiedPayment`] = detail; writes[`orders/${replacedSale.replacementId}/replacesOrderId`] = o.id;
+      writes[`operationalAudit/${now}_void_replaced_sale_${o.id}`] = operationalAuditRecord("void_replaced_sale", "order", o.id, actor, Object.assign({movementId, approvalId: data.approvalId, reason}, detail));
+    }
     if (data.restock === true) {writes[`${found.node}/${o.id}/inventoryReversalRequested`] = true; writes[`${found.node}/${o.id}/inventoryReversalReason`] = reason;}
     movement.occurredAt = data.action === "void" ? (Date.parse(`${financeDate(data.accountingDate)}T00:00:00+08:00`) || now) : now; movement.actorName = actor.role; if (data.approvalId) movement.approvalId=financeText(data.approvalId,160); addOrderCashWrites(writes, movement, movementId, o, actor); const committed = await commitFinancial(db, movementId, movement, actor, writes); return {movementId, duplicate: committed.duplicate, amount:movement.amount, correctedOrderTotal:movement.correctedOrderTotal, refundShiftId:movement.refundShiftId};
+    };
+    if (data.action !== "void") return adjust();
+    return withPaymentDecisionLock(db, o.id, actor, async () => {
+      found = await findOrder(db, o.id); o = found.order;
+      if (o.unpaidSale) throw new HttpsError("failed-precondition", "This sale was already reversed because its payment was not received.");
+      if (!unverifiedVoid()) return adjust();
+      // The replacement is held too, so two duplicates can never void each other at the same moment.
+      const replacementId = financeText(data.replacementOrderId, 160);
+      if (!replacementId || replacementId === o.id) await assertReplacedSaleVoid(db, o, data);
+      return withPaymentDecisionLock(db, replacementId, actor, async () => {
+        replacedSale = await assertReplacedSaleVoid(db, o, data);
+        return adjust();
+      });
+    });
   },
 );
-

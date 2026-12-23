@@ -20,6 +20,8 @@ async function payVerifyRun(id,row,done,amend,expected,batch){
     catch(e){alert('Could not load receiving accounts. Please retry Amend.');return;}
     if(!Object.keys(choices).length){alert('No receiving accounts available.');return;}
   }
+  if(amend&&!batch&&payCorrectionAllowed(o))return payCorrectionRun(o,choices,done);
+  var cashPart=paysOf(o).filter(function(p){return String(p.method||'').toLowerCase()==='cash';}).reduce(function(sum,p){return sum+(Number(p.amount)||0);},0);
   var fields=(manager?[]:[{name:'reference',label:'Transaction reference',value:refs,required:true,maxLength:120}]).concat(manager||!postedDirect?payVerifyAccountField(o,choices):[]).concat(manager?[]:[{name:'confirmed',label:'I matched '+peso(amount)+' to the actual bank or wallet statement',type:'checkbox',required:true}]);
   if(manager&&!amend&&(!expected||!expected.accountId)){var missing=new Error(directRows(o).length>1?'This payment has multiple electronic tenders and needs a controlled correction.':'Receiving account needs review. Use Amend to select it.');if(batch)throw missing;alert(missing.message);return;}
   function submit(v){
@@ -29,7 +31,7 @@ async function payVerifyRun(id,row,done,amend,expected,batch){
     var options=postedDirect&&payload.receivingAccountId?{change:{receivingAccountId:payload.receivingAccountId}}:undefined;
     return a.managerApproval('validate_payment',id,amount,'Verify e-payment against the receiving account',options).then(function(ap){return a.processOrderAdjustment(Object.assign({action:'manager_validate_payment',approvalId:ap.approvalId},payload));});
   }
-  var action=manager&&!amend?submit({}):F().run({title:manager?'Manager payment validation':'Verify payment',subtitle:[id,peso(amount),o.payment,refs].filter(Boolean).join(' · '),submitLabel:'Verify payment',busyLabel:'Verifying…',fields:fields},submit);
+  var action=manager&&!amend?submit({}):F().run({title:manager?'Manager payment validation':'Verify payment',subtitle:[id,peso(amount),o.payment,refs].filter(Boolean).join(' · ')+(cashPart>0?'\nThis verifies only the electronic part. The other '+peso(cashPart)+' was cash, checked in the drawer count. Sale total '+peso(o.total)+'.':''),submitLabel:'Verify payment',busyLabel:'Verifying…',fields:fields},submit);
   return action.then(function(r){if(r===null||r===undefined)return;var out=(r&&r.data)||r||{};if(manager&&window.__posLog)window.__posLog('manager-validate-payment',id,peso(amount));if(manager){if(!batch)(window.accazaToast||function(){})('Payment verification complete.','ok');}else alert(out.paymentStatus==='cashier_verified'?'Cashier verification recorded. Manager validation is still required.':'Payment verification complete.');if(done)done();}).catch(function(e){if(batch)throw e;if(String(e&&e.message||e).indexOf('cancel')<0)alert('Could not verify: '+String(e&&e.message||e));});
 }
 function payVerifyWireSelectAll(root){

@@ -326,7 +326,7 @@ exports.acceptOnlineOrder = onCall(
 );
 
 const MANAGER_APPROVAL_ACTIONS = new Set([
-  "validate_payment", "payment_not_received", "refund", "void", "settle_platform_payout", "reopen_cash_count", "reopen_discrepancy",
+  "validate_payment", "payment_not_received", "correct_sale_payment", "refund", "void", "settle_platform_payout", "reopen_cash_count", "reopen_discrepancy",
   "delete_archived_order", "review_discrepancy", "approve_petty_voucher", "correct_petty_voucher", "void_replace_legacy_petty_voucher",
   "reject_petty_voucher", "void_petty_voucher", "return_supplier_payment", "manual_discount", "cash_in", "fixed_float_exception", "reverse_purchase",
   "rekey_platform_order", "reverse_platform_payout", "correct_platform_presettlement", "set_undeposited_opening_balance", "retire_revolving_fund",
@@ -367,8 +367,9 @@ exports.createManagerApproval = onCall(
     const sourceId = financeText(data.sourceId, 160); if (!sourceId) throw new HttpsError("invalid-argument", "Approval source is required."); const amount = data.amount == null ? null : Financial.money(data.amount), now = Date.now(), id = `approval_${crypto.randomBytes(12).toString("hex")}`;
     // A cash voucher correction approval binds the exact change (date, amount, category, payee ...).
     const bindsVoucherChange = ["correct_petty_voucher","void_replace_legacy_petty_voucher"].includes(action), bindsReversalDate = ["void_petty_voucher","reverse_purchase","void","reverse_platform_payout"].includes(action), bindsPlatformPayout=action==="settle_platform_payout";
+    if (action === "correct_sale_payment" && !PAYMENT_CORRECTION_ROLES.has(managerRole)) throw new HttpsError("permission-denied", "Only an admin or the owner can approve a payment correction.");
     const receivingAccountId = action === "validate_payment" && data.change && data.change.receivingAccountId ? financeKey(data.change.receivingAccountId, "Receiving account") : "";
-    const changeHash = receivingAccountId ? receivingAccountApprovalFingerprint(sourceId, receivingAccountId) : bindsVoucherChange && data.change && typeof data.change === "object" ? voucherChangeFingerprint(sourceId, data.change, action) : bindsReversalDate && data.change && typeof data.change === "object" ? reversalApprovalFingerprint(action, sourceId, data.change) : bindsPlatformPayout&&data.change&&typeof data.change==="object"?platformPayoutApprovalFingerprint(sourceId,data.change):"";
+    const changeHash = action === "correct_sale_payment" && data.change ? paymentCorrectionFingerprint(sourceId, data.change) : receivingAccountId ? receivingAccountApprovalFingerprint(sourceId, receivingAccountId) : bindsVoucherChange && data.change && typeof data.change === "object" ? voucherChangeFingerprint(sourceId, data.change, action) : bindsReversalDate && data.change && typeof data.change === "object" ? reversalApprovalFingerprint(action, sourceId, data.change) : bindsPlatformPayout&&data.change&&typeof data.change==="object"?platformPayoutApprovalFingerprint(sourceId,data.change):"";
     if ((bindsVoucherChange || bindsReversalDate || bindsPlatformPayout) && !changeHash) throw new HttpsError("failed-precondition", "This approval screen is out of date. Refresh the portal and try the correction again.");
     await db.ref(`/financialApprovals/${id}`).set({action, sourceId, amount, reason: financeText(data.reason, 300), requestedBy: requester.uid, approvedBy: decoded.uid, approvedEmail: financeText(decoded.email, 160), approvedName: financeText(decoded.name, 160), approvedRole: managerRole, approvedAt: now, expiresAt: now + 5 * 60 * 1000, changeHash: changeHash || null, schemaVersion: 1});
     return {approvalId: id, approvedBy: decoded.email || managerRole, expiresAt: now + 5 * 60 * 1000};

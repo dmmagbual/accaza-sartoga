@@ -1728,7 +1728,7 @@ exports.acceptOnlineOrder = onCall(
 );
 
 const MANAGER_APPROVAL_ACTIONS = new Set([
-  "validate_payment", "payment_not_received", "refund", "void", "settle_platform_payout", "reopen_cash_count", "reopen_discrepancy",
+  "validate_payment", "payment_not_received", "correct_sale_payment", "refund", "void", "settle_platform_payout", "reopen_cash_count", "reopen_discrepancy",
   "delete_archived_order", "review_discrepancy", "approve_petty_voucher", "correct_petty_voucher", "void_replace_legacy_petty_voucher",
   "reject_petty_voucher", "void_petty_voucher", "return_supplier_payment", "manual_discount", "cash_in", "fixed_float_exception", "reverse_purchase",
   "rekey_platform_order", "reverse_platform_payout", "correct_platform_presettlement", "set_undeposited_opening_balance", "retire_revolving_fund",
@@ -1769,8 +1769,9 @@ exports.createManagerApproval = onCall(
     const sourceId = financeText(data.sourceId, 160); if (!sourceId) throw new HttpsError("invalid-argument", "Approval source is required."); const amount = data.amount == null ? null : Financial.money(data.amount), now = Date.now(), id = `approval_${crypto.randomBytes(12).toString("hex")}`;
     // A cash voucher correction approval binds the exact change (date, amount, category, payee ...).
     const bindsVoucherChange = ["correct_petty_voucher","void_replace_legacy_petty_voucher"].includes(action), bindsReversalDate = ["void_petty_voucher","reverse_purchase","void","reverse_platform_payout"].includes(action), bindsPlatformPayout=action==="settle_platform_payout";
+    if (action === "correct_sale_payment" && !PAYMENT_CORRECTION_ROLES.has(managerRole)) throw new HttpsError("permission-denied", "Only an admin or the owner can approve a payment correction.");
     const receivingAccountId = action === "validate_payment" && data.change && data.change.receivingAccountId ? financeKey(data.change.receivingAccountId, "Receiving account") : "";
-    const changeHash = receivingAccountId ? receivingAccountApprovalFingerprint(sourceId, receivingAccountId) : bindsVoucherChange && data.change && typeof data.change === "object" ? voucherChangeFingerprint(sourceId, data.change, action) : bindsReversalDate && data.change && typeof data.change === "object" ? reversalApprovalFingerprint(action, sourceId, data.change) : bindsPlatformPayout&&data.change&&typeof data.change==="object"?platformPayoutApprovalFingerprint(sourceId,data.change):"";
+    const changeHash = action === "correct_sale_payment" && data.change ? paymentCorrectionFingerprint(sourceId, data.change) : receivingAccountId ? receivingAccountApprovalFingerprint(sourceId, receivingAccountId) : bindsVoucherChange && data.change && typeof data.change === "object" ? voucherChangeFingerprint(sourceId, data.change, action) : bindsReversalDate && data.change && typeof data.change === "object" ? reversalApprovalFingerprint(action, sourceId, data.change) : bindsPlatformPayout&&data.change&&typeof data.change==="object"?platformPayoutApprovalFingerprint(sourceId,data.change):"";
     if ((bindsVoucherChange || bindsReversalDate || bindsPlatformPayout) && !changeHash) throw new HttpsError("failed-precondition", "This approval screen is out of date. Refresh the portal and try the correction again.");
     await db.ref(`/financialApprovals/${id}`).set({action, sourceId, amount, reason: financeText(data.reason, 300), requestedBy: requester.uid, approvedBy: decoded.uid, approvedEmail: financeText(decoded.email, 160), approvedName: financeText(decoded.name, 160), approvedRole: managerRole, approvedAt: now, expiresAt: now + 5 * 60 * 1000, changeHash: changeHash || null, schemaVersion: 1});
     return {approvalId: id, approvedBy: decoded.email || managerRole, expiresAt: now + 5 * 60 * 1000};
@@ -9706,6 +9707,7 @@ exports.processOrderAdjustment = onCall(
       return {validated: true, paymentStatus: "manager_validated", approvedBy, financialPosted: !posted.skipped, duplicate: posted.duplicate === true};
       });
     }
+    if (data.action === "correct_sale_payment") return correctSalePayment(db, o.id, data, actor);
     if (data.action === "payment_not_received") {
       return withPaymentDecisionLock(db, o.id, actor, async () => {
       found = await findOrder(db, o.id); o = found.order;
@@ -9832,8 +9834,11 @@ exports.processOrderAdjustment = onCall(
       return{duplicate:false,correctionId,refundAmount:refund,correctedOrderTotal:correctedTotal,movementId:movement?movementId:""};
     }
     if (o.unpaidSale && ["refund", "void", "cash_order_change_refund"].includes(data.action)) throw new HttpsError("failed-precondition", "This sale was already reversed because its payment was not received.");
-    if (data.action === "void" && Financial.usesReceivingAccountForReview(o) && Financial.paymentAwaitingVerification(o)) throw new HttpsError("failed-precondition", "Resolve the electronic payment review before voiding this sale. Record it as not received if the transfer is missing.");
     if (Financial.paymentAwaitingVerification(o) && ["refund", "cash_order_change_refund"].includes(data.action)) throw new HttpsError("failed-precondition", "Verify this payment first. A sale whose e-payment has not been verified cannot be refunded — verify it, or record it as not received.");
+    // A replaced sale is voided under the payment decision lock, so it cannot be verified or rejected meanwhile.
+    let replacedSale = null;
+    const unverifiedVoid = () => data.action === "void" && voidNeedsReplacement(o);
+    const adjust = async () => {
     const reason = financeText(data.reason, 300); if (!reason) throw new HttpsError("invalid-argument", "Reason is required."); const accounts = (await db.ref("/cfAccounts").get()).val() || {}, taxSettings = (await db.ref("/taxSettings").get()).val() || {}; await postOrderFinancial(db, o, accounts, {uid: "server", role: "server"}, taxSettings);
     const now = Date.now(), writes = {}, saleTax = Financial.effectiveTaxFor(taxSettings, Number(o.completedAt||o.receivedAt||o.timestamp||Date.now())); let movementId, movement;
     if (data.action === "cash_order_change_refund") {
@@ -9873,11 +9878,29 @@ exports.processOrderAdjustment = onCall(
     else if (data.action === "void") { if (o.voided) throw new HttpsError("already-exists", "Order is already voided."); const value = Financial.money(Math.max(0, Financial.money(o.total) - Financial.money(o.refundAmount))),originalDate=financeDateFromTimestamp(o.completedAt||o.receivedAt||o.timestamp||now),voidDate=originalDate; if (!(value > 0)) throw new HttpsError("failed-precondition", "Nothing remains to void.");if(data.accountingDate!=null&&data.accountingDate!==""&&financeDate(data.accountingDate)!==originalDate)throw new HttpsError("invalid-argument",`A void posts on the original sale date (${originalDate}) so Finance Books and Admin agree. Refresh the page and void again.`);const earlierDay=originalDate!==financeDateFromTimestamp(now);if(String(o.channel||"instore").toLowerCase()==="instore"&&earlierDay)throw new HttpsError("failed-precondition",`This in-store sale is from ${originalDate}. Its cash was counted in that day's shift, so use Refund instead of Void.`);data.accountingDate=voidDate;{const period=AccountingPeriods.periodForDate(voidDate);if(AccountingPeriods.isClosed((await db.ref(`/accountingPeriods/${period}`).get()).val()))throw new HttpsError("failed-precondition",`${period} is closed, so this sale cannot be voided on its sale date (${originalDate}). Use Refund instead; a refund posts today.`);}await assertAccountingPeriodOpen(db,voidDate,"voiding this completed sale"); movementId = `void_${o.id}`; const approval = await claimManagerApproval(db, data, "void", o.id, value, movementId, null, reversalApprovalFingerprint("void",o.id,{accountingDate:voidDate,amount:value,reason})), original=(Array.isArray(o.payments)&&o.payments.length?o.payments:[{method:o.payment||"Cash",amount:o.total}]), prior=o.refundPayments||{}, tender=[]; if (String(o.channel||"instore").toLowerCase()==="instore") {let rem=value; original.forEach((row)=>{const available=Financial.money(Math.max(0,Financial.money(row.amount)-Financial.money(prior[row.method]))),use=Financial.money(Math.min(rem,available));if(use>0){tender.push({method:row.method,amount:use});rem=Financial.money(rem-use);}});if(rem>0.009)throw new HttpsError("failed-precondition","Original payment allocation cannot support the void reversal.");} movement = await fullOrderVoidMovement(db, o, accounts, tender, taxSettings); if (!movement) throw new HttpsError("failed-precondition", "The void has no remaining financial balance to reverse."); if (earlierDay && (movement.lines||[]).some((line)=>/^asset:(register_cash|cash)/.test(String(line&&line.account||"")))) throw new HttpsError("failed-precondition", `This sale is from ${originalDate} and voiding it would return money today, so use Refund instead of Void.`); Object.assign(writes, approval.usedWrites); writes[`${found.node}/${o.id}/voided`] = true; writes[`${found.node}/${o.id}/voidPayments`] = tender; writes[`${found.node}/${o.id}/voidApprovalId`] = approval.id; writes[`${found.node}/${o.id}/voidApprovedBy`] = approval.record.approvedEmail||approval.record.approvedRole; writes[`${found.node}/${o.id}/voidReason`] = reason; writes[`${found.node}/${o.id}/voidedAt`] = now; writes[`${found.node}/${o.id}/voidAccountingDate`] = voidDate; writes[`${found.node}/${o.id}/voidedBy`] = actor.uid; }
     else throw new HttpsError("invalid-argument", "Adjustment action is invalid.");
     if (data.action === "void") writes[`paymentVerificationQueue/${o.id}`] = null;
+    if (replacedSale) {
+      const detail = {cause: replacedSale.cause, causeLabel: replacedSale.causeLabel, replacementOrderId: replacedSale.replacementId, unverifiedAmount: paymentDirectAmount(o), paymentStatus: o.paymentStatus, selfCheck: replacedSale.selfCheck};
+      writes[`${found.node}/${o.id}/voidReplacedBy`] = replacedSale.replacementId; writes[`${found.node}/${o.id}/voidUnverifiedPayment`] = detail; writes[`orders/${replacedSale.replacementId}/replacesOrderId`] = o.id;
+      writes[`operationalAudit/${now}_void_replaced_sale_${o.id}`] = operationalAuditRecord("void_replaced_sale", "order", o.id, actor, Object.assign({movementId, approvalId: data.approvalId, reason}, detail));
+    }
     if (data.restock === true) {writes[`${found.node}/${o.id}/inventoryReversalRequested`] = true; writes[`${found.node}/${o.id}/inventoryReversalReason`] = reason;}
     movement.occurredAt = data.action === "void" ? (Date.parse(`${financeDate(data.accountingDate)}T00:00:00+08:00`) || now) : now; movement.actorName = actor.role; if (data.approvalId) movement.approvalId=financeText(data.approvalId,160); addOrderCashWrites(writes, movement, movementId, o, actor); const committed = await commitFinancial(db, movementId, movement, actor, writes); return {movementId, duplicate: committed.duplicate, amount:movement.amount, correctedOrderTotal:movement.correctedOrderTotal, refundShiftId:movement.refundShiftId};
+    };
+    if (data.action !== "void") return adjust();
+    return withPaymentDecisionLock(db, o.id, actor, async () => {
+      found = await findOrder(db, o.id); o = found.order;
+      if (o.unpaidSale) throw new HttpsError("failed-precondition", "This sale was already reversed because its payment was not received.");
+      if (!unverifiedVoid()) return adjust();
+      // The replacement is held too, so two duplicates can never void each other at the same moment.
+      const replacementId = financeText(data.replacementOrderId, 160);
+      if (!replacementId || replacementId === o.id) await assertReplacedSaleVoid(db, o, data);
+      return withPaymentDecisionLock(db, replacementId, actor, async () => {
+        replacedSale = await assertReplacedSaleVoid(db, o, data);
+        return adjust();
+      });
+    });
   },
 );
-
 // Refund-due rejections in the books (Danilo, 3 Nov 2026: keep it Xero-simple). Rejecting a paid
 // website order with "refund due" records the customer's money in the account it came in to and
 // owes it back through 2030 Customer Change / Refund Payable (an open customer payable, so the
@@ -11226,7 +11249,8 @@ async function settleVerifiedPayment(db, orderId, actor) {
 async function directReviewSale(db, order) {
   if (!Financial.usesReceivingAccountForReview(order) || !Financial.recognizedSale(order)) return null;
   const id = financeKey(order.id, "Order ID"), saleRef = db.ref(`/financialMovements/sale_${id}`), snap = await saleRef.get();
-  if (snap.exists()) return snap.val();
+  // The sale journal is never edited; a payment correction records which accounts hold the receipts now.
+  if (snap.exists()) return order.paymentCorrection ? Object.assign({}, snap.val(), {paymentReviewReceipts: order.paymentCorrection.receipts || []}) : snap.val();
   const [accounts, tax] = await Promise.all([db.ref("/cfAccounts").get(), db.ref("/taxSettings").get()]);
   const result = await postOrderFinancial(db, order, accounts.val() || {}, {uid: "server", role: "server"}, tax.val() || {});
   return result.movement || null;
@@ -11302,6 +11326,151 @@ async function recognizeUnverifiedSale(db, found, actor) {
   if (found.node === "archivedOrders") writes[`archivedOrders/${id}/salesRecognizedAt`] = now;
   await db.ref().update(writes);
   return {orderId: id, posted: !posted.skipped, duplicate: posted.duplicate === true, postedOn: open ? "sale_date" : "today"};
+}
+// ---------------------------------------------------------------------------
+// Payment correction and replaced-sale void (Danilo, 24 Dec 2026).
+// 1. An admin can correct how an in-store sale was paid (cash / bank / e-wallet) while its shift is
+//    open and its electronic payment still awaits verification. The order, invoice, revenue, tax and
+//    stock stay as they are; one linked entry moves the difference between the receiving accounts.
+//    Correcting never verifies: any electronic part still needs a manager's validation.
+// 2. A sale entered twice or entered wrongly can be voided without verifying its payment, but only
+//    when the sale that replaces it is named. "A sale is a sale": an unpaid sale is never voided,
+//    it is recorded as not received.
+// ---------------------------------------------------------------------------
+const PAYMENT_CORRECTION_ROLES = new Set(["owner", "superadmin", "admin"]);
+const REPLACED_SALE_VOID_CAUSES = {duplicate: "Sale recorded twice", wrong_entry: "Entered wrongly and rung again"};
+function normalizedPaymentCorrection(change) {
+  const row = change && typeof change === "object" ? change : {}, cash = row.cash && typeof row.cash === "object" ? row.cash : {};
+  return {
+    revision: Math.max(0, Math.trunc(Number(row.revision) || 0)),
+    cash: {amount: Financial.money(cash.amount), tendered: Financial.money(cash.tendered)},
+    electronic: (Array.isArray(row.electronic) ? row.electronic : []).slice(0, 10).map((item) => ({paymentMethod: financeText(item && item.paymentMethod, 40), receivingAccountId: financeText(item && item.receivingAccountId, 160), amount: Financial.money(item && item.amount), ref: financeText(item && item.ref, 120)})),
+    reason: financeText(row.reason, 300),
+  };
+}
+function paymentCorrectionFingerprint(orderId, change) {
+  const row = normalizedPaymentCorrection(change);
+  return crypto.createHash("sha256").update(JSON.stringify(["payment-correction:v1", String(orderId), row.revision, row.cash.amount.toFixed(2), row.cash.tendered.toFixed(2), row.electronic.map((item) => [item.paymentMethod, item.receivingAccountId, item.amount.toFixed(2), item.ref]), row.reason])).digest("hex");
+}
+async function assertPaymentCorrectionShiftOpen(db, order) {
+  const shiftId = financeKey(order.shiftId, "Shift ID"), [activeSnap, statusSnap] = await Promise.all([db.ref("/posActiveShift").get(), db.ref(`/shifts/${shiftId}/status`).get()]), active = activeSnap.val();
+  if (!active || active.id !== shiftId || active.status === "closed" || ["closed", "handover_pending"].includes(statusSnap.val())) throw new HttpsError("failed-precondition", "This sale's shift is already closed, so its cash was counted. Its payment can no longer be corrected here.");
+}
+async function correctedPaymentRows(db, order, change) {
+  const [settings, accountsSnap] = await Promise.all([readPosSettings(db, ["payMethods"]), db.ref("/cfAccounts").get()]);
+  const methods = Array.isArray(settings.payMethods) && settings.payMethods.length ? settings.payMethods : [{name: "Bank Transfer"}, {name: "GCash"}, {name: "PayMaya"}], accounts = accountsSnap.val() || {}, rows = [];
+  if (change.cash.amount < 0 || change.cash.tendered < 0 || change.electronic.some((item) => !(item.amount > 0))) throw new HttpsError("invalid-argument", "Payment amounts must be greater than zero.");
+  if (change.cash.amount > 0) {
+    if (change.cash.tendered < change.cash.amount - 0.009) throw new HttpsError("invalid-argument", "Cash received cannot be less than the cash part of the sale.");
+    const old = (order.payments || []).filter((row) => row && PaymentVerification.isCashMethod(row.method));
+    const same = old.length === 1 && Financial.money(old[0].amount) === change.cash.amount && Financial.money(old[0].tendered) === change.cash.tendered;
+    rows.push(same ? Object.assign({}, old[0]) : {method: "Cash", amount: change.cash.amount, tendered: change.cash.tendered, change: Financial.money(change.cash.tendered - change.cash.amount), ref: ""});
+  } else if (change.cash.tendered > 0) throw new HttpsError("invalid-argument", "Clear the cash received when no part of the sale was paid in cash.");
+  change.electronic.forEach((item) => {
+    const method = methods.find((row) => row && row.active !== false && row.cash !== true && !PaymentVerification.isCashMethod(row.name) && String(row.name || "").trim().toLowerCase() === item.paymentMethod.toLowerCase());
+    const account = item.receivingAccountId && accounts[financeKey(item.receivingAccountId, "Receiving account")];
+    if (!method || !account || account.active === false || String(account.type || "").toLowerCase() === "cash") throw new HttpsError("invalid-argument", "Choose an active payment method and the bank or e-wallet that received the money.");
+    if (Array.isArray(method.accountIds) && method.accountIds.length && !method.accountIds.includes(item.receivingAccountId)) throw new HttpsError("invalid-argument", `${account.name || "That account"} is not set up to receive ${method.name}.`);
+    if (!item.ref) throw new HttpsError("invalid-argument", "Every electronic payment needs its transaction reference.");
+    const name = financeText(account.name || item.receivingAccountId, 120);
+    rows.push({method: `${method.name} · ${name}`, paymentMethod: method.name, receivingAccountId: item.receivingAccountId, receivingAccountName: name, amount: item.amount, tendered: 0, change: 0, ref: item.ref});
+  });
+  if (!rows.length || Math.abs(rows.reduce((sum, row) => Financial.money(sum + row.amount), 0) - Financial.money(order.total)) > 0.009) throw new HttpsError("invalid-argument", `The corrected payments must add up to the sale total of ${Financial.money(order.total).toFixed(2)}.`);
+  return {rows, methods};
+}
+// Same flag-only control as a new sale (audit D-09): the first sale to use a reference holds it.
+async function claimCorrectedReferences(db, order, rows, now) {
+  const duplicates = [];
+  for (const row of rows) {
+    const ref = String(row.ref || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 80), method = String(row.method || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 40);
+    if (ref.length < 4) continue;
+    try {
+      const claimed = await db.ref(`/paymentReferenceClaims/${method}_${ref}`).transaction((current) => current && current.orderId !== order.id ? undefined : (current || {orderId: order.id, transactionId: order.clientTxnId || "", method: row.method, ref: row.ref, at: now}), undefined, false), holder = claimed.snapshot.val() || {};
+      if (!claimed.committed && holder.orderId && holder.orderId !== order.id) duplicates.push({method: row.method, ref: row.ref, firstOrderId: holder.orderId});
+    } catch (error) { console.warn("payment reference check failed", order.id, error && error.message); }
+  }
+  return duplicates;
+}
+async function correctSalePayment(db, orderId, data, actor) {
+  if (!PAYMENT_CORRECTION_ROLES.has(String(actor.role || "").toLowerCase())) throw new HttpsError("permission-denied", "Only an admin or the owner can correct how a sale was paid.");
+  const change = normalizedPaymentCorrection(data.change);
+  if (!change.reason) throw new HttpsError("invalid-argument", "Explain why the payment is being corrected.");
+  return withPaymentDecisionLock(db, orderId, actor, async () => {
+    const found = await findOrder(db, orderId), o = found.order, id = financeKey(o.id, "Order ID"), prior = o.paymentCorrection || {}, currentRevision = Number(prior.revision || 0);
+    if (found.node !== "orders" || o.source !== "pos" || String(o.channel || "instore").toLowerCase() !== "instore" || o.status !== "Completed") throw new HttpsError("failed-precondition", "Only a current in-store sale can have its payment corrected.");
+    if (o.registerId) throw new HttpsError("failed-precondition", "Event booth sales cannot be corrected here. Void the sale and ring it again.");
+    if (o.voided || o.unpaidSale || Financial.money(o.refundAmount) > 0 || o.preCompletionCashRefund || o.correctionPending || o.completedOrderCorrectionId || Financial.money(o.tipRounding) > 0) throw new HttpsError("failed-precondition", "This sale was already voided, refunded, changed, or includes a tip. Use a controlled financial correction.");
+    if (!Financial.usesReceivingAccountForReview(o) || !Financial.paymentAwaitingVerification(o)) throw new HttpsError("failed-precondition", "Only a sale whose electronic payment is still awaiting verification can be corrected here.");
+    if (currentRevision !== change.revision) throw new HttpsError("aborted", "This payment was changed on another screen. Refresh and review it again.");
+    await assertPaymentCorrectionShiftOpen(db, o);
+    const {rows, methods} = await correctedPaymentRows(db, o, change), direct = PaymentVerification.directPaymentRows(rows), oldRows = o.payments || [];
+    const view = (list) => JSON.stringify(list.map((row) => [row.method, row.receivingAccountId || "", Financial.money(row.amount), Financial.money(row.tendered), String(row.ref || "")]).sort());
+    if (view(rows) === view(oldRows)) throw new HttpsError("invalid-argument", "Nothing was changed.");
+    const sale = await directReviewSale(db, o), receipts = directReviewReceipts(sale, paymentDirectAmount(o));
+    const isCash = (row) => PaymentVerification.isCashMethod(row.method), cashReceipt = (row) => ({method: "Cash", account: "asset:register_cash", amount: Financial.money(row.amount)});
+    const newReceipts = direct.map((row) => ({method: row.method, account: `asset:cash_account:${row.receivingAccountId}`, amount: row.amount}));
+    const movement = Financial.paymentSplitCorrection(o, oldRows.filter(isCash).map(cashReceipt).concat(receipts), rows.filter(isCash).map(cashReceipt).concat(newReceipts));
+    const pending = (await db.ref(`/financialApprovals/${financeKey(data.approvalId, "Privileged approval")}`).get()).val() || {}, verifier = await paymentVerifierCheck(db, o, pending.approvedBy, pending.approvedRole);
+    const revision = currentRevision + 1, movementId = `paysplit_${id}_${revision}`;
+    const approval = await claimManagerApproval(db, data, "correct_sale_payment", id, o.total, movementId, null, paymentCorrectionFingerprint(id, change));
+    if (!PAYMENT_CORRECTION_ROLES.has(String(approval.record.approvedRole || "").toLowerCase())) throw new HttpsError("permission-denied", "Only an admin or the owner can approve a payment correction.");
+    const now = Date.now(), policy = PaymentVerification.paymentPolicy(rows, methods), cash = rows.find(isCash), approvedBy = approval.record.approvedEmail || approval.record.approvedRole;
+    const duplicates = await claimCorrectedReferences(db, o, direct, now), checked = policy === PaymentVerification.CASHIER_MANAGER;
+    const cashDifference = Financial.money((cash ? cash.amount : 0) - oldRows.filter(isCash).reduce((sum, row) => sum + Financial.money(row.amount), 0));
+    // The admin who entered the reference stands in for the cashier's first check; a manager still validates.
+    const fields = {
+      payments: rows, payment: rows.length > 1 ? "Split" : rows[0].method, tendered: cash ? Financial.money(cash.tendered) : 0, change: cash ? Financial.money(cash.change) : 0,
+      paymentStatus: !direct.length ? "confirmed" : checked ? "cashier_verified" : "pending", paymentVerificationPolicy: policy, paymentReceivingAccountId: null,
+      cashierVerifiedAt: checked ? now : null, cashierVerifiedBy: checked ? actor.uid : null, cashierVerifiedRole: checked ? actor.role : null, cashierVerifiedAmount: checked ? Financial.money(direct.reduce((sum, row) => sum + row.amount, 0)) : null,
+      paymentReferenceCheck: duplicates.length ? {duplicates, at: now} : null,
+      paymentCorrection: {revision, at: now, by: actor.uid, role: actor.role, approvedBy, approvalId: approval.id, reason: change.reason, movementId: movement ? movementId : null, receipts: newReceipts},
+    };
+    // The note and coin record describes the old entry. It is kept in the correction history only.
+    if (!cash || !cash.cashReceived) Object.assign(fields, {cashReceived: null, cashChange: null, changeShort: null});
+    const history = {revision, at: now, by: actor.uid, role: actor.role, approvedBy, approvedByUid: approval.record.approvedBy, approvalId: approval.id, reason: change.reason, selfCheck: verifier.selfCheck, movementId: movement ? movementId : null, cashDifference, before: {payments: oldRows, payment: o.payment || null, tendered: o.tendered || 0, change: o.change || 0, paymentStatus: o.paymentStatus, cashReceived: o.cashReceived || null, cashChange: o.cashChange || null}, after: {payments: rows}, schemaVersion: 1};
+    const updated = Object.assign({}, o, fields), writes = Object.assign({}, approval.usedWrites);
+    Object.keys(updated).forEach((key) => { if (updated[key] === null) delete updated[key]; });
+    Object.keys(fields).forEach((key) => { writes[`orders/${id}/${key}`] = fields[key]; });
+    writes[`orders/${id}/paymentCorrectionHistory/${revision}`] = history;
+    writes[`activeOrders/${id}`] = activeOrderProjection(updated);
+    writes[`paymentVerificationQueue/${id}`] = direct.length ? paymentVerificationQueueRow(updated, paymentDirectAmount(updated), movement ? movementId : `sale_${id}`, sale.occurredAt, newReceipts) : null;
+    writes[`operationalAudit/${now}_correct_sale_payment_${id}`] = operationalAuditRecord("correct_sale_payment", "order", id, actor, {movementId: movement ? movementId : null, revision, cashDifference, reason: change.reason, approvalId: approval.id, approvedBy, selfCheck: verifier.selfCheck});
+    await assertPaymentCorrectionShiftOpen(db, o);
+    if (movement) {
+      movement.occurredAt = await openPostingTime(db, sale.occurredAt);
+      if (movement.occurredAt !== Number(sale.occurredAt)) movement.originalSaleDate = financeDateFromTimestamp(sale.occurredAt);
+      movement.reference = id; movement.actorName = financeText(approvedBy, 160); movement.approvalId = approval.id; movement.approvedBy = financeText(approvedBy, 160); movement.controlReason = change.reason;
+      addOrderCashWrites(writes, movement, movementId, o, actor);
+      await commitFinancial(db, movementId, movement, actor, writes);
+    } else await db.ref().update(writes);
+    // The shift can close while this commits. Its Z report is then re-issued with the corrected cash; the
+    // figures first posted at close are kept and a variance follow-up opens for a manager.
+    try { await amendClosedShiftZ(db, financeKey(o.shiftId, "Shift ID"), actor, {reason: `Payment corrected on ${id}: ${change.reason}`, orderId: id}); }
+    catch (error) {
+      console.warn("Z report not re-issued after payment correction", id, error && error.message);
+      await db.ref(`/shiftCloseFollowUps/${financeKey(o.shiftId, "Shift ID")}`).update({shiftId: o.shiftId, kind: "late_sale_variance", at: now, orderId: id, state: "open", schemaVersion: 1}).catch(() => null);
+    }
+    return {corrected: true, revision, movementId: movement ? movementId : "", cashDifference, paymentStatus: fields.paymentStatus, duplicateReferences: duplicates};
+  });
+}
+// Unverified, or corrected (even to all cash) and never validated by a manager: correcting a sale must
+// not become a way to void one the customer never paid.
+function voidNeedsReplacement(order) {
+  return !order.voided && Financial.usesReceivingAccountForReview(order) && (Financial.paymentAwaitingVerification(order) || (!!order.paymentCorrection && !order.managerValidatedAt));
+}
+// The approval binds the void reason, so the reason must name the sale that replaces this one.
+async function assertReplacedSaleVoid(db, order, data) {
+  const cause = financeText(data.voidCause, 40), replacementId = financeText(data.replacementOrderId, 160);
+  if (!REPLACED_SALE_VOID_CAUSES[cause] || !replacementId) throw new HttpsError("failed-precondition", "This sale's electronic payment is not verified. To void it, choose why and enter the order number that replaces it. If the customer never paid, record the payment as not received instead.");
+  const id = financeKey(replacementId, "Replacement order");
+  if (id === order.id) throw new HttpsError("failed-precondition", `${id} is not another current, completed POS sale. Check the order number that replaces this one.`);
+  const replacement = (await db.ref(`/orders/${id}`).get()).val();
+  if (!replacement || replacement.voided === true || replacement.unpaidSale || replacement.source !== "pos" || String(replacement.channel || "instore").toLowerCase() !== "instore" || replacement.status !== "Completed" || !(Financial.money(replacement.total) - Financial.money(replacement.refundAmount) > 0)) throw new HttpsError("failed-precondition", `${replacementId} is not another current, completed POS sale. Check the order number that replaces this one.`);
+  if (replacement.replacesOrderId && replacement.replacesOrderId !== order.id) throw new HttpsError("failed-precondition", `${replacementId} already replaces another voided sale.`);
+  if (financeDateFromTimestamp(Number(replacement.completedAt || replacement.timestamp)) !== financeDateFromTimestamp(Number(order.completedAt || order.timestamp))) throw new HttpsError("failed-precondition", `${replacementId} is from a different day.`);
+  if (!financeText(data.reason, 300).includes(id)) throw new HttpsError("invalid-argument", "The void reason must name the replacement order.");
+  const pending = (await db.ref(`/financialApprovals/${financeKey(data.approvalId, "Privileged approval")}`).get()).val() || {}, verifier = await paymentVerifierCheck(db, order, pending.approvedBy, pending.approvedRole);
+  return {cause, causeLabel: REPLACED_SALE_VOID_CAUSES[cause], replacementId: id, selfCheck: verifier.selfCheck};
 }
 
 exports.ensureFinancialLedger = onCall(

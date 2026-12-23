@@ -254,6 +254,8 @@ async function syncOfflinePosSaleCommand(ctx) {
   const settlementDefault = platform && !raw.settlementStatus ? {settlementStatus: "unsettled"} : {};
   const order = Object.assign({}, raw, settlementDefault, paymentControl, saleTimeOverride, {id: orderId, shiftId, total, lineItems: lines, clientTxnId: transactionId, syncState: "synced", syncedAt: existing && existing.syncedAt ? existing.syncedAt : now, syncedByUid: actor.uid, soldByUid: seller.uid, soldByStaffId: seller.staffId, soldBy: seller.staff, soldByRole: seller.role, recoveredBy: ctx.recovery ? ctx.recovery.managerUid : null, schemaVersion: Math.max(2, Number(raw.schemaVersion) || 0)}); require("./event-register").stamp(order,ownedShift); delete order.cashierVerificationIntent;delete order.qrTicketClaimToken;
   delete order.paymentPostingMode;
+  // Server-only correction and void evidence: a device can never supply it (24 Dec 2026).
+  for (const field of ["paymentCorrection", "paymentCorrectionHistory", "voidReplacedBy", "voidUnverifiedPayment", "replacesOrderId"]) delete order[field];
   if (existing) {
     if (existing.paymentPostingMode === PaymentVerification.RECEIVING_ACCOUNT) order.paymentPostingMode = existing.paymentPostingMode;
   } else if (!platform && direct.length) order.paymentPostingMode = PaymentVerification.RECEIVING_ACCOUNT;

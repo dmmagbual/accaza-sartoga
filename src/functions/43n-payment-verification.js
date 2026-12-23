@@ -175,7 +175,8 @@ async function settleVerifiedPayment(db, orderId, actor) {
 async function directReviewSale(db, order) {
   if (!Financial.usesReceivingAccountForReview(order) || !Financial.recognizedSale(order)) return null;
   const id = financeKey(order.id, "Order ID"), saleRef = db.ref(`/financialMovements/sale_${id}`), snap = await saleRef.get();
-  if (snap.exists()) return snap.val();
+  // The sale journal is never edited; a payment correction records which accounts hold the receipts now.
+  if (snap.exists()) return order.paymentCorrection ? Object.assign({}, snap.val(), {paymentReviewReceipts: order.paymentCorrection.receipts || []}) : snap.val();
   const [accounts, tax] = await Promise.all([db.ref("/cfAccounts").get(), db.ref("/taxSettings").get()]);
   const result = await postOrderFinancial(db, order, accounts.val() || {}, {uid: "server", role: "server"}, tax.val() || {});
   return result.movement || null;
