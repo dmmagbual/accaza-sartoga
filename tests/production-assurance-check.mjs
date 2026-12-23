@@ -8,10 +8,10 @@ const read=file=>fs.readFileSync(new URL(`../${file}`,import.meta.url),'utf8');
 
 const source={
   bootstrap:read('src/functions/05-production-assurance.js'),
-  finance:read('src/functions/40-sales-finance.js'),
+  finance:(read('src/functions/40-sales-finance.js') + read('src/functions/40-shift-finance.js')),
   entry:read('src/functions/42a-financial-command-entry.js'),
   close:read('src/functions/42d-financial-command-close.js'),
-  reconciliation:read('src/functions/44-reconciliation.js')
+  reconciliation:(read('src/functions/44-reconciliation.js') + read('src/functions/44-verify-controls.js'))
 };
 
 const original={

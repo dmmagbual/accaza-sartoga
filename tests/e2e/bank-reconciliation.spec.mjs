@@ -66,6 +66,8 @@ test('closing the month warns and lets the manager continue', async ({page}) => 
   await page.evaluate(() => window.App.go('settings')); await page.locator('#bookPeriodMonth').fill('2026-12'); await page.locator('#bookPeriodMonth').dispatchEvent('change');
   await page.getByRole('button', {name: 'Close selected month'}).click();
   await expect.poll(async () => (await db.ref('accountingPeriods/2026-12/status').get()).val()).toBe('closed');
+  // The page still shows its confirmation after the server has closed the month; wait for it before the test ends.
+  await expect.poll(() => seen.some((text) => /is now closed/.test(text))).toBe(true);
   expect(seen.some((text) => /1012 BDO: not started/.test(text) && /Close the month anyway/.test(text))).toBe(true);
 });
 

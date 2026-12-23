@@ -209,5 +209,6 @@ const manifest = JSON.parse(read('release-manifest.json')); for (const file of [
 assert.ok(manifest.requiredFunctionExports.includes('manageBankReconciliation'));
 assert.ok(read('src/books/app/10-application-shell.js').includes(`bank-reconciliation.mjs?v=${manifest.builds.books}`), 'the screen loads the current build');
 assert.ok(read('sw.js').includes('/assets/js/books/bank-reconciliation.mjs'));
+assert.ok(read('assets/js/books/live-pos.mjs').includes(`./finance-callables.mjs?v=${manifest.builds.books}"`), 'a browser must not keep an older connector file that lacks a new function');
 const server = read('src/functions/44d-bank-reconciliation.js'); assert.ok(!/commitFinancial|financialMovements\/\$\{[^}]+\}\/|cfLedger|books\/journal/.test(server), 'the function never writes the ledger');
 console.log('Bank reconciliation checks passed.');

@@ -5,12 +5,12 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const Financial=require('../functions/lib/financial.js');
 const BooksBridge=require('../functions/lib/books-bridge.js');
-const server=fs.readFileSync(new URL('../src/functions/43g-order-adjustments.js',import.meta.url),'utf8');
+const server=(fs.readFileSync(new URL('../src/functions/43g-order-adjustments.js',import.meta.url),'utf8') + fs.readFileSync(new URL('../src/functions/43ga-order-rejections.js',import.meta.url),'utf8'));
 const register=fs.readFileSync(new URL('../src/admin/register/99-voids-refunds.js',import.meta.url),'utf8');
 const checkout=fs.readFileSync(new URL('../src/admin/pos/50e-cart-checkout.js',import.meta.url),'utf8');
 const sharedState=fs.readFileSync(new URL('../src/admin/pos/00-shared-state.js',import.meta.url),'utf8');
 const persistence=fs.readFileSync(new URL('../src/admin/pos/50f-sale-persistence.js',import.meta.url),'utf8');
-const salesFinance=fs.readFileSync(new URL('../src/functions/40-sales-finance.js',import.meta.url),'utf8');
+const salesFinance=(fs.readFileSync(new URL('../src/functions/40-sales-finance.js',import.meta.url),'utf8') + fs.readFileSync(new URL('../src/functions/40-shift-finance.js',import.meta.url),'utf8'));
 const offlineSync=fs.readFileSync(new URL('../functions/lib/offline-sync.js',import.meta.url),'utf8');
 
 const order={id:'ONLINE-CHANGE-1',channel:'online',total:1000,payments:[{method:'GCash',amount:1000,ref:'GC-123'}]};

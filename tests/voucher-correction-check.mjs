@@ -149,7 +149,7 @@ let v = await val('pettyCashVouchers/V_BANK');
 assert.equal(v.date, '2026-10-02'); assert.equal(v.correctionRevision, 1); assert.equal(v.effectivePosting.movementId, 'petty_corr_V_BANK_r1_post');
 assert.equal(v.corrections[1].selfApproved, true); assert.equal(v.voucherNo, 'PV-202610-0015', 'the PV number never changes');
 assert.ok((await val('financialApprovals/approval_t1')).usedAt, 'the approval is spent');
-assert.ok(!read('src/functions/44-reconciliation.js').includes('cash_voucher_self_approved_correction'), 'Super Admin self-approval stays in the audit trail and never becomes an Exception Center item');
+assert.ok(!(read('src/functions/44-reconciliation.js') + read('src/functions/44-verify-controls.js')).includes('cash_voucher_self_approved_correction'), 'Super Admin self-approval stays in the audit trail and never becomes an Exception Center item');
 
 /* 2. Correcting a correction: reverse the LATEST posting on its date; independent manager approval. */
 change = Object.assign({expectedRev: 1, date: '2026-10-02', amount: 1500}, base);

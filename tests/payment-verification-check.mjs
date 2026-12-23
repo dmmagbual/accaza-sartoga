@@ -253,7 +253,7 @@ assert.equal(await orderNet('POS-W2', 'asset:payment_verification'), 0, 'not rec
 assert.equal(await orderNet('POS-W2', 'asset:cash_account:bdo'), 0, 'not received leaves no money in the bank');
 // The move back into 1060 runs only after the separation-of-duties check.
 {
-  const adj = fs.readFileSync(new URL('../src/functions/43g-order-adjustments.js', import.meta.url), 'utf8');
+  const adj = (fs.readFileSync(new URL('../src/functions/43g-order-adjustments.js', import.meta.url), 'utf8') + fs.readFileSync(new URL('../src/functions/43ga-order-rejections.js', import.meta.url), 'utf8'));
   const block = adj.slice(adj.indexOf('if (data.action === "payment_not_received")'), adj.indexOf('if (data.action === "prepare_payment_review")'));
   assert.ok(block.indexOf('paymentVerifierCheck(') > 0 && block.indexOf('paymentVerifierCheck(') < block.indexOf('prepareActivePaymentReview('), 'the sale crew is refused before any money moves');
 }

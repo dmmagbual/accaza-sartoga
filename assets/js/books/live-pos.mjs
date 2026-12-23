@@ -6,7 +6,7 @@ import {initializeAccazaAppCheck} from "../shared/firebase-app-check.mjs";
 import {accazaFirebaseConfig, markUatPage} from "../shared/firebase-env.mjs";
 import {startPortalPresence, runningBuild} from "../shared/portal-presence.mjs?v=152";
 import {startPortalIdle} from "../shared/portal-idle.mjs";
-import {installFinanceCallables} from "./finance-callables.mjs?v=163";
+import {installFinanceCallables} from "./finance-callables.mjs?v=168";
 let stopPresence=null,idleController=null,booksShift=null;
 function endPresence(signedOut){ const stop=stopPresence;stopPresence=null;return stop?stop({signedOut:signedOut===true}):Promise.resolve(); }
 function endIdle(){if(idleController){idleController.stop();idleController=null;}}

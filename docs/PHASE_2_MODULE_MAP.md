@@ -23,14 +23,17 @@ Generated runtime: `assets/js/admin/pos.js`.
 - `10-books-bridge.js` — Finance Books mirror, historical reconciliation helpers, cash-float controls, and platform reference indexing.
 - `20-portal-auth.js` — callable configuration, authentication, permissions, periods, staff messages, and incidents.
 - `20-portal-operations.js` — telemetry, the operational exception scan, dead letters, certification/validation, order-status and online-order acceptance commands, and manager approvals.
-- `21-operational-controls.js` — archive, discrepancy, petty-cash, custody, and operational repair controls.
+- `21-operational-controls.js` — order archive controls.
+- `21-review-discrepancy.js` — discrepancy review, petty-cash, custody, and operational repair controls.
 - `22-close-controls.js` — undeposited cash, accounting-period, and certified close controls.
 - `30-orders.js` — offline POS synchronization, server pricing, online orders, payment proof, and active-order projections.
-- `40-sales-finance.js` — recipe validation and authoritative sale/shift financial posting.
+- `40-sales-finance.js` — recipe validation, shared posting helpers and authoritative sale posting.
+- `40-shift-finance.js` — shift cash, tips, reference and close posting.
 - `41-expense-assets.js` — petty expense classification and fixed assets.
 - `42-financial-commands.js` — immutable financial command authority and correction logic.
 - `43-purchases-platform.js` — purchases, payables, platform payout settlement/reversal, and order adjustments.
-- `44-reconciliation.js` — ledger rebuild, chart controls, date repair, and financial audit controls.
+- `44-reconciliation.js` — ledger rebuild, chart controls, and date repair.
+- `44-verify-controls.js` — financial audit controls.
 - `50-inventory.js` — idempotent inventory ledger, Finance Books posting, sale usage, refund, and void reversal.
 - `60-maintenance.js` — retention, automatic completion, and database backups.
 

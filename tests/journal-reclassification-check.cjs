@@ -24,7 +24,7 @@ assert.ok(!R.allowed(original,{...prepared,lines:prepared.lines.map(l=>({...l,de
 for(const key of ['linkedPayableId','linkedDiscrepancyId','reversedByMovementId','reversalOf'])assert.ok(!R.allowed({...original,[key]:'linked'},prepared));
 assert.ok(!R.allowed({...original,sourceType:'order'},prepared));
 assert.ok(!R.allowed({...original,type:'personal_business_cost',sourceType:'personalFunding'},prepared));
-const source=fs.readFileSync('src/functions/40-sales-finance.js','utf8');
+const source=(fs.readFileSync('src/functions/40-sales-finance.js','utf8') + fs.readFileSync('src/functions/40-shift-finance.js','utf8'));
 const body=source.slice(source.indexOf('async function reviseJournalClassification'),source.indexOf('function assertNoOverlappingUpdatePaths'));
 async function run(){
   let state={financialMovements:{one:structuredClone(original)},books:{journal:{one:B.buildSingle({...original,id:'one'},{}).entry}},financialCloseIndex:{'2026-08-01':{daily:{status:'CERTIFIED'}}},financialCloses:{daily:{current:{status:'CERTIFIED'}}}},closed=false;

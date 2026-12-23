@@ -16,7 +16,7 @@ assert.equal(B.mapAccount('revenue:unexplained_cash_overage','instore',{}).code,
 assert.equal(B.mapAccount('expense:cash_shortage','instore',{}).code,'6110');
 
 // 2. Both server overage paths post the new key; neither still posts the old one.
-const ops=fs.readFileSync(path.join(root,'src/functions/21-operational-controls.js'),'utf8');
+const ops=(fs.readFileSync(path.join(root,'src/functions/21-operational-controls.js'),'utf8') + fs.readFileSync(path.join(root,'src/functions/21-review-discrepancy.js'),'utf8'));
 assert.equal((ops.match(/"revenue:register_cash_overage"/g)||[]).length,2,'both unexplained-overage paths use the 6110 key');
 assert.ok(!ops.includes('"revenue:unexplained_cash_overage"'),'no live path posts new overages to 4990');
 const bundle=fs.readFileSync(path.join(root,'functions/index.js'),'utf8');

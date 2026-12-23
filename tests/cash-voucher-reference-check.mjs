@@ -19,7 +19,7 @@ const failures = [];
 const check = (condition, message) => { if (!condition) failures.push(message); };
 
 /* ---------- 1. the real numbering helper ---------- */
-const sales = read('src/functions/40-sales-finance.js');
+const sales = (read('src/functions/40-sales-finance.js') + read('src/functions/40-shift-finance.js'));
 const voucherModule = read('src/functions/21-staff-advance-liquidation.js');
 const block = voucherModule.slice(voucherModule.indexOf('async function cashVoucherNumber('), voucherModule.indexOf('// End of cash voucher numbering.'));
 check(block.startsWith('async function cashVoucherNumber('), 'cashVoucherNumber must be defined in 21-staff-advance-liquidation.js.');
