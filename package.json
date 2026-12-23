@@ -133,7 +133,7 @@
     "test:payment-routing-consistency": "node tests/payment-routing-consistency-check.mjs",
     "test:online-order-routing": "node tests/online-order-routing-check.mjs",
     "test:split-payment-preservation": "node tests/split-payment-preservation-check.mjs && node tests/split-receipt-check.mjs",
-    "test:inventory-revaluation": "node tests/inventory-revaluation-check.mjs",
+    "test:inventory-revaluation": "node tests/inventory-revaluation-check.mjs && node tests/stock-cost-repair-check.mjs",
     "test:document-number": "node tests/document-number-check.mjs",
     "test:paid-order-cash-refund": "node tests/paid-order-cash-refund-check.mjs",
     "test:completed-order-correction": "node tests/completed-order-correction-check.mjs",

@@ -267,7 +267,7 @@ async function applyInventoryMovement(db, raw, actor) {
     inventoryAdjustmentOffset(type, {offsetAccount: String(raw.offsetAccount || "").slice(0, 4), adjustmentNature: String(raw.adjustmentNature || "").slice(0, 80), note: String(raw.note || "").slice(0, 500)});
     await assertAccountingPeriodOpen(db, Number(raw.occurredAt || now), `recording this ${type.replace(/_/g, " ")}`);
   }
-  let duplicate = false, insufficient = false, insufficientValue = false, nothingToRevalue = false;
+  let duplicate = false, insufficient = false, insufficientValue = false, nothingToRevalue = false, negativeCost = false;
   const accountingRef = db.ref(`/inventoryAccounting/${itemId}`);
   const projectedSnap = await db.ref(`/inventoryMovements/${movementId}`).get();
   let existingAccounting = (await accountingRef.get()).val();
@@ -286,6 +286,7 @@ async function applyInventoryMovement(db, raw, actor) {
   // Preload the authoritative ledger so the first pass uses the real balance.
   const accountingSeed = existingAccounting || seedInventoryAccounting(itemId, item, now);
   const result = await accountingRef.transaction((current) => {
+    negativeCost = false;
     const base = current || accountingSeed;
     const state = Object.assign({}, base, {applied: compactInventoryApplied(base.applied, now)});
     if (state.applied[movementId]) { duplicate = true; return state; }
@@ -294,6 +295,7 @@ async function applyInventoryMovement(db, raw, actor) {
     const after = qty6(before + qty);
     if (["purchase_reversal", "purchase_quantity_correction"].includes(type) && after < 0) {insufficient = true; return;}
     if (type === "revaluation" && !(before > 0)) {nothingToRevalue = true; return;}
+    if (type === "revaluation" && costBefore < 0) {negativeCost = true; return;}
     let costAfter = costBefore, costCorrectionStock = 0;
     if (type === "purchase_cost_correction") {
       const onHand = Math.max(0, Math.min(before, costCorrectionLineQty));
@@ -313,10 +315,13 @@ async function applyInventoryMovement(db, raw, actor) {
     } else if (type === "purchase_quantity_correction") {
       // This fixes units on the source document without changing money. Keep
       // the current carrying value and spread it over the corrected quantity.
-      costAfter = after > 0 ? qty6((before * costBefore) / after) : costBefore;
+      // Oversold stock has no carrying value to keep: like a purchase, the corrected line sets the cost.
+      costAfter = before > 0 && after > 0 ? qty6((before * costBefore) / after) : after > 0 && requestedCost >= 0 ? requestedCost : costBefore;
     } else if (setCost) {
       costAfter = requestedCost;
     }
+    // Only an entry that would create a negative cost is refused; a sale is never held up by an old one.
+    if (costAfter < 0 && !(costBefore < 0)) {negativeCost = true; return;}
     const version = Number(state.version || 0) + 1;
     const movement = {
       id: movementId, itemId,
@@ -344,7 +349,7 @@ async function applyInventoryMovement(db, raw, actor) {
     state.applied[movementId] = movement;
     return state;
   });
-  if (!result.committed) {if (nothingToRevalue) throw new HttpsError("failed-precondition", `${item.name || itemId} has no stock on hand, so there is no value to restate. Receive stock first.`);if (insufficient) throw new HttpsError("failed-precondition", `Not enough remaining stock to reverse ${item.name || itemId}.`);if (insufficientValue) throw new HttpsError("failed-precondition", `The remaining stock value for ${item.name || itemId} cannot support this reversal.`);throw new Error(`Inventory transaction was not committed for ${itemId}`);}
+  if (!result.committed) {if (negativeCost) throw new HttpsError("failed-precondition", `${item.name || itemId} would have, or already has, a negative unit cost. Nothing was posted. Ask a super admin to check Sales awaiting cost before changing its cost.`);if (nothingToRevalue) throw new HttpsError("failed-precondition", `${item.name || itemId} has no stock on hand, so there is no value to restate. Receive stock first.`);if (insufficient) throw new HttpsError("failed-precondition", `Not enough remaining stock to reverse ${item.name || itemId}.`);if (insufficientValue) throw new HttpsError("failed-precondition", `The remaining stock value for ${item.name || itemId} cannot support this reversal.`);throw new Error(`Inventory transaction was not committed for ${itemId}`);}
   const accounting = result.snapshot.val();
   const appliedEntry = (accounting.applied || {})[movementId];
   let movement = inventoryAppliedMarker(appliedEntry) ? null : appliedEntry;

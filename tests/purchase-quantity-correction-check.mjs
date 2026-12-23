@@ -16,7 +16,7 @@ if(afterCost!==0.405||qty6(afterQty*afterCost)!==405)failures.push('Quantity cor
 
 must(inventory,'"purchase_quantity_correction"','The server must recognize a dedicated purchase quantity correction movement.');
 must(inventory,'type === "purchase_quantity_correction" ? 0','The correction movement must carry zero financial value.');
-must(inventory,'costAfter = after > 0 ? qty6((before * costBefore) / after) : costBefore','Weighted-average cost must preserve current inventory carrying value.');
+must(inventory,'costAfter = before > 0 && after > 0 ? qty6((before * costBefore) / after)','Weighted-average cost must preserve current inventory carrying value.');
 must(inventory,'"purchase_reversal", "purchase_quantity_correction"','The direct movement API must keep purchase quantity corrections server-only.');
 must(correction,'action === "correct_quantity"','Purchase corrections must expose the controlled quantity action.');
 must(correction,'expectedQty!==oldQty','A stale correction form must be rejected.');

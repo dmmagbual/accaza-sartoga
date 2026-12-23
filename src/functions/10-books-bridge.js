@@ -174,8 +174,16 @@ exports.mirrorPosCogsToBooks = onValueWritten(
   async (event) => {
     const after = event.data && event.data.after && event.data.after.val();
     if (!(Number(after) > 0)) return;
-    const orderId = event.params.orderId;
-    const db = getDatabase();
+    await postOrderCogsToBooks(getDatabase(), event.params.orderId);
+  },
+);
+// A repaired sale whose original cost was already in Books keeps that original daily posting; its
+// difference is a separate costfix_ entry. A rebuild must therefore use the cost first posted.
+function firstPostedCost(order) {
+  const before = order && order.costRepair && order.costRepair.before;
+  return before && Number(before.cogsSnapshot) > 0 ? Object.assign({}, order, before) : order;
+}
+async function postOrderCogsToBooks(db, orderId) {
     let order = (await db.ref(`/orders/${orderId}`).get()).val();
     if (!order) order = (await db.ref(`/archivedOrders/${orderId}`).get()).val();
     if (!order) return;
@@ -183,7 +191,7 @@ exports.mirrorPosCogsToBooks = onValueWritten(
     // only the ingredients on the order.
     const categories = (await db.ref("/posSettings/invCategories").get()).val() || {};
     const postedAt = await cogsPostingTime(db, order, orderId);
-    const mv = await readCatalogKeyed(db, ["inventory"], (maps) => BooksBridge.cogsMovement(order, orderId, maps.inventory, categories, postedAt));
+    const mv = await readCatalogKeyed(db, ["inventory"], (maps) => BooksBridge.cogsMovement(firstPostedCost(order), orderId, maps.inventory, categories, postedAt));
     if (!mv.lines.length) return;
     const bucket = BooksBridge.bucketFor(mv);
     const ref = db.ref(`/books/journal/${bucket.key}`);
@@ -193,8 +201,7 @@ exports.mirrorPosCogsToBooks = onValueWritten(
       const next = BooksBridge.applyDaily(cur, mv, {});
       return next === undefined ? undefined : Object.assign(next, {updatedAt: Date.now()});
     }, undefined, false);
-  },
-);
+}
 
 // Rebuild every authoritative Finance movement into Books. This closes the
 // one-time historical gap left by movements created before the Books trigger
@@ -231,7 +238,7 @@ exports.ensureBooksJournal = onCall(
       const order = allOrders[id] || {};
       const inv = inventorySnap.val() || {}, cats = categoriesSnap.val() || {};
       const legacyBucket = priorJournal[BooksBridge.cogsLegacyBucketKey(order)], inSaleDate = !!(legacyBucket && legacyBucket.sources && legacyBucket.sources[`cogs_${id}`]);
-      const cogs = BooksBridge.cogsMovement(order, id, inv, cats, BooksBridge.cogsPostedAt(inSaleDate, movements[`sale_${id}`] && movements[`sale_${id}`].occurredAt));
+      const cogs = BooksBridge.cogsMovement(firstPostedCost(order), id, inv, cats, BooksBridge.cogsPostedAt(inSaleDate, movements[`sale_${id}`] && movements[`sale_${id}`].occurredAt));
       // Lines sold without a recipe are tracked in /uncostedSales and costed by their own linked
       // correction entry, so they are not unposted historical COGS. A recognized sale that still has
       // no COGS is a genuine gap to review.

@@ -110,7 +110,7 @@ assert.equal(BB.cogsPostedAt(false, null), 0, 'sale not posted yet: the sale tim
 assert.equal(BB.cogsLegacyBucketKey({completedAt: sold, channel: 'instore'}), '2026-09-30_instore');
 {
   const src = fs.readFileSync('src/functions/10-books-bridge.js', 'utf8');
-  assert.ok(/cogsMovement\(order, orderId, maps\.inventory, categories, postedAt\)/.test(src) && /sources\/cogs_\$\{orderId\}`\)\.get\(\)/.test(src), 'the live mirror checks the sale-date bucket before moving the cost');
+  assert.ok(/cogsMovement\(firstPostedCost\(order\), orderId, maps\.inventory, categories, postedAt\)/.test(src) && /sources\/cogs_\$\{orderId\}`\)\.get\(\)/.test(src), 'the live mirror checks the sale-date bucket before moving the cost');
   const timing = src.slice(src.indexOf('async function cogsPostingTime'), src.indexOf('exports.mirrorPosCogsToBooks'));
   assert.ok(timing.indexOf('sources/cogs_') < timing.indexOf('financialMovements/sale_') && timing.indexOf('financialMovements/sale_') < timing.indexOf('periodOpenFor'), 'an applied cost stays put; a posted sale decides the date; the period is checked only while the sale is unposted');
   assert.ok(/BooksBridge\.cogsPostedAt\(inSaleDate, movements\[`sale_\$\{id\}`\]/.test(src), 'the Books rebuild uses the same rule');

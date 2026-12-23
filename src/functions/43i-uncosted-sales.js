@@ -243,8 +243,13 @@ exports.manageUncostedSales = onCall(
       const read = await readOpenUncostedRows(db, true), groups = UncostedSales.summarize(read.rows);
       return {groups, openCount: groups.reduce((sum, group) => sum + group.count, 0), truncated: read.truncated, listLimit: UNCOSTED_LIST_LIMIT,
         saleValue: Math.round(groups.reduce((sum, group) => sum + (Number(group.saleValue) || 0), 0) * 100) / 100, unvaluedCount: groups.reduce((sum, group) => sum + (Number(group.unvaluedCount) || 0), 0),
-        canResolve: manager, scanFrom: UNCOSTED_SCAN_FIRST_DATE};
+        canResolve: manager, scanFrom: UNCOSTED_SCAN_FIRST_DATE, costErrors: manager ? await listStockCostErrors(db) : [], canRepairCost: STOCK_COST_REPAIR_ROLES.includes(actor.role)};
     }
+    if (action === "preview_cost_error") {
+      if (!manager) throw new HttpsError("permission-denied", "Only a manager can review a stock cost error.");
+      return stockCostRepairView(await stockCostRepairPlan(db, data.correctionId));
+    }
+    if (action === "repair_cost_error") return applyStockCostRepair(db, data, actor);
     const itemKey = financeText(data.itemKey, 160);
     if (action === "preview") {
       if (!/^[A-Za-z0-9_-]{1,160}$/.test(itemKey)) throw new HttpsError("invalid-argument", "Choose an item.");
