@@ -32,6 +32,7 @@ assert.equal(context.payVerifyQueueAccount({accountIds:['asset:unmapped_payment:
 assert.equal(context.payVerifyQueueAccount({methods:'Bank Transfer'}),'other');
 context.window={};
 vm.runInContext(fs.readFileSync('src/admin/register/52-payment-verification.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/admin/register/52a-payment-correction.js','utf8'),context);
 let reads=0,form,payload;
 Object.assign(context,{
   cashAccountsMap:{},window:{__accazaAuthz:{role:'manager'}},

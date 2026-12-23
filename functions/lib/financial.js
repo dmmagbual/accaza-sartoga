@@ -212,6 +212,16 @@ function orderOutputVat(order, tax) {
 const PAYMENT_VERIFICATION_ACCOUNT = "asset:payment_verification";
 const UNPAID_SALES_LOSS_ACCOUNT = "expense:unpaid_sales_loss";
 const CASH_ACCOUNT_PREFIX = "asset:cash_account:";
+// Moves only the difference between how a sale was first recorded as paid and how it was really paid.
+// Returns null when no account changes (for example only a reference or the notes received).
+function paymentSplitCorrection(order, before, after) {
+  const net = {}, add = (rows, sign) => (rows || []).forEach((row) => {const account = safe(row.account); net[account] = money((net[account] || 0) + sign * money(row.amount));});
+  add(before, -1); add(after, 1);
+  const lines = Object.keys(net).sort().filter((account) => Math.abs(net[account]) > 0.009).map((account) => line(account, net[account] > 0 ? net[account] : 0, net[account] < 0 ? -net[account] : 0, "Payment correction"));
+  if (!lines.length) return null;
+  assertBalanced(lines);
+  return {type: "payment_split_correction", sourceType: "order", sourceId: safe(order.id), channel: safe(order.channel || "instore"), amount: totals(lines).debit, lines, cashEntries: cashEntriesForAccountLines(lines, "Payment correction")};
+}
 function usesReceivingAccountForReview(order) {
   return !!order && order.paymentPostingMode === require("./payment-verification").RECEIVING_ACCOUNT;
 }
@@ -617,4 +627,4 @@ function payableSettledAmount(row) {
 }
 function payableHasSettlement(row) { return !!row && (row.status === "paid" || payableSettledAmount(row) > 0.009); }
 
-module.exports = {rejectionRefundSources, rejectionRefundDuePosting, rejectionRefundPaidPosting, PAYMENT_VERIFICATION_ACCOUNT, UNPAID_SALES_LOSS_ACCOUNT, paymentAwaitingVerification, usesReceivingAccountForReview, cashEntriesForAccountLines, receivingAccountCorrection, recognizedSale, unpaidAmount, verificationClearing, verificationBalance, verificationPosting, paymentReviewPosting, unpaidSalePosting, payableSettledAmount, payableHasSettlement, BALANCE_EPSILON, money, safe, methodKey, line, totals, assertBalanced, accountForMethod,accountForPayment,receivingAccountForMethodFallback,receivingAccountForCustomerChoice,receivingAccountForRow,accountNumber,accountForNumber,customerPaymentRow,CUSTOMER_PAYMENT_ROWS,METHOD_FOR_CUSTOMER_ROW,unmappedOrderPayments, effectiveTaxFor, taxSplit, orderTaxBase, orderExemptSales, orderOutputVat, orderPosting, reversalPosting, movement, reverseMovement, netMovementCorrection, postingDifference, orderNetSales, sourceNetSales, platformDiscountReclassification, platformPayoutPosting, quarterlyTaxFigures, quarterCloseGate};
+module.exports = {rejectionRefundSources, rejectionRefundDuePosting, rejectionRefundPaidPosting, PAYMENT_VERIFICATION_ACCOUNT, UNPAID_SALES_LOSS_ACCOUNT, paymentAwaitingVerification, usesReceivingAccountForReview, paymentSplitCorrection, cashEntriesForAccountLines, receivingAccountCorrection, recognizedSale, unpaidAmount, verificationClearing, verificationBalance, verificationPosting, paymentReviewPosting, unpaidSalePosting, payableSettledAmount, payableHasSettlement, BALANCE_EPSILON, money, safe, methodKey, line, totals, assertBalanced, accountForMethod,accountForPayment,receivingAccountForMethodFallback,receivingAccountForCustomerChoice,receivingAccountForRow,accountNumber,accountForNumber,customerPaymentRow,CUSTOMER_PAYMENT_ROWS,METHOD_FOR_CUSTOMER_ROW,unmappedOrderPayments, effectiveTaxFor, taxSplit, orderTaxBase, orderExemptSales, orderOutputVat, orderPosting, reversalPosting, movement, reverseMovement, netMovementCorrection, postingDifference, orderNetSales, sourceNetSales, platformDiscountReclassification, platformPayoutPosting, quarterlyTaxFigures, quarterCloseGate};
