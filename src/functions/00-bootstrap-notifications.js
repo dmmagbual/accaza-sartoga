@@ -52,6 +52,7 @@ const OperationalExceptions = require("./lib/operational-exceptions");
 const References = require("./lib/references");
 const BooksBridge = require("./lib/books-bridge");
 const BankLedgerLink = require("./lib/bank-ledger-link");
+const BankReconciliation = require("./lib/bank-reconciliation");
 const FinancialClose = require("./lib/financial-close");
 const AccountingPeriods = require("./lib/accounting-periods");
 const CashJournalEdit = require("./lib/cash-journal-edit");

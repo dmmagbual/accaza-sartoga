@@ -12,10 +12,10 @@
     "productionDomain": "https://accazacoffee.com"
   },
   "builds": {
-    "admin": 791,
-    "books": 166,
+    "admin": 792,
+    "books": 167,
     "customer": 109,
-    "serviceWorkerCache": 796
+    "serviceWorkerCache": 797
   },
   "authoritativeFiles": [
     "assets/js/admin/historical-period-store.mjs",
@@ -91,6 +91,10 @@
     "assets/js/books/live-pos.mjs",
     "assets/js/books/suspense-advance.mjs",
     "assets/js/books/accounting-periods.mjs",
+    "assets/js/books/bank-reconciliation.mjs",
+    "functions/lib/bank-reconciliation.js",
+    "src/functions/44d-bank-reconciliation.js",
+    "tests/bank-reconciliation-check.mjs",
     "assets/js/customer/core.mjs",
     "assets/js/customer/chatbot.mjs",
     "assets/js/customer/order-availability.mjs",
@@ -473,7 +477,8 @@
     "manageLoyaltyEarningRule",
     "manageLoyaltyRewardCatalog",
     "manageLoyaltyMemberStatus",
-    "getLoyaltyReports"
+    "getLoyaltyReports",
+    "manageBankReconciliation"
   ],
   "requiredProtectedNodes": [
     "activeOrders",
@@ -542,7 +547,11 @@
     "dragonQuestMissions",
     "dragonQuestEnrollments",
     "dragonQuestLedger",
-    "dragonQuestOrderIndex"
+    "dragonQuestOrderIndex",
+    "bankStatements",
+    "bankReconciliations",
+    "bankReconciliationStatus",
+    "bankReconciliationHistory"
   ],
   "verification": {
     "localQualityGate": "passed_2026-08-14",

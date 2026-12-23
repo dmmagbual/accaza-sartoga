@@ -171,6 +171,9 @@ const writes=[...business.matchAll(/(firestore\.collection\("([a-zA-Z]+)"\)\.doc
 if(!/firestore\.collection\("aiCampaigns"\)\.doc\(/.test(business)||!business.includes('if(!ACCAZA_AI_TOOL_ROLES.includes(actor.role))throw new HttpsError("permission-denied"'))throw new Error('The campaign log must stay management-only and use the aiCampaigns collection.');}
 expectedFunctionExports.splice(expectedFunctionExports.indexOf('setTaxSettings'),0,'manageHrWorkspace','recordHrAttendance');
 const actualFunctionExports=[...functionsSource.matchAll(/^exports\.([A-Za-z0-9_]+)\s*=/gm)].map(match=>match[1]);
+// 24 Dec 2026: bank reconciliation. A user-called function only (no trigger or schedule); it reads the ledger and writes
+// its own four server-only nodes. Removing it leaves every posting path untouched.
+expectedFunctionExports.splice(expectedFunctionExports.indexOf('backfillPurchaseDocumentNumbers')+1,0,'manageBankReconciliation');
 if(JSON.stringify(actualFunctionExports)!==JSON.stringify(expectedFunctionExports))throw new Error('The public Firebase Functions export contract changed. Review deployment, trigger, callable, and removal consequences explicitly.');
 if(new Set(actualFunctionExports).size!==actualFunctionExports.length)throw new Error('A Firebase Function export is registered more than once.');
 console.log(`PASS: all ${actualFunctionExports.length} Firebase Function exports retain their names and registration order.`);

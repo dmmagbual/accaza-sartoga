@@ -158,6 +158,7 @@ export const BUNDLE_BUDGETS=Object.freeze({
   'assets/js/admin/reservations.mjs':28300, // reviewed 26,945
   'assets/js/books/live-pos.mjs':29500, // reviewed 26,882; re-based 13 Oct 2026; 23 Oct 2026: server-function connectors split to finance-callables.mjs, now 26,346
   'assets/js/books/finance-callables.mjs':3500, // 23 Oct 2026 split from live-pos.mjs (connectors, text unchanged); reviewed 3,301
+  'assets/js/books/bank-reconciliation.mjs':37500, // 24 Dec 2026 new screen, loaded only when its tab opens; reviewed 35,067
   'assets/js/admin/undeposited.js':28100, // reviewed 26,670
   'assets/js/admin/staff-access.js':27600, // reviewed 25,250; re-based 13 Oct 2026: hand-written file, no sections to split, growth headroom restored
   'assets/js/shared/costing.js':23400, // reviewed 22,196

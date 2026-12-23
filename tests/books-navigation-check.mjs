@@ -12,7 +12,7 @@ const booksBuild=JSON.parse(fs.readFileSync('release-manifest.json','utf8')).bui
 const expected={
   overview:['dashboard','insights'],
   entries:['transactions','fixedassets','purchases','journal'],
-  ledgers:['ledger','receivables','payables'],
+  ledgers:['ledger','receivables','payables','bankrec'],
   statements:['pl','bs','cashflow','tb'],
   controls:['close','coa','settings','data']
 };
@@ -26,7 +26,7 @@ for(const [group,ids] of Object.entries(expected)){
 }
 
 const allIds=Object.values(expected).flat();
-if(new Set(allIds).size!==17)throw new Error('Finance navigation must retain all 17 destinations');
+if(new Set(allIds).size!==18)throw new Error('Finance navigation must retain all 18 destinations');
 for(const id of ['fixedassets','purchases']){
   if(!shell.includes(`{id:"${id}",label:`)||!shell.includes(`group:"entries",hidden:true`))throw new Error(`Finance card destination ${id} must be a registered hidden route`);
 }
