@@ -14,7 +14,7 @@ const require = createRequire(import.meta.url);
 // "not collected" outcome awaiting a manager must stay live.
 const OrderService = require('../functions/lib/order-service.js');
 
-const archiveSource = fs.readFileSync('src/functions/21-operational-controls.js', 'utf8');
+const archiveSource = (fs.readFileSync('src/functions/21-operational-controls.js', 'utf8') + fs.readFileSync('src/functions/21-review-discrepancy.js', 'utf8'));
 const maintenanceSource = fs.readFileSync('src/functions/60-maintenance.js', 'utf8');
 const ordersSource = fs.readFileSync('src/functions/30-orders.js', 'utf8');
 const adminOrdersSource = fs.readFileSync('assets/js/admin/admin-orders.mjs', 'utf8');

@@ -86,7 +86,7 @@ the correction routes; never patch ledger balances or delete posted history.
 
 Authoritative components: `src/functions/25b-shift-handover.js`,
 `functions/lib/shift-handover.js`, `functions/lib/offline-sync.js`,
-`src/functions/40-sales-finance.js`, `src/admin/register/79-shift-handover.js`.
+`src/functions/40-sales-finance.js`, `src/functions/40-shift-finance.js`, `src/admin/register/79-shift-handover.js`.
 Records: shifts, shiftHandovers, pendingShiftHandovers, offlinePosSync,
 operationalAudit, cashCustody, financialMovements, discrepancies and close receipts.
 Browser rules forbid editing or deleting handed-over shifts and recovery evidence.

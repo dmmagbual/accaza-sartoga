@@ -127,7 +127,7 @@ assert.equal(F.rejectionRefundDuePosting(Object.assign({}, web, {payments: [{met
 assert.equal(BB.mapAccount('liability:customer_change_refund:rejection_refund_OD-1_1', 'online', {}).code, '2030', 'the payable lands in 2030');
 
 {
-  const source = fs.readFileSync('src/functions/43g-order-adjustments.js', 'utf8');
+  const source = (fs.readFileSync('src/functions/43g-order-adjustments.js', 'utf8') + fs.readFileSync('src/functions/43ga-order-rejections.js', 'utf8'));
   const slice = source.slice(source.indexOf('function rejectionKeys('));
   const committed = {};
   const ctx = {Financial: F, logger: {warn() {}, error() {}}, exports: {}, ORDER_REGION: 'asia-southeast1',

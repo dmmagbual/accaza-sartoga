@@ -21,7 +21,7 @@ assert.equal(Trigger.requiresFinancialPosting(finalOrder, {...finalOrder, voided
 assert.equal(Trigger.requiresFinancialPosting({...finalOrder, voided: true}, {...finalOrder, voided: true}), false, 'an already voided order must not re-run Finance');
 
 const read = (file) => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
-const source = read('src/functions/40-sales-finance.js');
+const source = (read('src/functions/40-sales-finance.js') + read('src/functions/40-shift-finance.js'));
 const trigger = source.slice(source.indexOf('exports.onOrderFinancialPosting'), source.indexOf('// Revenue-completeness control.'));
 const gateAt = trigger.indexOf('if (!OrderFinancialTrigger.requiresFinancialPosting(before, order)) return;');
 const financeReadAt = trigger.indexOf('const db = getDatabase();');

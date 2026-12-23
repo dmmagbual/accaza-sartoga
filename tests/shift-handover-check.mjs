@@ -66,7 +66,7 @@ write('/archivedOrders/POS-TEST',read('/orders/POS-TEST'));write('/orders/POS-TE
 assert.equal((await OfflineSync.syncOfflinePosSaleCommand(duplicateContext)).duplicate,true,'archived recovery is acknowledged without recreating the order');
 assert.equal(read('/orders/POS-TEST'),undefined);
 // Use the actual financial trigger: custody posts at handover, variance waits.
-const source=fs.readFileSync(new URL('../src/functions/40-sales-finance.js',import.meta.url),'utf8');
+const source=(fs.readFileSync(new URL('../src/functions/40-sales-finance.js',import.meta.url),'utf8') + fs.readFileSync(new URL('../src/functions/40-shift-finance.js',import.meta.url),'utf8'));
 const trigger=source.split('\n').find(l=>l.startsWith('exports.onShiftCloseFinancial ='));
 const movements={},financeCtx={exports:{},onValueWritten:(_o,fn)=>fn,ORDER_REGION:'test',getDatabase:()=>db,Date,Financial,financeText:x=>x,ensureShiftReferenceRecord:async()=> 'SHIFT-TEST',commitFinancial:async(_db,id,m)=>{Financial.assertBalanced(m.lines);movements[id]??=m;}};
 // The trigger also posts Z-declared tips through its helpers (28 Sep 2026); load them with it.

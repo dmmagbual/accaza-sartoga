@@ -12,10 +12,10 @@
     "productionDomain": "https://accazacoffee.com"
   },
   "builds": {
-    "admin": 792,
-    "books": 167,
+    "admin": 793,
+    "books": 168,
     "customer": 109,
-    "serviceWorkerCache": 797
+    "serviceWorkerCache": 798
   },
   "authoritativeFiles": [
     "assets/js/admin/historical-period-store.mjs",
@@ -137,6 +137,7 @@
     "src/functions/20-portal-operations.js",
     "src/functions/20b-portal-accounts.js",
     "src/functions/21-operational-controls.js",
+    "src/functions/21-review-discrepancy.js",
     "src/functions/22-close-controls.js",
     "src/functions/23-cash-balance-summary.js",
     "src/functions/24-public-catalog-version.js",
@@ -147,6 +148,7 @@
     "src/functions/26b-dragon-quest.js",
     "src/functions/30-orders.js",
     "src/functions/40-sales-finance.js",
+    "src/functions/40-shift-finance.js",
     "src/functions/41-expense-assets.js",
     "src/functions/42-ap-settlement-claims.js",
     "src/functions/42a-financial-command-entry.js",
@@ -161,8 +163,10 @@
     "src/functions/43e-platform-reversal.js",
     "src/functions/43f-platform-metadata.js",
     "src/functions/43g-order-adjustments.js",
+    "src/functions/43ga-order-rejections.js",
     "src/functions/43h-platform-catchup.js",
     "src/functions/44-reconciliation.js",
+    "src/functions/44-verify-controls.js",
     "src/functions/44a-void-sale-date.js",
     "src/functions/44b-ap-integrity.js",
     "src/functions/44c-purchase-doc-numbers.js",

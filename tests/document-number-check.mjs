@@ -13,7 +13,7 @@ const must = (source, marker, message) => { if (!source.includes(marker)) failur
 const check = (condition, message) => { if (!condition) failures.push(message); };
 
 /* ---------- executable: prefix routing and formatting ---------- */
-const src = read('src/functions/40-sales-finance.js');
+const src = (read('src/functions/40-sales-finance.js') + read('src/functions/40-shift-finance.js'));
 const block = src.slice(src.indexOf('const DOCUMENT_PREFIXES'), src.indexOf('async function nextDocumentNumber'));
 const prefixFor = new Function('financeText', block + '; return documentPrefix;')((v) => String(v == null ? '' : v));
 

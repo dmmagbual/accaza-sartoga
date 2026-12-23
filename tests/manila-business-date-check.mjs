@@ -98,7 +98,7 @@ function zoneProbe(){
 
   const voucherModule=read('src/functions/21-staff-advance-liquidation.js'),voucher=voucherModule.slice(voucherModule.indexOf('async function cashVoucherNumber('),voucherModule.indexOf('// End of cash voucher numbering.')),keyExpr=(/const key = ([^;]+);/.exec(voucher)||[])[1];
   if(!keyExpr)fail('petty cash voucher month expression not found');
-  const financeDate=fn(read('src/functions/40-sales-finance.js'),'financeDateFromTimestamp');
+  const financeDate=fn((read('src/functions/40-sales-finance.js') + read('src/functions/40-shift-finance.js')),'financeDateFromTimestamp');
   const voucherMonth=new Function('issuedAt',`${financeDate}\nreturn ${keyExpr};`);
   eq(voucherMonth(Date.parse(EVE)),'202612','petty cash voucher month on New Year\'s Eve');
   eq(voucherMonth(Date.parse(NEW_YEAR)),'202701','petty cash voucher month after midnight');

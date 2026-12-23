@@ -74,7 +74,7 @@ const run = (db, data, actor = {uid: 'c1', role: 'cashier'}) => Status.updateOrd
 
 // ---- 3. live list and archive follow the outcome (real projection + archive sources) ----
 const ordersSource = fs.readFileSync('src/functions/30-orders.js', 'utf8');
-const archiveSource = fs.readFileSync('src/functions/21-operational-controls.js', 'utf8');
+const archiveSource = (fs.readFileSync('src/functions/21-operational-controls.js', 'utf8') + fs.readFileSync('src/functions/21-review-discrepancy.js', 'utf8'));
 const ctx = {OrderService, ACTIVE_ONLINE_TTL_MS: 2 * 3600000, Date, Number, String, Object, Array, Promise, JSON, crypto,
   financeKey: (v) => String(v), HttpsError: class extends Error { constructor(c, m) { super(m); this.code = c; } }, logger: {warn() {}}};
 vm.createContext(ctx);
@@ -94,7 +94,7 @@ vm.runInContext(archiveSource.slice(archiveSource.indexOf('const ORDER_ARCHIVE_S
 }
 
 // ---- 4. record_rejection_refund: manager only, idempotent; the 2030 posting is the trigger's job ----
-const adjustments = fs.readFileSync('src/functions/43g-order-adjustments.js', 'utf8');
+const adjustments = (fs.readFileSync('src/functions/43g-order-adjustments.js', 'utf8') + fs.readFileSync('src/functions/43ga-order-rejections.js', 'utf8'));
 const block = adjustments.slice(adjustments.indexOf('    if (data.action === "record_rejection_refund") {'), adjustments.indexOf('    if (data.action === "recognize_unverified_sale")'));
 assert.ok(block.length > 100 && !/commitFinancial|cfLedger|financialMovements/.test(block), 'recording a rejection refund must not post');
 const actx = Object.assign({}, ctx, {

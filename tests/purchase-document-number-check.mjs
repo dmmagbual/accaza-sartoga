@@ -17,7 +17,7 @@ const failures = [];
 const check = (condition, message) => { if (!condition) failures.push(message); };
 
 /* ---------- 1. the real helpers: a number only for an entered purchase, kept on its record ---------- */
-const sales = read('src/functions/40-sales-finance.js');
+const sales = (read('src/functions/40-sales-finance.js') + read('src/functions/40-shift-finance.js'));
 const block = sales.slice(sales.indexOf('async function purchaseDocumentNumber('), sales.indexOf('// Movements known to exist'));
 check(block.includes('function purchaseSupplierRef('), 'purchaseDocumentNumber and purchaseSupplierRef must be defined together in 40-sales-finance.js.');
 const financeText = (v, n) => String(v == null ? '' : v).trim().slice(0, n || 160);

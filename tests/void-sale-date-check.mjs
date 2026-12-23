@@ -20,7 +20,7 @@ const BB = require('../functions/lib/books-bridge.js');
 const Financial = require('../functions/lib/financial.js');
 const AccountingPeriods = require('../functions/lib/accounting-periods.js');
 const read = (file) => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
-const built = read('functions/index.js'), adj = read('src/functions/43g-order-adjustments.js');
+const built = read('functions/index.js'), adj = (read('src/functions/43g-order-adjustments.js') + read('src/functions/43ga-order-rejections.js'));
 
 // 1. Server rule.
 for (const source of [adj, built]) {

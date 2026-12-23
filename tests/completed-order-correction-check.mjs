@@ -25,7 +25,7 @@ assert(movement.lines.some(line=>line.account==='coa:5030'&&line.debit===20));
 assert(movement.lines.some(line=>line.account==='coa:1220'&&line.credit===20));
 
 assert.equal(Correction.currentLines({...base,correctedLineItems:[{itemKey:'americano'}]})[0].itemKey,'americano');
-const adjustments=fs.readFileSync('src/functions/43g-order-adjustments.js','utf8'),inventory=fs.readFileSync('src/functions/50-inventory.js','utf8'),rules=fs.readFileSync('database.rules.json','utf8'),shiftOrders=fs.readFileSync('src/admin/pos/50a-register-shell.js','utf8'),receipt=fs.readFileSync('src/admin/pos/50h-receipt.js','utf8'),adminCore=fs.readFileSync('assets/js/admin/core.mjs','utf8');
+const adjustments=(fs.readFileSync('src/functions/43g-order-adjustments.js','utf8') + fs.readFileSync('src/functions/43ga-order-rejections.js','utf8')),inventory=fs.readFileSync('src/functions/50-inventory.js','utf8'),rules=fs.readFileSync('database.rules.json','utf8'),shiftOrders=fs.readFileSync('src/admin/pos/50a-register-shell.js','utf8'),receipt=fs.readFileSync('src/admin/pos/50h-receipt.js','utf8'),adminCore=fs.readFileSync('assets/js/admin/core.mjs','utf8');
 assert(adjustments.includes('correctedInventoryUsage:correctedMeta.inventoryUsage'));
 assert(adjustments.includes('correctionInventoryToken:token'));
 for(const marker of ['claimManagerApproval(db,data,"correct_completed_order"','"completed_order_cash_refund"','actor.uid','correctionApprovalId','cashRefundApprovalId','approvalMode:"independent_manager"','correctionInitiatedByStaff','initiatedByStaff'])assert(adjustments.includes(marker),`completed correction approval safeguard missing: ${marker}`);

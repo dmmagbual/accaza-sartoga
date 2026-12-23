@@ -92,7 +92,7 @@ const sale = (id, txn, over) => Object.assign({id, shiftId: 'SH-A', clientTxnId:
 
 // ---------- D-05, A-07, D-13 (source) ----------
 {
-  const fin = fs.readFileSync('src/functions/40-sales-finance.js', 'utf8');
+  const fin = (fs.readFileSync('src/functions/40-sales-finance.js', 'utf8') + fs.readFileSync('src/functions/40-shift-finance.js', 'utf8'));
   assert.ok(/movement\.occurredAt = await openPostingTime\(db, order\.refundedAt\)/.test(fin), 'a late refund posts in the open month');
   assert.ok(/movement\.occurredAt = await openPostingTime\(db, \(order\.voidAccountingDate/.test(fin), 'a late void posts in the open month');
   assert.ok(/now=await openPostingTime\(db,order\.refundedAt\|\|order\.timestamp\)/.test(fin), 'a late pre-completion refund posts in the open month');

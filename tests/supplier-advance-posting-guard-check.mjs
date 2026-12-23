@@ -177,7 +177,7 @@ assert.deepEqual(
 // which is exactly why the reconciliation had to resolve by code. The rule that a manual journal may
 // not post to 1115 exists and is enforced on the chart code the journal carries, so the chart form
 // cannot slip past it again.
-const accountRules = read('src/functions/40-sales-finance.js');
+const accountRules = (read('src/functions/40-sales-finance.js') + read('src/functions/40-shift-finance.js'));
 assert.match(accountRules, /"1115":\{postingRule:"blocked"/, 'Supplier Advances must refuse manual journals');
 assert.match(accountRules, /"1110":\{postingRule:"blocked"/, 'receivable control accounts must refuse manual journals too');
 const manualJournal = read('src/functions/42c-financial-command-controls.js');

@@ -27,6 +27,7 @@ let steps = 0;
 let current = '(start)';
 let sinceStep = [];
 const notices = [];
+const sizeNotices = [];
 let partial = '';
 
 const onLine = line => {
@@ -40,6 +41,9 @@ const onLine = line => {
   sinceStep.push(line);
   if (sinceStep.length > tail) sinceStep.shift();
   if (/^(PENDING|WARN(ING)?\b)/.test(line) && notices.length < 10) notices.push(line);
+  // File-size warnings are repeated after a PASS so they are fixed before a push, not found later on
+  // System Health > Release capacity (Danilo, 24 Dec 2026).
+  if (/^(BUDGET|SECTION SIZE) WARNING: /.test(line) && !sizeNotices.includes(line)) sizeNotices.push(line);
 };
 
 const onData = chunk => {
@@ -65,6 +69,8 @@ child.on('close', (code, signal) => {
   if (exit === 0) {
     console.log(`PASS npm run ${script}: ${steps} steps in ${seconds}s. Full log: ${logPath}`);
     for (const line of notices) console.log(line);
+    if (sizeNotices.length) console.log(`FILE SIZE: ${sizeNotices.length} file(s) to split or trim before pushing:`);
+    for (const line of sizeNotices) console.log(line);
   } else {
     console.log(`FAIL npm run ${script} (exit ${exit}${signal ? `, ${signal}` : ''}) after ${steps} steps in ${seconds}s`);
     console.log(`Last step started: ${current} (the error can come from a later command chained in the same script; see the lines below)`);
