@@ -1,12 +1,12 @@
 import{app,db,auth,callables,ref,set,get,push,update,remove,onValue,onChildAdded,onChildChanged,onChildRemoved,runTransaction,query,orderByChild,equalTo,limitToLast,startAt,endAt,endBefore,loadFirebaseMessaging,sendPasswordResetEmail,updatePassword,reauthenticateWithCredential,EmailAuthProvider}from"./firebase-client.mjs";
 import{createSubscriptionHub}from"./realtime-hub.mjs?v=758";
 import{createHistoryPager}from"./history-pager.mjs";
-import{requestManagerApproval}from"./manager-approval.mjs?v=790";
+import{requestManagerApproval}from"./manager-approval.mjs?v=791";
 import{installPortalAuth}from"./portal-auth.mjs";
 import{createOrderAdmin,shouldAlertOrder}from"./admin-orders.mjs?v=769";
 import{archiveOutcome}from"./order-display.mjs";
-import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=790";
-import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=790";
+import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=791";
+import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=791";
 import{createCustomerRegistry}from"./customer-registry.mjs";
 import{createReservationManager}from"./reservations.mjs";
 import{createAppCustomerSession}from"./app-customer-session.mjs";
@@ -1312,6 +1312,13 @@ window.printOrder = function(orderId) {
       taxAmount=Math.round((taxExclusive?taxBase*taxRate/(100+taxRate):taxBase*taxRate/100)*100)/100;
     }
   }
+  /* Split sales list every saved tender; cash shows the amount applied to the sale, not the notes handed over. References print as last four characters only. */
+  var splitPays=(Array.isArray(o.payments)?o.payments:Object.values(o.payments||{})).filter(Boolean),isSplit=splitPays.length>1;
+  var splitRows=!isSplit?'':splitPays.map(function(p){
+    /* An amended receiving account clears receivingAccountName, so the account inside the saved label is no longer true. */
+    var ref=String(p.ref||'').trim(),label=(p.receivingAccountId&&!p.receivingAccountName&&p.paymentMethod)||p.method||p.paymentMethod||'Payment';
+    return'<tr><td style="padding-left:10px;">'+escHtml(label)+(ref?'<br>Ref: '+(ref.length>4?'****':'')+escHtml(ref.slice(-4)):'')+'</td><td style="text-align:right;vertical-align:top;">'+receiptPeso(p.amount)+'</td></tr>';
+  }).join('');
   var receiptHtml='<!doctype html><html><head><meta charset="UTF-8"/><title>Receipt '+escHtml(dispRef)+'</title><style>*{font-family:monospace;font-size:12px;color:#000;}body{padding:10px;}h2{text-align:center;margin:0 0 2px;}table{width:100%;border-collapse:collapse;}td{padding:2px 0;}hr{border:none;border-top:1px dashed #000;}@media print{button{display:none;}}</style></head><body>'
     +'<h2>Accaza Coffee House</h2><div style="text-align:center;">'+escHtml(addr)+'</div>'
     +(tax&&tax.tin?'<div style="text-align:center;">TIN: '+escHtml(tax.tin)+(tax.branchCode&&tax.branchCode!=='00000'?' / Branch '+escHtml(tax.branchCode):'')+'</div>':'')
@@ -1329,10 +1336,11 @@ window.printOrder = function(orderId) {
     +(tax&&Number(o.total)>=1000?'<tr><td>Buyer TIN (&#8369;1,000+)</td><td style="text-align:right;">________</td></tr>':'')
     +'<tr><td><b>TOTAL</b></td><td style="text-align:right;"><b>'+receiptPeso(o.total)+'</b></td></tr>'
     +'<tr><td>Payment</td><td style="text-align:right;">'+escHtml(o.payment||'-')+'</td></tr>'
+    +splitRows
     +(o.completedOrderCorrection?'<tr><td>Original electronic payment</td><td style="text-align:right;">'+receiptPeso(o.originalPaidTotal)+'</td></tr>'+(Number(o.refundAmount)>0?'<tr><td>Cash refund</td><td style="text-align:right;">-'+receiptPeso(o.refundAmount)+'</td></tr>':''):'')
     +(o.preCompletionCashRefund?'<tr><td>Electronic amount received</td><td style="text-align:right;">'+receiptPeso(o.preCompletionCashRefund.paidAmount)+'</td></tr><tr><td>Cash refund</td><td style="text-align:right;">-'+receiptPeso(o.preCompletionCashRefund.amount)+'</td></tr>':'')
     +(o.platformRef?'<tr><td>Net (after comm.)</td><td style="text-align:right;">'+receiptPeso(o.netPlatform||0)+'</td></tr>':'')
-    +(o.tendered?'<tr><td>Cash</td><td style="text-align:right;">'+receiptPeso(o.tendered)+'</td></tr><tr><td>Change</td><td style="text-align:right;">'+receiptPeso(o.change)+'</td></tr>':'')
+    +(o.tendered?'<tr><td>'+(isSplit?'Cash received':'Cash')+'</td><td style="text-align:right;">'+receiptPeso(o.tendered)+'</td></tr><tr><td>Change</td><td style="text-align:right;">'+receiptPeso(o.change)+'</td></tr>':'')
     +(o.tipRounding?'<tr><td>Tip / kept change</td><td style="text-align:right;">'+receiptPeso(o.tipRounding)+'</td></tr>':'')
     +'</table><hr><div style="text-align:center;">Salamat! Please come again.</div>'
     +(tax?'<div style="text-align:center;font-size:9px;margin-top:4px;">'+(tax.mode==='vat'?(taxExclusive?'All prices are exclusive of VAT; VAT is added on top.':'All prices are VAT-inclusive.'):(taxExclusive?'All prices are exclusive of '+taxRate+'% percentage tax (NON-VAT); tax is added on top.':'All prices are inclusive of '+taxRate+'% percentage tax (NON-VAT).'))+'</div>':'<div style="text-align:center;font-size:9px;margin-top:4px;">This is not an official BIR receipt.</div>')
