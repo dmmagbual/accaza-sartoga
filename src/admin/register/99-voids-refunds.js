@@ -11,8 +11,10 @@ function voidSale(oid){
   // A void posts on the original sale date (owner decision 16 Oct 2026) - the same Manila date the server
   // derives from completedAt/receivedAt/timestamp. o.date is display text ("October 9, 2026"), never a key.
   var saleTs=Number(o.completedAt||o.receivedAt||o.timestamp)||Date.now(),postingDate=window.AccazaDate.key(saleTs);
-  if(String(o.channel||'instore').toLowerCase()==='instore'&&postingDate!==window.AccazaDate.key()&&!confirm('This sale is from '+postingDate+'. Void it only if it was recorded twice or rung again correctly.\n\nTo give a customer money back, press Cancel and use Refund.'))return;
-  var late=String(o.channel||'instore').toLowerCase()==='instore'&&postingDate!==window.AccazaDate.key();
+  // Its drawer was already counted once the shift ends, whatever the date (the café trades 24 hours).
+  var shiftEnded=o.source==='pos'&&!o.registerId&&!!o.shiftId&&!!activeShift&&activeShift.id!==o.shiftId;
+  if(String(o.channel||'instore').toLowerCase()==='instore'&&(postingDate!==window.AccazaDate.key()||shiftEnded)&&!confirm('This sale is from '+postingDate+(shiftEnded?' and its shift has ended':'')+'. Void it only if it was recorded twice or rung again correctly.\n\nTo give a customer money back, press Cancel and use Refund.'))return;
+  var late=String(o.channel||'instore').toLowerCase()==='instore'&&(postingDate!==window.AccazaDate.key()||shiftEnded);
   var fields=[{name:'accountingDate',label:'Posting date (original sale date)',type:'date',required:true,min:postingDate,max:postingDate,value:postingDate,help:'A void always posts on the sale date so Finance Books and Admin net sales agree.'},{name:'reason',label:'Void reason',type:'textarea',required:true,maxLength:300,placeholder:'Explain why this completed sale must be voided'}];
   // Unverified e-payment: only a sale replaced by another order may be voided. An unpaid sale is recorded as not received.
   var unverified=o.paymentPostingMode==='receiving_account'&&(['pending','cashier_verified'].indexOf(o.paymentStatus)>=0||(!!o.paymentCorrection&&!o.managerValidatedAt));

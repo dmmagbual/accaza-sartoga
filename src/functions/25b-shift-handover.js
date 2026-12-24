@@ -175,6 +175,9 @@ exports.manageShiftHandover=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_
   if(action==='review_followup'){
     if(!manager)throw new HttpsError('permission-denied','Only management can review shift close follow-ups.');
     const shiftId=posAssuranceKey(data.shiftId,'Shift ID'),reason=financeText(data.reason,300);if(reason.length<5)throw new HttpsError('invalid-argument','Record what was checked or corrected.');
+    // A Z report that could not be re-issued is re-issued now, before the follow-up can be closed.
+    const open=(await db.ref(`/shiftCloseFollowUps/${shiftId}`).get()).val();
+    if(open&&open.state==='open'&&open.kind==='z_amendment_failed'&&!await amendClosedShiftZ(db,shiftId,actor,{reason,orderId:open.orderId}))throw new HttpsError('failed-precondition','The shift is not closed yet, so its Z report cannot be re-issued.');
     const now=Date.now(),claim=await db.ref(`/shiftCloseFollowUps/${shiftId}`).transaction(row=>row==null?null:row.state==='open'?{...row,state:'reviewed',reviewedAt:now,reviewedBy:actor.uid,reviewReason:reason}:row,undefined,false);
     const row=claim.snapshot.val();if(!row)throw new HttpsError('not-found','That follow-up was not found.');
     await db.ref().update({[`operationalAudit/${now}_shift_close_followup_${shiftId}`]:{action:'review_shift_close_followup',sourceType:'shift',sourceId:shiftId,actorUid:actor.uid,ts:now,reason,kind:row.kind||''}});

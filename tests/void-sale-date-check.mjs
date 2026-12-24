@@ -26,9 +26,9 @@ const built = read('functions/index.js'), adj = (read('src/functions/43g-order-a
 for (const source of [adj, built]) {
   assert.ok(source.includes('originalDate=financeDateFromTimestamp(o.completedAt||o.receivedAt||o.timestamp||now),voidDate=originalDate;'), 'a void posts on the original sale date');
   assert.ok(source.includes('A void posts on the original sale date (${originalDate}) so Finance Books and Admin agree.'), 'a stale client sending another date is refused, never silently re-dated');
-  assert.ok(source.includes('const earlierDay=originalDate!==financeDateFromTimestamp(now);if(String(o.channel||"instore").toLowerCase()==="instore"&&earlierDay)'), 'an earlier-day in-store void is refused: its cash was counted in that shift');
+  assert.ok(source.includes('const earlierDay=originalDate!==financeDateFromTimestamp(now);if(String(o.channel||"instore").toLowerCase()==="instore"&&earlierDay&&!replacedSale)'), 'an earlier-day in-store void is refused: its cash was counted in that shift');
   assert.ok(source.includes('is closed, so this sale cannot be voided on its sale date (${originalDate}). Use Refund instead; a refund posts today.'), 'a sale in a closed month is refused with the Refund route, never posted into the closed month');
-  assert.ok(source.includes('if (earlierDay && (movement.lines||[]).some((line)=>/^asset:(register_cash|cash)/.test(String(line&&line.account||"")))) throw new HttpsError("failed-precondition"'), 'an earlier-day void that would return money (any channel) must be a Refund');
+  assert.ok(source.includes('if (earlierDay && !replacedSale && (movement.lines||[]).some((line)=>/^asset:(register_cash|cash)/.test(String(line&&line.account||"")))) throw new HttpsError("failed-precondition"'), 'an earlier-day void that would return money (any channel) must be a Refund');
   assert.ok(source.includes('data.accountingDate=voidDate;'), 'the approval fingerprint and movement date use the sale date');
   assert.ok(!source.includes('voidDate=financeDate(data.accountingDate)'), 'the void date may no longer come from the client');
 }
@@ -41,7 +41,7 @@ for (const source of [ui, adminBundle]) {
   assert.ok(source.includes("saleTs=Number(o.completedAt||o.receivedAt||o.timestamp)||Date.now(),postingDate=window.AccazaDate.key(saleTs);"), 'the dialog derives the sale date like the server');
   assert.ok(source.includes("min:postingDate,max:postingDate,value:postingDate"), 'the posting date is locked to the sale date');
   assert.ok(!source.includes("String(o.date||'').slice(0,10)"), 'o.date is display text ("October 9, 2026") and must never be sliced into a date');
-  assert.ok(source.includes("so use Refund instead of Void"), 'the dialog explains the in-store rule');
+  assert.ok(source.includes("To give a customer money back, press Cancel and use Refund."), 'the dialog explains the in-store rule');
 }
 const dateWindow = {}; vm.runInNewContext(read('assets/js/shared/business-date.js'), {window: dateWindow, Intl, Date, Object});
 assert.equal(dateWindow.AccazaDate.key(Date.parse('2026-09-30T16:08:28.830Z')), '2026-10-01', 'browser and server agree on the Manila date');

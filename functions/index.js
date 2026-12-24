@@ -3190,7 +3190,7 @@ exports.manageOrderArchive = onCall(
 function shiftVarianceTime(shift,row,fallback){const at=Number(shift&&shift.closeAt)||Number(row&&row.closedAt)||Number(row&&row.ts)||0;return at>0&&at<=fallback?at:fallback;}
 exports.reviewDiscrepancy = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 30, memory: "256MiB"},
-  async (request) => { const custodyClaims = []; try {
+  async (request) => withDiscrepancyShiftLocks(request, async () => { const custodyClaims = []; try {
     const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["discrepancy", "registerOps"]);
     const data = request.data || {}, id = financeKey(data.discrepancyId, "Discrepancy ID"), note = financeText(data.note, 500);
     if (!note) throw new HttpsError("invalid-argument", "A root-cause note is required.");
@@ -3364,7 +3364,7 @@ exports.reviewDiscrepancy = onCall(
     if (!result.committed) throw new HttpsError("aborted", "This discrepancy was reviewed by another manager. Refresh the list.");
     await db.ref().update(Object.assign({}, approval.usedWrites, {[`operationalAudit/${now}_${id}`]: operationalAuditRecord("review_discrepancy", "discrepancy", id, actor, {approvalId: approval.id})}));
     return {discrepancyId: id, reviewedAt: now, duplicate};
-  } finally { await releaseCustodyClaims(custodyClaims); } },
+  } finally { await releaseCustodyClaims(custodyClaims); } }),
 );
 
 // Reviewed discrepancy records are never a dead end. They may be reopened
@@ -5292,6 +5292,9 @@ exports.manageShiftHandover=onCall({region:ORDER_REGION,enforceAppCheck:ENFORCE_
   if(action==='review_followup'){
     if(!manager)throw new HttpsError('permission-denied','Only management can review shift close follow-ups.');
     const shiftId=posAssuranceKey(data.shiftId,'Shift ID'),reason=financeText(data.reason,300);if(reason.length<5)throw new HttpsError('invalid-argument','Record what was checked or corrected.');
+    // A Z report that could not be re-issued is re-issued now, before the follow-up can be closed.
+    const open=(await db.ref(`/shiftCloseFollowUps/${shiftId}`).get()).val();
+    if(open&&open.state==='open'&&open.kind==='z_amendment_failed'&&!await amendClosedShiftZ(db,shiftId,actor,{reason,orderId:open.orderId}))throw new HttpsError('failed-precondition','The shift is not closed yet, so its Z report cannot be re-issued.');
     const now=Date.now(),claim=await db.ref(`/shiftCloseFollowUps/${shiftId}`).transaction(row=>row==null?null:row.state==='open'?{...row,state:'reviewed',reviewedAt:now,reviewedBy:actor.uid,reviewReason:reason}:row,undefined,false);
     const row=claim.snapshot.val();if(!row)throw new HttpsError('not-found','That follow-up was not found.');
     await db.ref().update({[`operationalAudit/${now}_shift_close_followup_${shiftId}`]:{action:'review_shift_close_followup',sourceType:'shift',sourceId:shiftId,actorUid:actor.uid,ts:now,reason,kind:row.kind||''}});
@@ -8194,7 +8197,10 @@ async function postShiftDeclaredTips(db, shiftId, shift, actor, shiftReference) 
   if (!movement) return {skipped: true};
   return commitFinancial(db, `shift_tips_${shiftId}`, movement, actor);
 }
-exports.onShiftCloseFinancial = onValueWritten({ref: "/shifts/{shiftId}/status", region: ORDER_REGION, retry: true}, async (event) => {if (!["closed","handover_pending"].includes(event.data.after.val()) || event.data.before.val() === "closed") return; const db = getDatabase(), id=event.params.shiftId, shift = (await db.ref(`/shifts/${id}`).get()).val() || {}, actor={uid:"server",role:"server"}, occurredAt=Number(shift.closeAt||Date.now()), shiftReference=await ensureShiftReferenceRecord(db,id,shift); const remittable=Financial.money(Math.max(0,Number(shift.cashToSettle)||0)); if (remittable>0) {const label=`${shiftReference} · closed shift cash to settle`,custody=Financial.movement("shift_cash_to_custody","shift",id,[Financial.line("asset:cash_awaiting_deposit",remittable,0,label),Financial.line("asset:register_cash",0,remittable,label)],{occurredAt,actorName:shift.staff||"Register",shiftReference,retainedFloat:Financial.money(shift.actualFloatRetained!=null?shift.actualFloatRetained:shift.retainedFloat)}); await commitFinancial(db,`shift_custody_${id}`,custody,actor,{[`cashCustody/${id}`]:{shiftId:id,shiftReference,...(shift.registerId?{eventName:financeText(shift.eventName,80),registerName:financeText(shift.registerName,80)}:{}),staff:financeText(shift.staff,100),amount:remittable,depositedAmount:0,remaining:remittable,retainedFloat:Financial.money(shift.actualFloatRetained!=null?shift.actualFloatRetained:shift.retainedFloat),floatShortfall:Financial.money(shift.floatShortfall),status:"awaiting_deposit",closedAt:occurredAt,movementId:`shift_custody_${id}`,reference:shiftReference,schemaVersion:4}});} if(shift.status==="handover_pending")return; await postShiftDeclaredTips(db,id,shift,actor,shiftReference); const value = Financial.money(Math.abs(Number(shift.variance) || 0)); if (!(value > 0)) return; const short = Number(shift.variance) < 0, label=`${shiftReference} · ${short?"Cash shortage pending manager reconciliation":"Cash overage pending manager reconciliation"}`, lines = short ? [Financial.line("asset:cash_shortage_pending", value, 0, label), Financial.line("asset:register_cash", 0, value, label)] : [Financial.line("asset:register_cash", value, 0, label), Financial.line("liability:cash_overage_pending", 0, value, label)]; const movement = Financial.movement("shift_cash_variance_pending", "shift", id, lines, {occurredAt,actorName:shift.staff||"Register",shiftReference,status:"pending_manager_reconciliation"}); await commitFinancial(db,`shift_variance_${id}`,movement,actor);});
+// The difference a shift closed with. A later void changes shift.variance, so the entry posted at close
+// (and any backfill of it) always uses this figure and never posts the voided cash a second time.
+function shiftCloseVariance(shift) { return Number(shift && (shift.closeVariance != null ? shift.closeVariance : shift.variance)) || 0; }
+exports.onShiftCloseFinancial = onValueWritten({ref: "/shifts/{shiftId}/status", region: ORDER_REGION, retry: true}, async (event) => {if (!["closed","handover_pending"].includes(event.data.after.val()) || event.data.before.val() === "closed") return; const db = getDatabase(), id=event.params.shiftId, shift = (await db.ref(`/shifts/${id}`).get()).val() || {}, actor={uid:"server",role:"server"}, occurredAt=Number(shift.closeAt||Date.now()), shiftReference=await ensureShiftReferenceRecord(db,id,shift); const remittable=Financial.money(Math.max(0,Number(shift.cashToSettle)||0)); if (remittable>0) {const label=`${shiftReference} · closed shift cash to settle`,custody=Financial.movement("shift_cash_to_custody","shift",id,[Financial.line("asset:cash_awaiting_deposit",remittable,0,label),Financial.line("asset:register_cash",0,remittable,label)],{occurredAt,actorName:shift.staff||"Register",shiftReference,retainedFloat:Financial.money(shift.actualFloatRetained!=null?shift.actualFloatRetained:shift.retainedFloat)}); await commitFinancial(db,`shift_custody_${id}`,custody,actor,{[`cashCustody/${id}`]:{shiftId:id,shiftReference,...(shift.registerId?{eventName:financeText(shift.eventName,80),registerName:financeText(shift.registerName,80)}:{}),staff:financeText(shift.staff,100),amount:remittable,depositedAmount:0,remaining:remittable,retainedFloat:Financial.money(shift.actualFloatRetained!=null?shift.actualFloatRetained:shift.retainedFloat),floatShortfall:Financial.money(shift.floatShortfall),status:"awaiting_deposit",closedAt:occurredAt,movementId:`shift_custody_${id}`,reference:shiftReference,schemaVersion:4}});} if(shift.status==="handover_pending")return; await postShiftDeclaredTips(db,id,shift,actor,shiftReference); const closeVariance = shiftCloseVariance(shift), value = Financial.money(Math.abs(closeVariance)); if (!(value > 0)) return; const short = closeVariance < 0, label=`${shiftReference} · ${short?"Cash shortage pending manager reconciliation":"Cash overage pending manager reconciliation"}`, lines = short ? [Financial.line("asset:cash_shortage_pending", value, 0, label), Financial.line("asset:register_cash", 0, value, label)] : [Financial.line("asset:register_cash", value, 0, label), Financial.line("liability:cash_overage_pending", 0, value, label)]; const movement = Financial.movement("shift_cash_variance_pending", "shift", id, lines, {occurredAt,actorName:shift.staff||"Register",shiftReference,status:"pending_manager_reconciliation"}); await commitFinancial(db,`shift_variance_${id}`,movement,actor);});
 // Undeposited Collection custody-pool claim (AP remediation step 0.5, AP-02).
 // Kept separate from sales-finance entry points to preserve capacity for financial controls.
 // This is a source split only: lock semantics and Firebase access remain unchanged.
@@ -8434,7 +8440,7 @@ exports.onPettyReplenishmentFinancial = onValueWritten(
 async function backfillPettyVoucher(db, id, row) {if (row && row.status === "approved" && !row.conversionMovementId && advanceFundingAccount(row).kind === "undeposited") return withCustodyPool(db, `petty_${id}`, () => backfillPettyVoucherUnlocked(db, id, row)); return backfillPettyVoucherUnlocked(db, id, row);}
 async function backfillPettyVoucherUnlocked(db, id, row) {const value = Financial.money(row && row.amount), actor = {uid: "server", role: "server"}, isAdvance=row&&row.transactionType==="purchase_advance", posting=revolvingFundPosting(row), funding=advanceFundingAccount(row); if (!row || row.status !== "approved" || !(value > 0) || row.conversionMovementId) return; let custodyOut={writes:{},fromCustody:0,shortfall:0,allocations:{}};if(funding.kind==="undeposited"){custodyOut=await poolCustodyOutflow(db,value);if(custodyOut.shortfall>0.009)throw new HttpsError("failed-precondition",`Cash payment ${References.text(row.voucherNo)||"(number pending)"} cannot be posted because ${custodyOut.shortfall.toFixed(2)} is no longer available in Undeposited Collection.`);}const detail={occurredAt:cashPaymentOccurredAt(row),approvedAt:Number(row.approvedAt||0),actorName:row.approvedBy||"Manager",voucherNo:financeText(row.voucherNo,60),category:financeText(row.category,80),payee:financeText(row.recipient||row.requesterName,160),purpose:financeText(row.purpose,300),custodyAllocations:custodyOut.allocations,fundingAccountId:funding.id||"undeposited"},expense = Financial.movement(isAdvance?"revolving_fund_purchase_advance":posting.movementType, "pettyVoucher", id, [Financial.line(isAdvance?`asset:purchase_cash_advance:${id}`:posting.account, value, 0, isAdvance?(row.recipient||"Supplier payment pending allocation"):posting.label), Financial.line(funding.account, 0, value, funding.kind==="undeposited"?"Paid from Undeposited Collection":(funding.kind==="cash_on_hand"?"Paid from Cash on Hand":"Paid from selected cash account"))], detail); await commitFinancial(db, `petty_${id}`, expense, actor, Object.assign({},custodyOut.writes,funding.kind==="undeposited"?{[`pettyCashVouchers/${id}/cashCustodyStatus`]:"allocated",[`pettyCashVouchers/${id}/cashCustodyAllocations`]:custodyOut.allocations,[`pettyCashVouchers/${id}/cashCustodyCheckedAt`]:Date.now()}:{[`pettyCashVouchers/${id}/cashCustodyStatus`]:"not_applicable",[`pettyCashVouchers/${id}/cashCustodyCheckedAt`]:Date.now()})); if (row.voided === true) {const inflow=funding.kind==="undeposited"?poolCustodyInflowRecord(`petty_void_${id}`,value,isAdvance?"Supplier payment voided":"Expense voided",Number(row.voidedAt||Date.now()),`petty_void_${id}`):{};const reversal = Financial.movement(isAdvance?"revolving_fund_purchase_advance_void":posting.movementType+"_void", "pettyVoucher", id, [Financial.line(funding.account, value, 0, funding.kind==="undeposited"?"Returned to Undeposited Collection":"Returned to selected cash account"), Financial.line(isAdvance?`asset:purchase_cash_advance:${id}`:posting.account, 0, value, isAdvance?"Reverse supplier payment":"Reverse "+posting.label)], {occurredAt:Number(row.voidedAt||Date.now()),actorName:"Manager",voucherNo:detail.voucherNo,category:detail.category,payee:detail.payee,purpose:detail.purpose}); await commitFinancial(db, `petty_void_${id}`, reversal, actor, inflow);}}
 async function backfillPettyReplenishment(db, id, row) {const value = Financial.money(row && row.amount); if (!(value > 0)) return; const source = row.source === "register" ? "asset:register_cash" : "equity:owner_capital", movement = Financial.movement("petty_cash_replenishment", "pettyReplenishment", id, [Financial.line("asset:petty_cash", value, 0, "Revolving Fund replenished"), Financial.line(source, 0, value, row.source || "owner")], {occurredAt: Number(row.ts || Date.now()), actorName: row.by || "Admin"}); await commitFinancial(db, `petty_replenish_${id}`, movement, {uid: "server", role: "server"});}
-async function backfillShiftVariance(db, id, shift) {if (!shift || shift.status !== "closed") return; const value = Financial.money(Math.abs(Number(shift.variance) || 0)); if (!(value > 0)) return; const short = Number(shift.variance) < 0, lines = short ? [Financial.line("expense:cash_shortage", value, 0, "Cash shortage"), Financial.line("asset:register_cash", 0, value, "Cash shortage")] : [Financial.line("asset:register_cash", value, 0, "Cash overage"), Financial.line("revenue:cash_overage", 0, value, "Cash overage")]; const movement = Financial.movement("shift_cash_variance", "shift", id, lines, {occurredAt: Number(shift.closeAt || Date.now()), actorName: shift.staff || "Register"}); await commitFinancial(db, `shift_variance_${id}`, movement, {uid: "server", role: "server"});}
+async function backfillShiftVariance(db, id, shift) {if (!shift || shift.status !== "closed") return; const closeVariance = shiftCloseVariance(shift), value = Financial.money(Math.abs(closeVariance)); if (!(value > 0)) return; const short = closeVariance < 0, lines = short ? [Financial.line("expense:cash_shortage", value, 0, "Cash shortage"), Financial.line("asset:register_cash", 0, value, "Cash shortage")] : [Financial.line("asset:register_cash", value, 0, "Cash overage"), Financial.line("revenue:cash_overage", 0, value, "Cash overage")]; const movement = Financial.movement("shift_cash_variance", "shift", id, lines, {occurredAt: Number(shift.closeAt || Date.now()), actorName: shift.staff || "Register"}); await commitFinancial(db, `shift_variance_${id}`, movement, {uid: "server", role: "server"});}
 async function backfillOpeningBalance(db, movementId, sourceType, sourceId, assetAccount, rawAmount, occurredAt, label) {
   const value = Financial.money(rawAmount); if (!value) return {skipped: true}; const absolute = Math.abs(value), lines = value > 0 ? [Financial.line(assetAccount, absolute, 0, label), Financial.line("equity:opening_balance", 0, absolute, label)] : [Financial.line("equity:opening_balance", absolute, 0, label), Financial.line(assetAccount, 0, absolute, label)];
   return commitFinancial(db, movementId, Financial.movement("opening_balance", sourceType, sourceId, lines, {occurredAt: Number(occurredAt || Date.now()), actorName: "3C migration"}), {uid: "server", role: "server"});
@@ -8575,6 +8581,8 @@ function normalizePayableBatchAllocations(raw) {
 exports.postFinancialCommand = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 60, memory: "256MiB"},
   async (request) => observeFinancialOperation(request, "postFinancialCommand", async () => {
+    // A journal linked to a cash difference waits for any review or late void of that same shift.
+    const run = async () => {
     const db = getDatabase(); const data = request.data || {}; const action = financeText(data.action, 40);
     const perms = action.indexOf("inventory_opening_balance") === 0 ? ["purchases", "cashflow"] : action.includes("payable") ? ["payables", "purchases"] : action.includes("receivable") ? ["receivables"] : ["cashflow", "receivables", "payables", "purchases"];
     const actor = await requirePortalPermission(db, request, perms); const commandId = financeKey(data.commandId, "Command ID");
@@ -9066,6 +9074,8 @@ exports.postFinancialCommand = onCall(
     const postingId = movementIdOverride || commandId;
     try {const committed = await commitFinancial(db, postingId, movement, actor, writes);if(depositReferenceClaim&&committed.duplicate)await depositReferenceClaim.ref.update({status:"posted",movementId:commandId,amount:result.amount,date:result.date,postedAt:Date.now()});return Object.assign(result, {movementId: postingId, duplicate: committed.duplicate});}catch(error){if(depositReferenceClaim)await depositReferenceClaim.ref.transaction((current)=>current&&current.token===depositReferenceClaim.token&&current.status==="processing"?null:current);if(payableSettlementClaim)await payableSettlementClaim.ref.transaction((current)=>current&&current.token===payableSettlementClaim.token?null:current);throw error;}
     } finally { for (const set of apClaimSets.slice().sort((a, b) => Number(b.custodyPool === true) - Number(a.custodyPool === true))) { try { await set.release(); } catch (error) { logger.error("Financial command claim release failed", {message: String(error && error.message || error)}); } } }
+    };
+    return request.data && request.data.linkedDiscrepancyId ? withDiscrepancyShiftLocks(request, run, ["cashflow", "receivables", "payables", "purchases"]) : run();
   }),
 );
 
@@ -9902,10 +9912,10 @@ exports.processOrderAdjustment = onCall(
       // The replacement is held too, so two duplicates can never void each other at the same moment.
       const replacementId = financeText(data.replacementOrderId, 160);
       if (!replacementId || replacementId === o.id) await assertReplacedSaleVoid(db, o, data);
-      return withPaymentDecisionLock(db, replacementId, actor, async () => {
+      return withPaymentDecisionLock(db, replacementId, actor, () => withShiftVarianceLocks(db, o.shiftId ? [String(o.shiftId)] : [], actor, async () => {
         replacedSale = await assertReplacedSaleVoid(db, o, data);
         return adjust();
-      });
+      }));
     });
   },
 );
@@ -11490,6 +11500,17 @@ async function assertReplacedSaleVoid(db, order, data) {
 // counted and turned over, so no cash can leave it: the cash the duplicate added to that shift's expected
 // cash becomes part of the shift's own cash difference, for the same manager review. Everything commits
 // with the void. An open shift needs none of this; its expected cash simply follows its sales.
+// One change at a time to a shift's cash difference: a void after close, or the manager's review of it.
+async function withShiftVarianceLocks(db, shiftIds, actor, work) {
+  const [first, ...rest] = [...new Set(shiftIds)].sort();
+  return first ? withPaymentDecisionLock(db, `shiftvar_${first}`.slice(0, 160), actor, () => withShiftVarianceLocks(db, rest, actor, work)) : work();
+}
+async function withDiscrepancyShiftLocks(request, work, perms = ["discrepancy", "registerOps"]) {
+  const db = getDatabase(), actor = await requirePortalPermission(db, request, perms), data = request.data || {}, shiftIds = [];
+  const ids = [data.discrepancyId, data.linkedDiscrepancyId].concat((Array.isArray(data.allocations) ? data.allocations : []).map((row) => row && row.details && row.details.oppositeDiscrepancyId)).map((value) => financeText(value, 160)).filter((value) => /^[A-Za-z0-9_-]+$/.test(value));
+  for (const id of [...new Set(ids)].slice(0, 21)) {const row = (await db.ref(`/discrepancies/${id}`).get()).val(); if (row && row.kind === "cash" && row.shiftId) shiftIds.push(String(row.shiftId));}
+  return withShiftVarianceLocks(db, shiftIds, actor, work);
+}
 async function closedShiftVoid(db, order, movement, approval, replaced, writes, now) {
   if (order.source !== "pos" || String(order.channel || "instore").toLowerCase() !== "instore") throw new HttpsError("failed-precondition", "Only an in-store sale can be voided as replaced.");
   const shiftId = financeKey(order.shiftId, "Shift ID"), shift = (await db.ref(`/shifts/${shiftId}`).get()).val() || {};
@@ -11499,30 +11520,36 @@ async function closedShiftVoid(db, order, movement, approval, replaced, writes, 
   if (order.registerId || Financial.money(order.refundAmount) > 0 || Financial.money(order.tipRounding) > 0) throw new HttpsError("failed-precondition", "A booth, refunded or tipped sale cannot be voided after its shift closed. Use a controlled financial correction.");
   const register = "asset:register_cash", cash = Financial.money(movement.lines.reduce((sum, l) => sum + (l.account === register ? Number(l.credit || 0) - Number(l.debit || 0) : 0), 0));
   const zReport = shift.zReport || {}, before = Financial.money(zReport.postedVariance != null ? zReport.postedVariance : shift.variance), after = Financial.money(before + cash);
+  if (Math.abs(Financial.money(zReport.variance != null ? zReport.variance : shift.variance) - before) > 0.009) throw new HttpsError("failed-precondition", "This shift's Z report changed after it closed. Settle that change in Discrepancies before voiding.");
+  const closeVariance = Financial.money(shiftCloseVariance(shift)), posted = (await db.ref(`/financialMovements/shift_variance_${shiftId}`).get()).val(), followUp = (await db.ref(`/shiftCloseFollowUps/${shiftId}`).get()).val();
+  if (followUp && followUp.state === "open") throw new HttpsError("failed-precondition", "This shift has an open close follow-up. Finish it in Shift handovers before voiding.");
+  if (posted ? posted.type !== "shift_cash_variance_pending" || Math.abs(Financial.totals(posted.lines || []).debit - Math.abs(closeVariance)) > 0.009 : !!closeVariance) throw new HttpsError("failed-precondition", "This shift's cash difference in Finance Books does not match its close. Use a controlled financial correction.");
   if (!cash) return {shiftId, cash, before, after};
   const closeAt = Number(shift.closeAt) || 0, DAY = 86400000, near = (await db.ref("/discrepancies").orderByChild("ts").startAt(closeAt - DAY).endAt(closeAt + DAY).get()).val() || {};
   const cases = Object.keys(near).filter((key) => near[key] && near[key].kind === "cash" && near[key].shiftId === shiftId);
   if (cases.length > 1 || (before && !cases.length) || (cases.length && Math.abs(Financial.money(near[cases[0]].variance) - before) > 0.009)) throw new HttpsError("failed-precondition", "This shift's cash difference record does not match its Z report. Check Discrepancies before voiding.");
-  if (cases.length && (near[cases[0]].status === "reviewed" || Object.keys(near[cases[0]].resolutionAllocations || {}).length)) throw new HttpsError("failed-precondition", "This shift's cash difference was already reviewed. Reopen that review, void this sale, then review the new difference.");
+  if (cases.length && (near[cases[0]].status === "reviewed" || Object.keys(near[cases[0]].resolutionAllocations || {}).length)) throw new HttpsError("failed-precondition", "This shift's cash difference was already reviewed. Reverse its linked treatment and reopen it in Discrepancies, then void this sale.");
   const label = `${durableShiftReference(shift, shiftId)} · cash of voided duplicate ${order.id}`, side = (account, value) => value > 0 ? Financial.line(account, value, 0, label) : Financial.line(account, 0, -value, label);
   // Debit balance of each holding account for a difference: a shortage is an asset, an overage a liability.
   const shortage = Financial.money(Math.max(0, -after) - Math.max(0, -before)), overage = Financial.money(Math.max(0, before) - Math.max(0, after));
   movement.lines = movement.lines.filter((l) => l.account !== register).concat([["asset:cash_shortage_pending", shortage], ["liability:cash_overage_pending", overage]].filter((row) => row[1]).map((row) => side(row[0], row[1])));
   Financial.assertBalanced(movement.lines);
-  const expected = Financial.money((zReport.expectedCash != null ? zReport.expectedCash : shift.expectedCash) - cash), key = cases[0] || `disc_void_${financeKey(order.id, "Order ID")}`, old = near[key] || {};
+  const expected = Financial.money((shift.expectedCash != null ? shift.expectedCash : zReport.expectedCash) - cash), key = cases[0] || `disc_void_${financeKey(order.id, "Order ID")}`, old = near[key] || {};
   const row = {actual: Financial.money(shift.countedCash), expected, value: Math.abs(after), variance: after, type: after < 0 ? "shortage" : "overage", voidedDuplicate: {orderId: order.id, replacementOrderId: replaced.replacementId, cash, varianceBefore: before, at: now}};
   if (!cases.length) Object.assign(row, {kind: "cash", ts: closeAt, shiftId, shiftReference: durableShiftReference(shift, shiftId), staff: financeText(shift.staff, 100), overTolerance: true, pendingMovementId: `void_${order.id}`});
-  Object.assign(row, after ? {status: old.status || "open", financialStatus: "pending_manager_reconciliation"} : {status: "reviewed", financialStatus: "resolved_by_void", reviewedAt: now, note: `Explained by voided duplicate ${order.id}`});
+  Object.assign(row, after ? {status: old.status || "open", financialStatus: "pending_manager_reconciliation"} : {status: "reviewed", financialStatus: "resolved_by_void", reviewedAt: now, resolutionMovementId: `void_${order.id}`, note: `Explained by voided duplicate ${order.id}`});
   Object.keys(row).forEach((field) => { writes[`discrepancies/${key}/${field}`] = row[field]; });
-  Object.assign(writes, {[`shifts/${shiftId}/variance`]: after, [`shifts/${shiftId}/expectedCash`]: expected, [`shifts/${shiftId}/varianceStatus`]: after ? "pending_manager_reconciliation" : "reconciled", [`shifts/${shiftId}/zReport/postedVariance`]: after, [`shifts/${shiftId}/zReport/varianceStatus`]: after ? "pending_manager_reconciliation" : "reconciled"});
+  // Saved with the void and cleared once the Z report is re-issued, so an interruption is never silent.
+  writes[`shiftCloseFollowUps/${shiftId}`] = {shiftId, shiftReference: durableShiftReference(shift, shiftId), staff: financeText(shift.staff, 100), kind: "z_amendment_failed", at: now, closedAt: closeAt, orderId: order.id, error: "The Z report still has to be re-issued after a voided duplicate.", state: "open", schemaVersion: 1};
+  Object.assign(writes, {[`shifts/${shiftId}/closeVariance`]: closeVariance, [`shifts/${shiftId}/variance`]: after, [`shifts/${shiftId}/expectedCash`]: expected, [`shifts/${shiftId}/varianceStatus`]: after ? "pending_manager_reconciliation" : "reconciled", [`shifts/${shiftId}/zReport/postedVariance`]: after, [`shifts/${shiftId}/zReport/varianceStatus`]: after ? "pending_manager_reconciliation" : "reconciled"});
   return {shiftId, cash, before, after};
 }
 async function reissueClosedShiftZ(db, order, closed, actor, reason) {
-  try { await amendClosedShiftZ(db, closed.shiftId, actor, {reason: `Duplicate ${order.id} voided: ${reason}`, orderId: order.id}); }
-  catch (error) {
-    console.warn("Z report not re-issued after a late void", order.id, error && error.message);
-    await db.ref(`/shiftCloseFollowUps/${closed.shiftId}`).update({shiftId: closed.shiftId, kind: "z_amendment_failed", at: Date.now(), orderId: order.id, state: "open", schemaVersion: 1}).catch(() => null);
-  }
+  try {
+    const ref = db.ref(`/shiftCloseFollowUps/${closed.shiftId}`), done = await amendClosedShiftZ(db, closed.shiftId, actor, {reason: `Duplicate ${order.id} voided: ${reason}`, orderId: order.id}), row = (await ref.get()).val();
+    // Only its own reminder is cleared; a difference the re-issue found stays open.
+    if (done && row && row.kind === "z_amendment_failed" && row.orderId === order.id) await ref.set(null);
+  } catch (error) { console.warn("Z report not re-issued after a late void", order.id, error && error.message); }
 }
 
 exports.ensureFinancialLedger = onCall(

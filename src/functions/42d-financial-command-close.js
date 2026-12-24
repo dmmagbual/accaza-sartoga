@@ -192,5 +192,7 @@
     const postingId = movementIdOverride || commandId;
     try {const committed = await commitFinancial(db, postingId, movement, actor, writes);if(depositReferenceClaim&&committed.duplicate)await depositReferenceClaim.ref.update({status:"posted",movementId:commandId,amount:result.amount,date:result.date,postedAt:Date.now()});return Object.assign(result, {movementId: postingId, duplicate: committed.duplicate});}catch(error){if(depositReferenceClaim)await depositReferenceClaim.ref.transaction((current)=>current&&current.token===depositReferenceClaim.token&&current.status==="processing"?null:current);if(payableSettlementClaim)await payableSettlementClaim.ref.transaction((current)=>current&&current.token===payableSettlementClaim.token?null:current);throw error;}
     } finally { for (const set of apClaimSets.slice().sort((a, b) => Number(b.custodyPool === true) - Number(a.custodyPool === true))) { try { await set.release(); } catch (error) { logger.error("Financial command claim release failed", {message: String(error && error.message || error)}); } } }
+    };
+    return request.data && request.data.linkedDiscrepancyId ? withDiscrepancyShiftLocks(request, run, ["cashflow", "receivables", "payables", "purchases"]) : run();
   }),
 );

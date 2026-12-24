@@ -199,7 +199,7 @@ has('22-close-controls.js', 'await claimCustodyPool(db, movementId, custodyClaim
 has('22-close-controls.js', '} finally { await releaseCustodyClaims(custodyClaims); }', 'The missing-posting repair must release the custody claim.');
 has('21-review-discrepancy.js', 'if(!countCustody.rows)await claimCustodyPool(db,`review_discrepancy_${id}`,custodyClaims);', 'A recount correction must claim before changing an existing custody row.');
 has('21-review-discrepancy.js', 'await claimCustodyPool(db,`review_discrepancy_${id}`,custodyClaims);const custodyRows=await custodyRowsForShift', 'Recovered cash added to an existing custody row must claim first.');
-has('21-review-discrepancy.js', '} finally { await releaseCustodyClaims(custodyClaims); } },', 'reviewDiscrepancy must release the custody claim.');
+has('21-review-discrepancy.js', '} finally { await releaseCustodyClaims(custodyClaims); } }),', 'reviewDiscrepancy must release the custody claim.');
 has('41-expense-assets.js', 'async (event) => pettyVoucherFinancialLocked(event),', 'The cash-payment approval trigger must go through the custody claim.');
 has('41-expense-assets.js', 'return withCustodyPool(getDatabase(), `petty_${event.params.voucherId}`, () => pettyVoucherFinancialEvent(event));', 'An approved Undeposited Collection cash payment must post under the custody claim.');
 has('41-expense-assets.js', 'return withCustodyPool(db,`petty_${id}`,()=>postControlledPettyVoucherUnlocked(db,id,before,after,actor));', 'Controlled cash payments must post under the custody claim.');

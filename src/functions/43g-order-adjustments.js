@@ -330,10 +330,10 @@ exports.processOrderAdjustment = onCall(
       // The replacement is held too, so two duplicates can never void each other at the same moment.
       const replacementId = financeText(data.replacementOrderId, 160);
       if (!replacementId || replacementId === o.id) await assertReplacedSaleVoid(db, o, data);
-      return withPaymentDecisionLock(db, replacementId, actor, async () => {
+      return withPaymentDecisionLock(db, replacementId, actor, () => withShiftVarianceLocks(db, o.shiftId ? [String(o.shiftId)] : [], actor, async () => {
         replacedSale = await assertReplacedSaleVoid(db, o, data);
         return adjust();
-      });
+      }));
     });
   },
 );
