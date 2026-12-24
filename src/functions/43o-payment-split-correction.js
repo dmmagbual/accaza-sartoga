@@ -138,8 +138,64 @@ async function assertReplacedSaleVoid(db, order, data) {
   const replacement = (await db.ref(`/orders/${id}`).get()).val();
   if (!replacement || replacement.voided === true || replacement.unpaidSale || replacement.source !== "pos" || String(replacement.channel || "instore").toLowerCase() !== "instore" || replacement.status !== "Completed" || !(Financial.money(replacement.total) - Financial.money(replacement.refundAmount) > 0)) throw new HttpsError("failed-precondition", `${replacementId} is not another current, completed POS sale. Check the order number that replaces this one.`);
   if (replacement.replacesOrderId && replacement.replacesOrderId !== order.id) throw new HttpsError("failed-precondition", `${replacementId} already replaces another voided sale.`);
-  if (financeDateFromTimestamp(Number(replacement.completedAt || replacement.timestamp)) !== financeDateFromTimestamp(Number(order.completedAt || order.timestamp))) throw new HttpsError("failed-precondition", `${replacementId} is from a different day.`);
+  // The café trades around the clock: one shift can cross midnight.
+  if (replacement.shiftId !== order.shiftId && financeDateFromTimestamp(Number(replacement.completedAt || replacement.timestamp)) !== financeDateFromTimestamp(Number(order.completedAt || order.timestamp))) throw new HttpsError("failed-precondition", `${replacementId} is from a different day.`);
   if (!financeText(data.reason, 300).includes(id)) throw new HttpsError("invalid-argument", "The void reason must name the replacement order.");
   const pending = (await db.ref(`/financialApprovals/${financeKey(data.approvalId, "Privileged approval")}`).get()).val() || {}, verifier = await paymentVerifierCheck(db, order, pending.approvedBy, pending.approvedRole);
   return {cause, causeLabel: REPLACED_SALE_VOID_CAUSES[cause], replacementId: id, selfCheck: verifier.selfCheck};
+}
+// Voiding a replaced sale after its shift closed (Danilo, 24 Dec 2026, POS-0699UZ). The drawer was already
+// counted and turned over, so no cash can leave it: the cash the duplicate added to that shift's expected
+// cash becomes part of the shift's own cash difference, for the same manager review. Everything commits
+// with the void. An open shift needs none of this; its expected cash simply follows its sales.
+// One change at a time to a shift's cash difference: a void after close, or the manager's review of it.
+async function withShiftVarianceLocks(db, shiftIds, actor, work) {
+  const [first, ...rest] = [...new Set(shiftIds)].sort();
+  return first ? withPaymentDecisionLock(db, `shiftvar_${first}`.slice(0, 160), actor, () => withShiftVarianceLocks(db, rest, actor, work)) : work();
+}
+async function withDiscrepancyShiftLocks(request, work, perms = ["discrepancy", "registerOps"]) {
+  const db = getDatabase(), actor = await requirePortalPermission(db, request, perms), data = request.data || {}, shiftIds = [];
+  const ids = [data.discrepancyId, data.linkedDiscrepancyId].concat((Array.isArray(data.allocations) ? data.allocations : []).map((row) => row && row.details && row.details.oppositeDiscrepancyId)).map((value) => financeText(value, 160)).filter((value) => /^[A-Za-z0-9_-]+$/.test(value));
+  for (const id of [...new Set(ids)].slice(0, 21)) {const row = (await db.ref(`/discrepancies/${id}`).get()).val(); if (row && row.kind === "cash" && row.shiftId) shiftIds.push(String(row.shiftId));}
+  return withShiftVarianceLocks(db, shiftIds, actor, work);
+}
+async function closedShiftVoid(db, order, movement, approval, replaced, writes, now) {
+  if (order.source !== "pos" || String(order.channel || "instore").toLowerCase() !== "instore") throw new HttpsError("failed-precondition", "Only an in-store sale can be voided as replaced.");
+  const shiftId = financeKey(order.shiftId, "Shift ID"), shift = (await db.ref(`/shifts/${shiftId}`).get()).val() || {};
+  if (shift.status === "handover_pending") throw new HttpsError("failed-precondition", "This sale's shift is still being closed. Try again when its Z report is final.");
+  if (shift.status !== "closed") return null;
+  if (!PAYMENT_CORRECTION_ROLES.has(String(approval.record.approvedRole || "").toLowerCase())) throw new HttpsError("permission-denied", "Only an admin or the owner can void a sale after its shift closed.");
+  if (order.registerId || Financial.money(order.refundAmount) > 0 || Financial.money(order.tipRounding) > 0) throw new HttpsError("failed-precondition", "A booth, refunded or tipped sale cannot be voided after its shift closed. Use a controlled financial correction.");
+  const register = "asset:register_cash", cash = Financial.money(movement.lines.reduce((sum, l) => sum + (l.account === register ? Number(l.credit || 0) - Number(l.debit || 0) : 0), 0));
+  const zReport = shift.zReport || {}, before = Financial.money(zReport.postedVariance != null ? zReport.postedVariance : shift.variance), after = Financial.money(before + cash);
+  if (Math.abs(Financial.money(zReport.variance != null ? zReport.variance : shift.variance) - before) > 0.009) throw new HttpsError("failed-precondition", "This shift's Z report changed after it closed. Settle that change in Discrepancies before voiding.");
+  const closeVariance = Financial.money(shiftCloseVariance(shift)), posted = (await db.ref(`/financialMovements/shift_variance_${shiftId}`).get()).val(), followUp = (await db.ref(`/shiftCloseFollowUps/${shiftId}`).get()).val();
+  if (followUp && followUp.state === "open") throw new HttpsError("failed-precondition", "This shift has an open close follow-up. Finish it in Shift handovers before voiding.");
+  if (posted ? posted.type !== "shift_cash_variance_pending" || Math.abs(Financial.totals(posted.lines || []).debit - Math.abs(closeVariance)) > 0.009 : !!closeVariance) throw new HttpsError("failed-precondition", "This shift's cash difference in Finance Books does not match its close. Use a controlled financial correction.");
+  if (!cash) return {shiftId, cash, before, after};
+  const closeAt = Number(shift.closeAt) || 0, DAY = 86400000, near = (await db.ref("/discrepancies").orderByChild("ts").startAt(closeAt - DAY).endAt(closeAt + DAY).get()).val() || {};
+  const cases = Object.keys(near).filter((key) => near[key] && near[key].kind === "cash" && near[key].shiftId === shiftId);
+  if (cases.length > 1 || (before && !cases.length) || (cases.length && Math.abs(Financial.money(near[cases[0]].variance) - before) > 0.009)) throw new HttpsError("failed-precondition", "This shift's cash difference record does not match its Z report. Check Discrepancies before voiding.");
+  if (cases.length && (near[cases[0]].status === "reviewed" || Object.keys(near[cases[0]].resolutionAllocations || {}).length)) throw new HttpsError("failed-precondition", "This shift's cash difference was already reviewed. Reverse its linked treatment and reopen it in Discrepancies, then void this sale.");
+  const label = `${durableShiftReference(shift, shiftId)} · cash of voided duplicate ${order.id}`, side = (account, value) => value > 0 ? Financial.line(account, value, 0, label) : Financial.line(account, 0, -value, label);
+  // Debit balance of each holding account for a difference: a shortage is an asset, an overage a liability.
+  const shortage = Financial.money(Math.max(0, -after) - Math.max(0, -before)), overage = Financial.money(Math.max(0, before) - Math.max(0, after));
+  movement.lines = movement.lines.filter((l) => l.account !== register).concat([["asset:cash_shortage_pending", shortage], ["liability:cash_overage_pending", overage]].filter((row) => row[1]).map((row) => side(row[0], row[1])));
+  Financial.assertBalanced(movement.lines);
+  const expected = Financial.money((shift.expectedCash != null ? shift.expectedCash : zReport.expectedCash) - cash), key = cases[0] || `disc_void_${financeKey(order.id, "Order ID")}`, old = near[key] || {};
+  const row = {actual: Financial.money(shift.countedCash), expected, value: Math.abs(after), variance: after, type: after < 0 ? "shortage" : "overage", voidedDuplicate: {orderId: order.id, replacementOrderId: replaced.replacementId, cash, varianceBefore: before, at: now}};
+  if (!cases.length) Object.assign(row, {kind: "cash", ts: closeAt, shiftId, shiftReference: durableShiftReference(shift, shiftId), staff: financeText(shift.staff, 100), overTolerance: true, pendingMovementId: `void_${order.id}`});
+  Object.assign(row, after ? {status: old.status || "open", financialStatus: "pending_manager_reconciliation"} : {status: "reviewed", financialStatus: "resolved_by_void", reviewedAt: now, resolutionMovementId: `void_${order.id}`, note: `Explained by voided duplicate ${order.id}`});
+  Object.keys(row).forEach((field) => { writes[`discrepancies/${key}/${field}`] = row[field]; });
+  // Saved with the void and cleared once the Z report is re-issued, so an interruption is never silent.
+  writes[`shiftCloseFollowUps/${shiftId}`] = {shiftId, shiftReference: durableShiftReference(shift, shiftId), staff: financeText(shift.staff, 100), kind: "z_amendment_failed", at: now, closedAt: closeAt, orderId: order.id, error: "The Z report still has to be re-issued after a voided duplicate.", state: "open", schemaVersion: 1};
+  Object.assign(writes, {[`shifts/${shiftId}/closeVariance`]: closeVariance, [`shifts/${shiftId}/variance`]: after, [`shifts/${shiftId}/expectedCash`]: expected, [`shifts/${shiftId}/varianceStatus`]: after ? "pending_manager_reconciliation" : "reconciled", [`shifts/${shiftId}/zReport/postedVariance`]: after, [`shifts/${shiftId}/zReport/varianceStatus`]: after ? "pending_manager_reconciliation" : "reconciled"});
+  return {shiftId, cash, before, after};
+}
+async function reissueClosedShiftZ(db, order, closed, actor, reason) {
+  try {
+    const ref = db.ref(`/shiftCloseFollowUps/${closed.shiftId}`), done = await amendClosedShiftZ(db, closed.shiftId, actor, {reason: `Duplicate ${order.id} voided: ${reason}`, orderId: order.id}), row = (await ref.get()).val();
+    // Only its own reminder is cleared; a difference the re-issue found stays open.
+    if (done && row && row.kind === "z_amendment_failed" && row.orderId === order.id) await ref.set(null);
+  } catch (error) { console.warn("Z report not re-issued after a late void", order.id, error && error.message); }
 }

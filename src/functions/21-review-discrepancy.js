@@ -4,7 +4,7 @@
 function shiftVarianceTime(shift,row,fallback){const at=Number(shift&&shift.closeAt)||Number(row&&row.closedAt)||Number(row&&row.ts)||0;return at>0&&at<=fallback?at:fallback;}
 exports.reviewDiscrepancy = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 30, memory: "256MiB"},
-  async (request) => { const custodyClaims = []; try {
+  async (request) => withDiscrepancyShiftLocks(request, async () => { const custodyClaims = []; try {
     const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["discrepancy", "registerOps"]);
     const data = request.data || {}, id = financeKey(data.discrepancyId, "Discrepancy ID"), note = financeText(data.note, 500);
     if (!note) throw new HttpsError("invalid-argument", "A root-cause note is required.");
@@ -178,7 +178,7 @@ exports.reviewDiscrepancy = onCall(
     if (!result.committed) throw new HttpsError("aborted", "This discrepancy was reviewed by another manager. Refresh the list.");
     await db.ref().update(Object.assign({}, approval.usedWrites, {[`operationalAudit/${now}_${id}`]: operationalAuditRecord("review_discrepancy", "discrepancy", id, actor, {approvalId: approval.id})}));
     return {discrepancyId: id, reviewedAt: now, duplicate};
-  } finally { await releaseCustodyClaims(custodyClaims); } },
+  } finally { await releaseCustodyClaims(custodyClaims); } }),
 );
 
 // Reviewed discrepancy records are never a dead end. They may be reopened

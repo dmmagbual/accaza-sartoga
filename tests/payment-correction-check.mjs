@@ -20,7 +20,7 @@ const db = createFakeDatabase({
   cfAccounts: {gcash: {name: 'G-Cash', type: 'ewallet'}, maya: {name: 'Maya', type: 'ewallet'}, bdo: {name: 'BDO', type: 'bank'}, off: {name: 'Old', type: 'bank', active: false}},
   posSettings: {payMethods: [{name: 'Cash', cash: true}, {name: 'E-Wallet', accountIds: ['gcash', 'maya'], verificationPolicy: 'cashier_manager'}, {name: 'Bank Transfer', accountIds: ['bdo', 'off'], verificationPolicy: 'manager_only'}]},
   shifts: {'SH-A': {id: 'SH-A', status: 'open', accountUid: 'till_uid', openAt: SALE_AT - 3600000}}, posActiveShift: {id: 'SH-A', status: 'open'},
-  orders: Object.fromEntries([...ids.map((id) => [id, sale(id)]), ['BOOTH', sale('BOOTH', {registerId: 'r1'})], ['OLDDAY', sale('OLDDAY', {completedAt: SALE_AT - 86400000, timestamp: SALE_AT - 86400000})]]),
+  orders: Object.fromEntries([...ids.map((id) => [id, sale(id)]), ['BOOTH', sale('BOOTH', {registerId: 'r1'})], ['OLDDAY', sale('OLDDAY', {shiftId: 'SH-OLD', completedAt: SALE_AT - 86400000, timestamp: SALE_AT - 86400000})]]),
 });
 const tokens = {}, realWriteSafety = require('../functions/lib/write-safety.js');
 const writeSafety = {...realWriteSafety, safeAtomicUpdate: async (database, writes) => { if (beforeCommit) await beforeCommit(); return realWriteSafety.safeAtomicUpdate(database, structuredClone(writes)); }};
