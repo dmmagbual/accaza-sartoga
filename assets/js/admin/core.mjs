@@ -1,12 +1,12 @@
 import{app,db,auth,callables,ref,set,get,push,update,remove,onValue,onChildAdded,onChildChanged,onChildRemoved,runTransaction,query,orderByChild,equalTo,limitToLast,startAt,endAt,endBefore,loadFirebaseMessaging,sendPasswordResetEmail,updatePassword,reauthenticateWithCredential,EmailAuthProvider}from"./firebase-client.mjs";
-import{createSubscriptionHub}from"./realtime-hub.mjs?v=758";
+import{createSubscriptionHub}from"./realtime-hub.mjs?v=797";
 import{createHistoryPager}from"./history-pager.mjs";
-import{requestManagerApproval}from"./manager-approval.mjs?v=796";
+import{requestManagerApproval}from"./manager-approval.mjs?v=797";
 import{installPortalAuth}from"./portal-auth.mjs";
-import{createOrderAdmin,shouldAlertOrder}from"./admin-orders.mjs?v=769";
+import{createOrderAdmin,shouldAlertOrder}from"./admin-orders.mjs?v=797";
 import{archiveOutcome}from"./order-display.mjs";
-import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=796";
-import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=796";
+import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=797";
+import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=797";
 import{createCustomerRegistry}from"./customer-registry.mjs";
 import{createReservationManager}from"./reservations.mjs";
 import{createAppCustomerSession}from"./app-customer-session.mjs";
@@ -753,6 +753,14 @@ window.removeProof=function(e){e.stopPropagation();document.getElementById('paym
 const customerRegistry=createCustomerRegistry({subscriptionHub:subscriptionHub,getOrders:function(){return adminOrdersMap;},getArchivedOrders:function(){return archivedOrdersMap;},escape:escHtml,isPortalActive:function(){return adminLoggedIn||staffLoggedIn;}});
 const renderAppCustomers=customerRegistry.renderAppCustomers;
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',appCustomerSession.init);else appCustomerSession.init();
+// Confirmation messages. Only the customer site defined this, so every Admin and POS toast was silent.
+window.accazaToast=function(message,type){
+  var wrap=document.getElementById('toastWrap');
+  if(!wrap){wrap=document.createElement('div');wrap.id='toastWrap';wrap.setAttribute('role','status');wrap.setAttribute('aria-live','polite');document.body.appendChild(wrap);}
+  var text=String(message==null?'':message);if(Array.from(wrap.children).some(function(row){return row.textContent===text;}))return;
+  var row=document.createElement('div');row.className='toast'+(type==='ok'||type==='err'?' '+type:'');row.textContent=text;wrap.appendChild(row);
+  setTimeout(function(){row.remove();},4000);
+};
 window.notifyCustomer=function(oid){
   var o=adminOrdersMap[oid]; if(!o)return;
   var first=((o.name||'').trim().split(' ')[0])||'there';

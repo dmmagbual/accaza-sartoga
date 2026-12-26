@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-var pkgMap={};
+var pkgMap={},pkgReady=false,pickerWaiting=false;
 function A(){return window.__accaza;}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function peso(n){n=Number(n)||0;return '₱'+n.toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});}
@@ -15,7 +15,7 @@ function hasSizes(it){return it.priceM&&it.priceL;}
 function itemPrice(it,size){if(size==='L'&&it.priceL)return Number(it.priceL)||0;if(size==='M'&&it.priceM)return Number(it.priceM)||0;if(size==='S')return Number(it.priceS)||0;return Number(it.priceM||it.priceS)||0;}
 
 var tries=0,iv=setInterval(function(){if(window.__accaza){clearInterval(iv);init();}else if(++tries>150)clearInterval(iv);},100);
-function init(){var a=A();a.subscribe('packages',function(s){pkgMap=s.val()||{};if(isTab('packages'))renderPackages();});ensurePickerModal();}
+function init(){var a=A();a.subscribe('packages',function(s){pkgMap=s.val()||{};pkgReady=true;if(isTab('packages'))renderPackages();if(pickerWaiting){pickerWaiting=false;if(document.getElementById('pkgMask').classList.contains('show'))window.__openPackagePicker();}});ensurePickerModal();}
 window.__accazaRegisterModule('packages',function(name){ if(name==='packages')renderPackages(); });
 
 /* ---------- management ---------- */
@@ -78,6 +78,7 @@ window.__openPackagePicker=function(){
   var active=Object.keys(pkgMap).map(function(k){return Object.assign({id:k},pkgMap[k]);});
   var body=document.getElementById('pkgBody');
   document.getElementById('pkgTitle').textContent='Choose a package / promo';
+  if(!pkgReady){pickerWaiting=true;body.innerHTML='<p class="az-note">Loading packages…</p>';document.getElementById('pkgMask').classList.add('show');return;}
   if(!active.length){body.innerHTML='<p class="az-note">No packages set up yet. Add them in the Packages tab.</p>';document.getElementById('pkgMask').classList.add('show');return;}
   body.innerHTML=active.map(function(pk){var deal=pk.type==='promo'?('Buy '+pk.qty+' + '+(pk.freeQty||0)+' free'):(pk.qty+' items'+(pk.discType==='fixed'?' · ₱'+pk.discValue+' off':pk.discType==='percent'?' · '+pk.discValue+'% off':''));return '<button class="pz-item" style="width:100%;margin-bottom:0.5rem;" data-pk="'+esc(pk.id)+'"><div class="n">'+esc(pk.name)+'</div><div class="p">'+esc(deal)+' · from '+esc(catLabel(pk.eligibleCat))+'</div></button>';}).join('');
   body.querySelectorAll('[data-pk]').forEach(function(b){b.onclick=function(){openPicker(b.getAttribute('data-pk'));};});

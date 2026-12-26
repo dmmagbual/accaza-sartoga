@@ -127,7 +127,7 @@
     "test:reversal-posting-date": "node tests/reversal-posting-date-check.mjs",
     "test:restore-point": "node tests/restore-point-tooling-check.mjs",
     "test:supplier-payable-partial": "node tests/supplier-payable-partial-payment-check.mjs",
-    "test:payment-correction": "node tests/payment-correction-check.mjs && node tests/late-duplicate-void-check.mjs",
+    "test:payment-correction": "node tests/payment-correction-check.mjs && node tests/late-duplicate-void-check.mjs && node tests/admin-order-buttons-check.mjs",
     "test:payment-routing": "node tests/payment-routing-guidance-check.mjs",
     "test:payment-method-grouping": "node tests/payment-method-grouping-check.mjs",
     "test:payment-routing-consistency": "node tests/payment-routing-consistency-check.mjs",
