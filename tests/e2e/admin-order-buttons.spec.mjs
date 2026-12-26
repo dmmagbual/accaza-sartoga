@@ -9,6 +9,7 @@ async function open(page,{delay=0,fail=''}={}){
     const now=Date.now(),base={source:'pos',status:'Completed',shiftId:'SH-1',staff:'Allen',date:'today',time:'now',items:'Latte x1',completedAt:now,timestamp:now,total:763};
     const orders={
       'GF-1':{...base,id:'GF-1',channel:'grabfood',payment:'GrabFood',name:'Grab customer',settlementStatus:'unsettled'},
+      'GF-2':{...base,id:'GF-2',channel:'grabfood',payment:'GrabFood',name:'Settled customer',settlementStatus:'settled',payoutId:'P1'},
       'CASH-1':{...base,id:'CASH-1',channel:'instore',payment:'Cash',name:'Cash customer',payments:[{method:'Cash',amount:763}],inventoryDeducted:true},
       'POS-1':{...base,id:'POS-1',channel:'instore',payment:'BDO',name:'Bank customer',paymentStatus:'pending',paymentPostingMode:'receiving_account',payments:[{method:'BDO',amount:763,ref:'R-9',receivingAccountId:'bdo',receivingAccountName:'BDO Savings'}]}};
     const data={activeOrders:orders,posActiveShift:{id:'SH-1',status:'open',staff:'Allen',drawer:{b1000:1,b500:2,b200:2,b100:5,b50:2,p20:5,c10:5,c5:5,c1:10}},posSettings:{denomTracking:true,payMethods:[{name:'BDO',verificationPolicy:'manager_only'}]},cfAccounts:{bdo:{name:'BDO Savings',type:'bank',active:true}},'orders/POS-1':orders['POS-1']};
@@ -50,6 +51,13 @@ test('Refund opens straight from Orders',async({page})=>{
   await expect.poll(()=>page.evaluate(()=>window.calls.filter(c=>c.action==='refund'))).toMatchObject([{orderId:'CASH-1',amount:763,restock:true,refundPayments:[{method:'Cash',amount:763}]}]);
   // POS settings were not loaded by this tab: without them the drawer's notes and coins would be left unchanged.
   await expect.poll(()=>page.evaluate(()=>window.calls.some(c=>c[0]==='drawer'&&c[1]==='shifts/SH-1/drawer'))).toBe(true);
+});
+
+test('a settled platform order explains why before any form opens',async({page})=>{
+  const said=[];page.on('dialog',async d=>{await new Promise(done=>setTimeout(done,400));await d.accept();said.push(d.message());});
+  await open(page);
+  for(const action of ['void','refund']){await page.locator(`[data-${action}="GF-2"]`).click();await expect.poll(()=>said.pop()||'').toContain('Reverse that payout in Platform Payouts first, then '+action);}
+  await expect(page.locator('#accazaFormDialog')).toHaveCount(0);expect(await page.evaluate(()=>window.calls)).toEqual([]);
 });
 
 test('Manager verify validates the recorded account, amount and reference',async({page})=>{
