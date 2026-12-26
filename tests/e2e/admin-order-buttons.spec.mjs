@@ -11,7 +11,7 @@ async function open(page,{delay=0,fail=''}={}){
       'GF-1':{...base,id:'GF-1',channel:'grabfood',payment:'GrabFood',name:'Grab customer',settlementStatus:'unsettled'},
       'CASH-1':{...base,id:'CASH-1',channel:'instore',payment:'Cash',name:'Cash customer',payments:[{method:'Cash',amount:763}],inventoryDeducted:true},
       'POS-1':{...base,id:'POS-1',channel:'instore',payment:'BDO',name:'Bank customer',paymentStatus:'pending',paymentPostingMode:'receiving_account',payments:[{method:'BDO',amount:763,ref:'R-9',receivingAccountId:'bdo',receivingAccountName:'BDO Savings'}]}};
-    const data={activeOrders:orders,posActiveShift:{id:'SH-1',status:'open',staff:'Allen',drawer:{'1000':1,'500':2,'200':2,'100':5,'50':2,'20':5,'10':5,'5':5,'1':10}},posSettings:{denomTracking:true,payMethods:[{name:'BDO',verificationPolicy:'manager_only'}]},cfAccounts:{bdo:{name:'BDO Savings',type:'bank',active:true}},'orders/POS-1':orders['POS-1']};
+    const data={activeOrders:orders,posActiveShift:{id:'SH-1',status:'open',staff:'Allen',drawer:{b1000:1,b500:2,b200:2,b100:5,b50:2,p20:5,c10:5,c5:5,c1:10}},posSettings:{denomTracking:true,payMethods:[{name:'BDO',verificationPolicy:'manager_only'}]},cfAccounts:{bdo:{name:'BDO Savings',type:'bank',active:true}},'orders/POS-1':orders['POS-1']};
     const snap=v=>({val:()=>v===undefined?null:structuredClone(v),exists:()=>v!==undefined});
     window.calls=[];window.accazaToast=()=>{};window.__accazaAuthz={uid:'boss',role:'superadmin',isPrivileged:true};
     window.__accaza=new Proxy({db:{},currentUser:{uid:'boss'},callables:{},ref:(_db,path)=>path,get:async path=>snap(data[path]),
