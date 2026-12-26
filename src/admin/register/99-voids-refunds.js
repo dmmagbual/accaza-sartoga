@@ -4,9 +4,15 @@ function refundTenderModal(o,amount,cb){
   var mask=document.createElement('div');mask.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:32500;display:flex;align-items:center;justify-content:center;padding:1rem;';mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:460px;width:100%;padding:1.2rem;"><div style="font-weight:700;color:var(--bd);">Refund payment method</div><p class="pz-sub">Record exactly how '+peso(amount)+' will be returned. This controls the cash drawer and accounting reversal.</p>'+methods.map(function(m){var avail=Math.max(0,paid[m]-(Number(prior[m])||0));return '<div style="display:flex;gap:.5rem;align-items:center;margin:.4rem 0;"><div style="flex:1;"><b>'+esc(m)+'</b><div style="font-size:.68rem;color:var(--tl);">remaining refundable '+peso(avail)+'</div></div><input class="pz-in" type="number" min="0" max="'+avail+'" step=".01" data-rt="'+esc(m)+'" value="'+(defaults[m]||'')+'" style="width:130px;"/></div>';}).join('')+'<div id="rtBal" style="font-weight:700;text-align:right;margin-top:.5rem;"></div><div style="display:flex;gap:.5rem;margin-top:1rem;"><button class="pz-btn ok" id="rtOk">Continue</button><button class="pz-btn sec" id="rtCancel">Cancel</button></div></div>';document.body.appendChild(mask);function read(){var rows=[],sum=0;mask.querySelectorAll('[data-rt]').forEach(function(inp){var v=Math.round((Number(inp.value)||0)*100)/100;if(v>0){rows.push({method:inp.getAttribute('data-rt'),amount:v});sum+=v;}});return{rows:rows,sum:Math.round(sum*100)/100};}function recalc(){var r=read(),diff=Math.round((amount-r.sum)*100)/100,el=mask.querySelector('#rtBal');el.innerHTML=Math.abs(diff)<.001?'<span style="color:#155724;">✓ Exact '+peso(amount)+'</span>':'<span style="color:#c0392b;">Still allocate '+peso(diff)+'</span>';}mask.querySelectorAll('[data-rt]').forEach(function(i){i.oninput=recalc;});recalc();mask.querySelector('#rtCancel').onclick=function(){document.body.removeChild(mask);};mask.querySelector('#rtOk').onclick=function(){var r=read();if(Math.abs(r.sum-amount)>.009){alert('Refund payment methods must total exactly '+peso(amount)+'.');return;}document.body.removeChild(mask);cb(r.rows);};
   mask.querySelector('#rtCancel').onclick=function(){document.body.removeChild(mask);cb(null);};
 }
+// The server refuses these too; saying so first saves filling in a form that cannot post.
+function payoutSettled(o,action){
+  if(['grabfood','foodpanda'].indexOf(String(o.channel||'').toLowerCase())<0||(o.settlementStatus!=='settled'&&!o.payoutId))return false;
+  alert('This platform order is already in a settled payout. Reverse that payout in Platform Payouts first, then '+action+' the order.');return true;
+}
 function voidSale(oid){
   if(document.getElementById('accazaFormDialog'))return;
   var o=ordersMap[oid];if(!o){alert('Order '+oid+' is no longer in the live order list. Refresh and try again.');return;}
+  if(payoutSettled(o,'void'))return;
   var a=A(),amount=Math.max(0,(Number(o.total)||0)-(Number(o.refundAmount)||0));if(!a.processOrderAdjustment||!a.managerApproval){alert('3D adjustment service is not available. Refresh the portal.');return;}
   // A void posts on the original sale date (owner decision 16 Oct 2026) - the same Manila date the server
   // derives from completedAt/receivedAt/timestamp. o.date is display text ("October 9, 2026"), never a key.
@@ -30,6 +36,7 @@ function voidSale(oid){
 function refundSale(oid){
   if(document.getElementById('accazaFormDialog'))return;
   var o=ordersMap[oid];if(!o){alert('Order '+oid+' is no longer in the live order list. Refresh and try again.');return;}
+  if(payoutSettled(o,'refund'))return;
   var max=Number(o.total)||0;var already=Number(o.refundAmount)||0;
   var remaining=Math.round((max-already)*100)/100;if(remaining<=0){alert('This order has no refundable balance.');return;}
   var a=A();if(!a.processOrderAdjustment||!a.managerApproval){alert('3D adjustment service is not available. Refresh the portal.');return;}
