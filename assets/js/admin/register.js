@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 var staffList={},activeShift=null,shiftsMap={},activityMap={},heldMap={},ordersMap={},discMap={},booksChartMap={},cashAccountsMap={},financialMovementsMap={},toleranceCfg={cashPeso:20,invPct:5},fixedFloatCfg=null,logCollapsed=true,cardShiftId=null,shiftReferenceRequests={},shiftReferenceFailures={};
-var pettyVouchers={},pettyRepl={},pettySettings={},supplierMap={};
+var ordersReady=false,pettyVouchers={},pettyRepl={},pettySettings={},supplierMap={};
 // One reference per document (3 Nov 2026): screens in every module label shifts, cash
 // discrepancies, cash payments and journals from the maps this module already holds.
 if(window.AccazaRef){AccazaRef.provide('shift',function(){var m=Object.assign({},shiftsMap);if(activeShift&&activeShift.id)m[activeShift.id]=Object.assign({},m[activeShift.id]||{},activeShift);return m;});AccazaRef.provide('discrepancy',function(){return discMap;});AccazaRef.provide('voucher',function(){return pettyVouchers;});AccazaRef.provide('movement',function(){return financialMovementsMap;});}
@@ -31,7 +31,7 @@ function init(){
   a.subscribe('shifts',function(s){shiftsMap=s.val()||{};if(isTab('ops'))renderOps();});
   a.subscribe('activityLog',function(s){activityMap=s.val()||{};if(isTab('ops'))renderOps();});
   a.subscribe('heldOrders',function(s){heldMap=s.val()||{};if(isTab('ops'))renderOps();});
-  a.subscribe('activeOrders',function(s){ordersMap=s.val()||{};if(isTab('ops'))renderOps();});
+  a.subscribe('activeOrders',function(s){ordersMap=s.val()||{};ordersReady=true;if(isTab('ops'))renderOps();});
   a.subscribe('discrepancies',function(s){discMap=s.val()||{};updateDiscBadge();if(isTab('discrepancy'))renderDiscrepancies();});
   // Loan principal and interest selectors are derived from the Finance Books
   // chart. Re-render an open Cash Payments form when that asynchronous chart
@@ -49,14 +49,29 @@ function init(){
 // ref stays the stable link; refLabel is the business reference people read (shift events log the shift reference).
 window.__posLog=function(action,ref,detail){var a=A();var id=uid('log_');/* Audit SEC-04: the log is append-only and every entry carries the signed-in login. */var entry={ts:{'.sv':'timestamp'},clientTs:Date.now(),action:String(action||'').slice(0,80),ref:String(ref||'').slice(0,200),detail:String(detail||'').slice(0,500),staff:(activeShift&&activeShift.staff)||'—',byUid:(a.currentUser&&a.currentUser.uid)||''};var shift=ref&&((activeShift&&activeShift.id===ref)?activeShift:shiftsMap[ref]),label=shift?String(shift.shiftReference||'').trim().slice(0,120):'';if(label)entry.refLabel=label;a.set(a.ref(a.db,'activityLog/'+id),entry).catch(function(){});};
 window.__posVoid=function(oid){voidSale(oid);};window.__posRefund=function(oid){refundSale(oid);};
-function verifyPayment(oid){
-  var order=ordersMap[oid];
+// The Orders screen loads this module on the first tap, so its buttons wait for the live data a void,
+// refund or payment check depends on. Rejects instead of doing nothing.
+window.__posPrepareAction=async function(oid){
+  var a=A(),end=Date.now()+15000;
+  while(!ordersReady||!eventDrawerReady){if(Date.now()>end)throw new Error('Live orders and shift did not load.');await new Promise(function(done){setTimeout(done,100);});a=A();}
+  if(!window.__posSettings)window.__posSettings=(await a.get(a.ref(a.db,'posSettings'))).val()||{};
+  if(!ordersMap[oid])throw new Error('Order '+oid+' is no longer in the live order list. Open Sales History to check it.');
+};
+async function verifyPayment(oid){
+  var order=ordersMap[oid],a=A();
   if(!order||order.paymentStatus!=='pending'){alert('This sale is not pending payment verification.');return;}
-  validatePayment(oid);
+  if(verificationPolicyForOrder(order)!=='manager_only')return validatePayment(oid);
+  // Manager check: send the same recorded account, amount and reference the Shift & Register list sends.
+  var rows=directRows(order),row=rows[0]||{},amount=paymentReviewAmount(order);
+  try{if(!row.receivingAccountId&&!Object.keys(cashAccountsMap).length)cashAccountsMap=(await a.get(a.ref(a.db,'cfAccounts'))).val()||{};}catch(e){alert('Could not load receiving accounts: '+((e&&e.message)||e));return;}
+  var account=rows.length===1?payVerifyMappedAccount(row):'';
+  if(!account)return validatePayment(oid,true);
+  if(!confirm('Verify '+peso(amount)+' for '+oid+'?\n\nMethod: '+row.method+'\nReference: '+(row.ref||'none')+'\nReceived into: '+((cashAccountsMap[account]||{}).name||row.receivingAccountName||account)))return;
+  return validatePayment(oid,false,{accountId:account,amount:amount,method:row.method||'',reference:row.ref||''});
 }
 function paymentReviewAmount(o){return directRows(o||{}).reduce(function(sum,row){return sum+(Number(row.amount)||0);},0);}
 function validatePayment(oid,amend,expected){return payVerifyRun(oid,null,function(){if(typeof renderOps==='function')renderOps();},amend,expected);}
-window.__posVerify=function(oid){verifyPayment(oid);};
+window.__posVerify=function(oid){return verifyPayment(oid);};
 window.__accazaRegisterModule('register',function(name){ if(name==='ops')renderOps(); if(name==='possettings'){renderPosSettings();} if(name==='companyinfo'){renderCompanyInfo();} if(name==='taxcompliance'){renderTaxCompliance();} if(name==='discrepancy')renderDiscrepancies(); if(name==='petty')renderPetty(); });
 
 function staffArr(){return Object.keys(staffList).map(function(k){return Object.assign({id:k},staffList[k]);}).sort(function(a,b){return(a.name||'').localeCompare(b.name||'');});}
@@ -1835,12 +1850,12 @@ function exportShiftReviewXlsx(shift,z,sales,items){
 
 function refundTenderModal(o,amount,cb){
   if((o.channel||'instore')!=='instore'){cb([]);return;}var paid={};paysOf(o).forEach(function(p){paid[p.method]=(paid[p.method]||0)+(Number(p.amount)||0);});var prior=o.refundPayments||{},methods=Object.keys(paid),left=amount,defaults={};methods.forEach(function(m){var avail=Math.max(0,paid[m]-(Number(prior[m])||0)),use=Math.min(left,avail);defaults[m]=use;left=Math.round((left-use)*100)/100;});
-  var mask=document.createElement('div');mask.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:11000;display:flex;align-items:center;justify-content:center;padding:1rem;';mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:460px;width:100%;padding:1.2rem;"><div style="font-weight:700;color:var(--bd);">Refund payment method</div><p class="pz-sub">Record exactly how '+peso(amount)+' will be returned. This controls the cash drawer and accounting reversal.</p>'+methods.map(function(m){var avail=Math.max(0,paid[m]-(Number(prior[m])||0));return '<div style="display:flex;gap:.5rem;align-items:center;margin:.4rem 0;"><div style="flex:1;"><b>'+esc(m)+'</b><div style="font-size:.68rem;color:var(--tl);">remaining refundable '+peso(avail)+'</div></div><input class="pz-in" type="number" min="0" max="'+avail+'" step=".01" data-rt="'+esc(m)+'" value="'+(defaults[m]||'')+'" style="width:130px;"/></div>';}).join('')+'<div id="rtBal" style="font-weight:700;text-align:right;margin-top:.5rem;"></div><div style="display:flex;gap:.5rem;margin-top:1rem;"><button class="pz-btn ok" id="rtOk">Continue</button><button class="pz-btn sec" id="rtCancel">Cancel</button></div></div>';document.body.appendChild(mask);function read(){var rows=[],sum=0;mask.querySelectorAll('[data-rt]').forEach(function(inp){var v=Math.round((Number(inp.value)||0)*100)/100;if(v>0){rows.push({method:inp.getAttribute('data-rt'),amount:v});sum+=v;}});return{rows:rows,sum:Math.round(sum*100)/100};}function recalc(){var r=read(),diff=Math.round((amount-r.sum)*100)/100,el=mask.querySelector('#rtBal');el.innerHTML=Math.abs(diff)<.001?'<span style="color:#155724;">✓ Exact '+peso(amount)+'</span>':'<span style="color:#c0392b;">Still allocate '+peso(diff)+'</span>';}mask.querySelectorAll('[data-rt]').forEach(function(i){i.oninput=recalc;});recalc();mask.querySelector('#rtCancel').onclick=function(){document.body.removeChild(mask);};mask.querySelector('#rtOk').onclick=function(){var r=read();if(Math.abs(r.sum-amount)>.009){alert('Refund payment methods must total exactly '+peso(amount)+'.');return;}document.body.removeChild(mask);cb(r.rows);};
+  var mask=document.createElement('div');mask.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:32500;display:flex;align-items:center;justify-content:center;padding:1rem;';mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:460px;width:100%;padding:1.2rem;"><div style="font-weight:700;color:var(--bd);">Refund payment method</div><p class="pz-sub">Record exactly how '+peso(amount)+' will be returned. This controls the cash drawer and accounting reversal.</p>'+methods.map(function(m){var avail=Math.max(0,paid[m]-(Number(prior[m])||0));return '<div style="display:flex;gap:.5rem;align-items:center;margin:.4rem 0;"><div style="flex:1;"><b>'+esc(m)+'</b><div style="font-size:.68rem;color:var(--tl);">remaining refundable '+peso(avail)+'</div></div><input class="pz-in" type="number" min="0" max="'+avail+'" step=".01" data-rt="'+esc(m)+'" value="'+(defaults[m]||'')+'" style="width:130px;"/></div>';}).join('')+'<div id="rtBal" style="font-weight:700;text-align:right;margin-top:.5rem;"></div><div style="display:flex;gap:.5rem;margin-top:1rem;"><button class="pz-btn ok" id="rtOk">Continue</button><button class="pz-btn sec" id="rtCancel">Cancel</button></div></div>';document.body.appendChild(mask);function read(){var rows=[],sum=0;mask.querySelectorAll('[data-rt]').forEach(function(inp){var v=Math.round((Number(inp.value)||0)*100)/100;if(v>0){rows.push({method:inp.getAttribute('data-rt'),amount:v});sum+=v;}});return{rows:rows,sum:Math.round(sum*100)/100};}function recalc(){var r=read(),diff=Math.round((amount-r.sum)*100)/100,el=mask.querySelector('#rtBal');el.innerHTML=Math.abs(diff)<.001?'<span style="color:#155724;">✓ Exact '+peso(amount)+'</span>':'<span style="color:#c0392b;">Still allocate '+peso(diff)+'</span>';}mask.querySelectorAll('[data-rt]').forEach(function(i){i.oninput=recalc;});recalc();mask.querySelector('#rtCancel').onclick=function(){document.body.removeChild(mask);};mask.querySelector('#rtOk').onclick=function(){var r=read();if(Math.abs(r.sum-amount)>.009){alert('Refund payment methods must total exactly '+peso(amount)+'.');return;}document.body.removeChild(mask);cb(r.rows);};
   mask.querySelector('#rtCancel').onclick=function(){document.body.removeChild(mask);cb(null);};
 }
 function voidSale(oid){
   if(document.getElementById('accazaFormDialog'))return;
-  var o=ordersMap[oid];if(!o)return;
+  var o=ordersMap[oid];if(!o){alert('Order '+oid+' is no longer in the live order list. Refresh and try again.');return;}
   var a=A(),amount=Math.max(0,(Number(o.total)||0)-(Number(o.refundAmount)||0));if(!a.processOrderAdjustment||!a.managerApproval){alert('3D adjustment service is not available. Refresh the portal.');return;}
   // A void posts on the original sale date (owner decision 16 Oct 2026) - the same Manila date the server
   // derives from completedAt/receivedAt/timestamp. o.date is display text ("October 9, 2026"), never a key.
@@ -1863,12 +1878,12 @@ function voidSale(oid){
 }
 function refundSale(oid){
   if(document.getElementById('accazaFormDialog'))return;
-  var o=ordersMap[oid];if(!o)return;
+  var o=ordersMap[oid];if(!o){alert('Order '+oid+' is no longer in the live order list. Refresh and try again.');return;}
   var max=Number(o.total)||0;var already=Number(o.refundAmount)||0;
   var remaining=Math.round((max-already)*100)/100;if(remaining<=0){alert('This order has no refundable balance.');return;}
   var a=A();if(!a.processOrderAdjustment||!a.managerApproval){alert('3D adjustment service is not available. Refresh the portal.');return;}
   var fields=[{name:'amount',label:'Refund amount',type:'number',required:true,min:0.01,max:remaining,step:'0.01',value:remaining,validate:function(v){var n=Number(v);return n>0&&n<=remaining+.001?'':'Enter an amount from '+peso(.01)+' to '+peso(remaining)+'.';}},{name:'reason',label:'Refund reason',type:'textarea',required:true,maxLength:300,placeholder:'Explain why this refund is being issued'}];
-  if(o.inventoryUsage&&!o.inventoryReversed)fields.push({name:'restock',label:'Return ingredients on a full refund',type:'checkbox',help:'Inventory is restored only when this completes the full order reversal.'});
+  if((o.inventoryUsage||o.inventoryDeducted)&&!o.inventoryReversed)fields.push({name:'restock',label:'Return ingredients on a full refund',type:'checkbox',help:'Inventory is restored only when this completes the full order reversal.'});
   F().run({title:'Refund completed sale',subtitle:oid+' · remaining refundable '+peso(remaining),submitLabel:'Continue to refund method',busyLabel:'Posting refund…',fields:fields},function(v){var amt=Math.round(Number(v.amount)*100)/100,full=(already+amt)>=max-.01,restock=full&&!!v.restock;return new Promise(function(resolve,reject){refundTenderModal(o,amt,function(refundPayments){if(refundPayments===null){reject(new Error('Refund payment allocation was cancelled.'));return;}a.managerApproval('refund',oid,amt,v.reason).then(function(ap){return a.processOrderAdjustment({action:'refund',orderId:oid,amount:amt,refundPayments:refundPayments,reason:v.reason,restock:restock,approvalId:ap.approvalId});}).then(function(){if(denomTrackingOnR()&&activeShift){var cash=refundPayments.reduce(function(s,p){return s+(p.method==='Cash'?(Number(p.amount)||0):0);},0);if(cash>0){var mc=makeChangeD(cash,drawerNow());saveDrawer(subD(drawerNow(),mc.denoms));if(!mc.ok)alert('Note: the drawer can’t provide exactly '+peso(cash)+' cash (short '+peso(mc.short)+'). Reconcile at count.');}}window.__posLog('refund',oid,peso(amt)+' · '+refundPayments.map(function(p){return p.method+' '+peso(p.amount);}).join(', ')+' · '+v.reason);resolve();}).catch(reject);});});}).then(function(){alert('Refund and financial reversal posted.');}).catch(function(e){/* Audit A-17: errors inside the dialog show there; anything after it is shown, never swallowed */if(e&&e.code==='cancelled')return;alert('Something went wrong after this step: '+((e&&e.message)||e)+'\nCheck the record before trying again.');});
 }
 function changePaidOrder(oid){

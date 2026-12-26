@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 var staffList={},activeShift=null,shiftsMap={},activityMap={},heldMap={},ordersMap={},discMap={},booksChartMap={},cashAccountsMap={},financialMovementsMap={},toleranceCfg={cashPeso:20,invPct:5},fixedFloatCfg=null,logCollapsed=true,cardShiftId=null,shiftReferenceRequests={},shiftReferenceFailures={};
-var pettyVouchers={},pettyRepl={},pettySettings={},supplierMap={};
+var ordersReady=false,pettyVouchers={},pettyRepl={},pettySettings={},supplierMap={};
 // One reference per document (3 Nov 2026): screens in every module label shifts, cash
 // discrepancies, cash payments and journals from the maps this module already holds.
 if(window.AccazaRef){AccazaRef.provide('shift',function(){var m=Object.assign({},shiftsMap);if(activeShift&&activeShift.id)m[activeShift.id]=Object.assign({},m[activeShift.id]||{},activeShift);return m;});AccazaRef.provide('discrepancy',function(){return discMap;});AccazaRef.provide('voucher',function(){return pettyVouchers;});AccazaRef.provide('movement',function(){return financialMovementsMap;});}
@@ -31,7 +31,7 @@ function init(){
   a.subscribe('shifts',function(s){shiftsMap=s.val()||{};if(isTab('ops'))renderOps();});
   a.subscribe('activityLog',function(s){activityMap=s.val()||{};if(isTab('ops'))renderOps();});
   a.subscribe('heldOrders',function(s){heldMap=s.val()||{};if(isTab('ops'))renderOps();});
-  a.subscribe('activeOrders',function(s){ordersMap=s.val()||{};if(isTab('ops'))renderOps();});
+  a.subscribe('activeOrders',function(s){ordersMap=s.val()||{};ordersReady=true;if(isTab('ops'))renderOps();});
   a.subscribe('discrepancies',function(s){discMap=s.val()||{};updateDiscBadge();if(isTab('discrepancy'))renderDiscrepancies();});
   // Loan principal and interest selectors are derived from the Finance Books
   // chart. Re-render an open Cash Payments form when that asynchronous chart
@@ -49,14 +49,29 @@ function init(){
 // ref stays the stable link; refLabel is the business reference people read (shift events log the shift reference).
 window.__posLog=function(action,ref,detail){var a=A();var id=uid('log_');/* Audit SEC-04: the log is append-only and every entry carries the signed-in login. */var entry={ts:{'.sv':'timestamp'},clientTs:Date.now(),action:String(action||'').slice(0,80),ref:String(ref||'').slice(0,200),detail:String(detail||'').slice(0,500),staff:(activeShift&&activeShift.staff)||'—',byUid:(a.currentUser&&a.currentUser.uid)||''};var shift=ref&&((activeShift&&activeShift.id===ref)?activeShift:shiftsMap[ref]),label=shift?String(shift.shiftReference||'').trim().slice(0,120):'';if(label)entry.refLabel=label;a.set(a.ref(a.db,'activityLog/'+id),entry).catch(function(){});};
 window.__posVoid=function(oid){voidSale(oid);};window.__posRefund=function(oid){refundSale(oid);};
-function verifyPayment(oid){
-  var order=ordersMap[oid];
+// The Orders screen loads this module on the first tap, so its buttons wait for the live data a void,
+// refund or payment check depends on. Rejects instead of doing nothing.
+window.__posPrepareAction=async function(oid){
+  var a=A(),end=Date.now()+15000;
+  while(!ordersReady||!eventDrawerReady){if(Date.now()>end)throw new Error('Live orders and shift did not load.');await new Promise(function(done){setTimeout(done,100);});a=A();}
+  if(!window.__posSettings)window.__posSettings=(await a.get(a.ref(a.db,'posSettings'))).val()||{};
+  if(!ordersMap[oid])throw new Error('Order '+oid+' is no longer in the live order list. Open Sales History to check it.');
+};
+async function verifyPayment(oid){
+  var order=ordersMap[oid],a=A();
   if(!order||order.paymentStatus!=='pending'){alert('This sale is not pending payment verification.');return;}
-  validatePayment(oid);
+  if(verificationPolicyForOrder(order)!=='manager_only')return validatePayment(oid);
+  // Manager check: send the same recorded account, amount and reference the Shift & Register list sends.
+  var rows=directRows(order),row=rows[0]||{},amount=paymentReviewAmount(order);
+  try{if(!row.receivingAccountId&&!Object.keys(cashAccountsMap).length)cashAccountsMap=(await a.get(a.ref(a.db,'cfAccounts'))).val()||{};}catch(e){alert('Could not load receiving accounts: '+((e&&e.message)||e));return;}
+  var account=rows.length===1?payVerifyMappedAccount(row):'';
+  if(!account)return validatePayment(oid,true);
+  if(!confirm('Verify '+peso(amount)+' for '+oid+'?\n\nMethod: '+row.method+'\nReference: '+(row.ref||'none')+'\nReceived into: '+((cashAccountsMap[account]||{}).name||row.receivingAccountName||account)))return;
+  return validatePayment(oid,false,{accountId:account,amount:amount,method:row.method||'',reference:row.ref||''});
 }
 function paymentReviewAmount(o){return directRows(o||{}).reduce(function(sum,row){return sum+(Number(row.amount)||0);},0);}
 function validatePayment(oid,amend,expected){return payVerifyRun(oid,null,function(){if(typeof renderOps==='function')renderOps();},amend,expected);}
-window.__posVerify=function(oid){verifyPayment(oid);};
+window.__posVerify=function(oid){return verifyPayment(oid);};
 window.__accazaRegisterModule('register',function(name){ if(name==='ops')renderOps(); if(name==='possettings'){renderPosSettings();} if(name==='companyinfo'){renderCompanyInfo();} if(name==='taxcompliance'){renderTaxCompliance();} if(name==='discrepancy')renderDiscrepancies(); if(name==='petty')renderPetty(); });
 
 function staffArr(){return Object.keys(staffList).map(function(k){return Object.assign({id:k},staffList[k]);}).sort(function(a,b){return(a.name||'').localeCompare(b.name||'');});}
