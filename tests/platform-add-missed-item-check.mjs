@@ -95,4 +95,16 @@ const latte = {itemKey: 'latte', size: 'L', optLabels: ['Iced', 'Whipped Cream']
   assert.equal(JSON.stringify(await read('orders')), before);
   await db.ref('accountingPeriods/2026-12').set({status: 'closed'}); await assert.rejects(add('GF-B', 90, [cookie]), /period|closed|locked/i); assert.equal(JSON.stringify(await read('orders')), before);
 }
+// 9. A payout names every order that stops it by platform number, date, time and amount, before any approval is used.
+{
+  const at = (value) => ({timestamp: Date.parse(value), completedAt: Date.parse(value)});
+  for (const [id, extra] of [['GF-U1K5AR', {platformRef: 'GF-0123', ...at('2026-11-03T14:05:00+08:00')}], ['GF-XQ3E31', {platformRef: 'GF-123', ...at('2026-11-28T09:30:00+08:00')}], ['GF-OUT', {platformRef: 'GF-9', ...at('2026-10-31T23:59:00+08:00')}], ['GF-FLAG', {platformRef: 'GF-8', ...at('2026-11-04T08:00:00+08:00')}], ['GF-OK', {platformRef: 'GF-7', ...at('2026-11-05T08:00:00+08:00')}]]) await db.ref(`orders/${id}`).set(order(id, extra));
+  await db.ref('platformRefDuplicates/GF-FLAG').set({key: 'GF-8'});
+  const settle = async (orderIds) => fx.settlePlatformPayout({auth: auth('boss'), data: {payoutId: `po_${++n}`, channel: 'grabfood', periodStart: '2026-11-01', periodEnd: '2026-11-30', orderIds, actualPayout: 0, payoutDate: '2026-12-01', allocations: {}}});
+  await assert.rejects(settle(['GF-OK', 'GF-U1K5AR', 'GF-XQ3E31']), (error) => /same platform reference/.test(error.message) && error.message.includes('GF-0123 · 3 Nov 2026, 2:05 pm · ₱205.00 (GF-U1K5AR)') && error.message.includes('GF-123 · 28 Nov 2026, 9:30 am · ₱205.00 (GF-XQ3E31)') && !error.message.includes('GF-OK'));
+  await assert.rejects(settle(['GF-OUT']), /outside the applied payout dates[^]*GF-9 · 31 Oct 2026, 11:59 pm/);
+  await assert.rejects(settle(['GF-FLAG']), /duplicate platform number[^]*GF-8 · 4 Nov 2026/);
+  await assert.rejects(settle(['GF-PAID', 'GF-VOID']), /Not eligible[^]*GF-PAID[^]*GF-VOID/);
+  await assert.rejects(settle(['GF-OK']), /approval/i, 'a clean order goes on to the approval check');
+}
 console.log('PASS: a missed platform item posts its sale, commission, stock and cost once, re-issues the Z report, and reverses with the order.');
