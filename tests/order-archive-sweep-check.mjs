@@ -98,6 +98,16 @@ const openShift = {SH: {'SH-1': {status: 'open'}}};
   const undated = fakeDb({orders: {A: Object.assign({}, completed, {completedAt: 0, receivedAt: 0, timestamp: 0})}, shifts: closedShift.SH}, []);
   assert.equal((await ctx.orderArchiveCheck(undated, 'A', {strict: true})).reason, 'too_recent', 'an order with no timestamp is never archived automatically');
 }
+// 3a. A voided sale has no payment left to review: it archives like any other void, but only once
+//     its stock is back, and the same sale unvoided is still held (POS-0699UZ, 29 Dec 2026).
+for (const paymentStatus of ['cashier_verified', 'pending']) {
+  const sale = Object.assign({}, completed, {source: 'pos', channel: 'instore', paymentStatus, service: {state: 'served'}, inventoryReversalRequested: true, inventoryReversed: true});
+  const check = async (order) => ctx.orderArchiveCheck(fakeDb({orders: {A: order}, shifts: closedShift.SH, financialMovements: {sale_A: {id: 'sale_A'}}}, []), 'A', {strict: true});
+  assert.equal((await check(Object.assign({}, sale, {voided: true}))).ok, true, `a voided ${paymentStatus} sale must archive`);
+  assert.equal((await check(Object.assign({}, sale, {voided: true, inventoryReversed: false}))).reason, 'inventory_reversal', 'a void waiting for its stock return stays live');
+  assert.equal((await check(sale)).reason, 'payment_review', `an unvoided ${paymentStatus} sale is still held`);
+  assert.equal(ctx.shouldProjectOrder(Object.assign({}, sale, {voided: true}), null), false, 'the live projection releases the void');
+}
 // 3b. A website order rejected before POS acceptance took no sale, so its never-verified
 //     proof must not pin it in /orders (and the customer's tracker) forever. It stays live
 //     for the online review window, then archives; a captured or cashier-verified rejection
