@@ -52,7 +52,10 @@ function rejectionState(order) {
 }
 // Why a website/e-payment order must stay under review: a refund still owed on a rejected
 // order, or an e-payment not yet validated (unless a rejection outcome replaced that review).
+// A voided sale has no review left: the void reversed the receipt and closed its queue row, and
+// validating it is refused, so holding it would keep it live forever (POS-0699UZ, 29 Dec 2026).
 function paymentHoldReason(order) {
+  if (order && order.voided === true) return "";
   const state = rejectionState(order);
   if (state === "refund_owed") return "refund_owed";
   return ["pending", "cashier_verified"].includes(String(order && order.paymentStatus || "")) && state !== "released" ? "payment_review" : "";

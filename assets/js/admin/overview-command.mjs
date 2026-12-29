@@ -16,7 +16,7 @@ async function queueSummary(){
 
 function activeOrders(){
   const source=window.__accaza&&window.__accaza.adminOrdersMap||{};
-  return Object.values(source).filter(order=>order&&order.status!=='Received'&&order.status!=='Rejected');
+  return Object.values(source).filter(order=>order&&order.voided!==true&&order.status!=='Received'&&order.status!=='Rejected');
 }
 
 function signal(label,value,note,route,tone='neutral'){
