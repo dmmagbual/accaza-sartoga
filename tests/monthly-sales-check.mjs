@@ -18,7 +18,7 @@ const rows=monthlySalesRows(days,'2026-12-29');
 assert.deepEqual(rows.map(r=>r.month),['2026-07','2026-08','2026-09','2026-10','2026-11','2026-12'],'months run from the first sale to the current month, with empty months kept');
 assert.equal(rows[0].net,2000.10,'a month is the cent-exact sum of its days');
 assert.equal(rows[1].net,0,'a month without sales stays visible at zero');
-assert.equal(rows[2].channels.unclassified,40,'sales without a known channel are shown, not dropped');
+assert.equal(rows[2].channels.instore,340,'sales without a channel count as In-store, not dropped');assert.equal(rows[2].channels.online,100,'Online Orders holds only sales tagged online');assert.equal(rows[2].channels.unclassified,undefined);
 assert.equal(rows.at(-1).net,900,'a day after the report day is not counted');
 for(const r of rows)assert.equal(Math.round(Object.values(r.channels).reduce((a,b)=>a+b,0)*100),Math.round(r.net*100),`${r.month}: channels must add up to net sales`);
 assert.equal(rows[0].opening,true);assert.equal(rows.at(-1).toDate,true);
@@ -31,12 +31,12 @@ assert.equal(monthlySalesRows({'2026-02-03':row(5,{instore:5})},'2027-01-02')[0]
 const peso=n=>'₱'+Number(n).toFixed(2);
 const single=monthlySalesHtml(rows,peso),channel=monthlyChannelHtml(rows,peso);
 assert.equal((single.match(/az-month-col"/g)||[]).length,6);assert.ok(single.includes('--h:1.0000')&&single.includes('Dec')&&single.includes('To date'));
-for(const label of ['In-store','GrabFood','Online Orders','FoodPanda','No channel'])assert.ok(channel.includes('<th scope="col">'+label+'</th>'),`${label} column missing`);
-assert.ok(!monthlyChannelHtml(monthlySalesRows({'2026-12-01':row(5,{instore:5})},'2026-12-29'),peso).includes('No channel'),'the untagged column appears only when it holds money');
+assert.deepEqual([...channel.matchAll(/<th scope="col">([^<]+)<\/th>/g)].map(m=>m[1]),['Month','In-store','GrabFood','FoodPanda','Online Orders','Total'],'Online Orders is the last channel and there is no separate untagged column');
+assert.ok(!channel.includes('No channel'));
 assert.ok(channel.includes('<b>₱3400.10</b></td></tr></tfoot>'),'the grand total equals all months');
-assert.equal((channel.match(/title="Sep 2026 · /g)||[]).length,5,'every channel has its own bar in each month');
+assert.equal((channel.match(/title="Sep 2026 · /g)||[]).length,4,'every channel has its own bar in each month');
 assert.ok(channel.includes('title="Sep 2026 · GrabFood: ₱0.00" style="--h:0.0000'),'a channel without sales that month draws no bar');
-assert.equal((channel.match(/<h4>/g)||[]).length,5,'each channel has its own month-by-month panel');
+assert.equal((channel.match(/<h4>/g)||[]).length,4,'each channel has its own month-by-month panel');
 assert.deepEqual(axisSteps(362009),[0,100000,200000,300000,400000]);assert.deepEqual(axisSteps(0),[0,.5,1]);
 for(const max of [1,7,99,1000,54321,999999]){const steps=axisSteps(max);assert.ok(steps.at(-1)>=max&&steps.length<=6,`axis for ${max}`);}
 assert.ok(!/NaN|undefined|Infinity/.test(single+channel+monthlyChannelHtml(monthlySalesRows({'2026-12-01':{orders:1,net:0,gross:50}},'2026-12-29'),peso)),'a fully refunded month still draws');

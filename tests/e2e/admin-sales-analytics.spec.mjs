@@ -36,7 +36,7 @@ test('Sales Analytics shows monthly sales and channels side by side across a yea
   await expect(table.locator('tbody tr').nth(1)).toContainText('Dec 2026');
   await expect(table.locator('tbody tr').nth(1)).toContainText('₱700,000');
   await expect(table.locator('tfoot')).toContainText('₱1,160,000');
-  await expect(root.locator('.az-channel-panels h4')).toHaveText(['In-store','GrabFood','Online Orders','FoodPanda']);
+  await expect(root.locator('.az-channel-panels h4')).toHaveText(['In-store','GrabFood','FoodPanda','Online Orders']);
   // In-store and GrabFood stand side by side on one scale: 500,000 against 200,000 in December.
   const bars=root.locator('.az-group-plot').nth(1).locator('i'),a=await bars.nth(0).boundingBox(),b=await bars.nth(1).boundingBox();
   expect(b.x).toBeGreaterThan(a.x);expect(a.height/b.height).toBeCloseTo(2.5,1);
