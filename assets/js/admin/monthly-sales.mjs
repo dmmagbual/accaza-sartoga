@@ -93,11 +93,12 @@ export function monthlySalesHtml(rows,peso){return monthBars(rows,'Net sales per
 export function monthlyChannelHtml(rows,peso){
   const series=MONTHLY_CHANNELS.concat(rows.some(row=>cents(row.channels.unclassified))?[UNTAGGED]:[]);
   const sum=key=>rows.reduce((total,row)=>total+cents(key?row.channels[key]:row.net),0)/100;
-  const cell=(value,total)=>'<td>'+peso(value)+'<small>'+share(value,total)+'</small></td>';
+  // data-ch names the channel on phones, where each month becomes a block without a header row.
+  const cell=(x,value,total)=>'<td data-ch="'+x.label+'"><span>'+peso(value)+'<small>'+share(value,total)+'</small></span></td>';
   const legend='<div class="az-month-key">'+series.map(x=>'<span><i style="background:'+x.color+'"></i>'+x.label+'</span>').join('')+'</div>';
   const panels='<div class="az-weekly-context az-channel-note">Each channel month by month. Every panel has its own scale, so compare months inside a panel, not bar heights between panels.</div><div class="az-channel-panels">'+series.map(x=>'<div><h4><i style="background:'+x.color+'"></i>'+x.label+'</h4>'+monthBars(rows,x.label+' net sales per month',x.color,row=>row.channels[x.key],peso)+'</div>').join('')+'</div>';
   const table='<table class="az-month-table"><thead><tr><th scope="col">Month</th>'+series.map(x=>'<th scope="col">'+x.label+'</th>').join('')+'<th scope="col">Total</th></tr></thead><tbody>'
-    +rows.map(row=>'<tr><th scope="row">'+monthName(row)+(flag(row)?'<small>'+flag(row)+'</small>':'')+'</th>'+series.map(x=>cell(row.channels[x.key],row.net)).join('')+'<td><b>'+peso(row.net)+'</b></td></tr>').join('')
-    +'</tbody><tfoot><tr><th scope="row">Total</th>'+series.map(x=>cell(sum(x.key),sum())).join('')+'<td><b>'+peso(sum())+'</b></td></tr></tfoot></table>';
+    +rows.map(row=>'<tr><th scope="row">'+monthName(row)+(flag(row)?'<small>'+flag(row)+'</small>':'')+'</th>'+series.map(x=>cell(x,row.channels[x.key],row.net)).join('')+'<td><b>'+peso(row.net)+'</b></td></tr>').join('')
+    +'</tbody><tfoot><tr><th scope="row">Total</th>'+series.map(x=>cell(x,sum(x.key),sum())).join('')+'<td><b>'+peso(sum())+'</b></td></tr></tfoot></table>';
   return legend+groupedBars(rows,series,peso)+panels+table;
 }

@@ -74,6 +74,15 @@ try{
 const model=fs.readFileSync('src/admin/analytics/10-sales-model-history.js','utf8');
 assert.ok(model.includes('operatingYearWeekly.monthlyHtml(compactAnalytics.currentPeriod)'),'Sales Analytics must show the monthly charts');
 assert.ok(model.includes('readFrom=currentMtd?operatingYearWeekly.from()'),'the current-month read must cover the same 12 months, so January can compare with December');
+// Admin 802 removed the unreachable raw-order renderer. Only it used reviews, comments and app customers,
+// yet opening Analytics downloaded all three in full.
+const bundle=fs.readFileSync('assets/js/admin/analytics.js','utf8'),hub=fs.readFileSync('assets/js/admin/realtime-hub.mjs','utf8');
+for(const path of ['reviews','feedbacks','appCustomers']){
+  assert.ok(!bundle.includes(`subscribe('${path}'`),`Analytics must not subscribe to ${path}`);
+  const scope=(hub.match(new RegExp(`[ ,]${path}:\\[([^\\]]*)\\]`))||[])[1];
+  assert.ok(scope&&!scope.includes("'analytics'"),`opening Analytics must not download ${path}`);
+}
+for(const name of ['renderAnalyticsBody','ensureAnalyticsHistory','analyticsHistoryLoading','reviewsMap','custMap'])assert.ok(!bundle.includes(name),`${name} was removed as unreachable`);
 assert.ok(fs.readFileSync('sw.js','utf8').includes('/assets/js/admin/monthly-sales.mjs'));
 // A failed summary read must stop and show its message. It used to start again from its own redraw,
 // calling the Cloud Function in a loop for as long as Analytics stayed open.

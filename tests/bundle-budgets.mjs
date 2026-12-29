@@ -125,6 +125,7 @@ export const BUNDLE_BUDGETS=Object.freeze({
   // Sep 2026 re-baseline under the budget policy above: reviewed 180,598 bytes (admin 611).
   // Oct 2026 (admin 646): Daily Report print view and Excel export moved to
   // daily-report-output.mjs, 187,556 -> 177,411 bytes. Ceiling unchanged.
+  // Dec 2026 (admin 802): the unreachable raw-order renderer was deleted. Ceiling unchanged.
   'assets/js/admin/analytics.js':189700,
   'assets/js/admin/finance.js':75000,
   // Build 106 adds consistent interactive feedback to Finance Books buttons.

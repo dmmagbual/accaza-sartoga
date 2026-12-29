@@ -159,10 +159,9 @@ for (const file of ['assets/js/admin/register.js', 'src/admin/register/20-z-repo
   must(read(file), 'z.byMethod[m]=(z.byMethod[m]||0)+amt',
     `${file}: the Z-report must total by resolved method, not by label.`);
 }
-for (const file of ['assets/js/admin/analytics.js', 'src/admin/analytics/20-sales-analytics.js']) {
-  must(read(file), 'var payKey=window.AccazaSales.paymentKey(x.payment);byPay[payKey]',
-    `${file}: the Analytics payment mix must total by method, not by label.`);
-}
+// Analytics draws from the compact summaries, so the rule lives where live orders join them.
+must(read('assets/js/admin/historical-sales-summary.mjs'), 'payment=sales.paymentKey({method:order.payment||"Unspecified"})',
+  'historical-sales-summary.mjs: live orders must join the summary by payment method, not by label.');
 
 if (failures.length) { console.error('Payment method grouping check failed:\n- ' + failures.join('\n- ')); process.exit(1); }
 console.log('PASS: Payment Split, the Z-report and Analytics total by method, absorbed method names fold into their current classification, and the receiving-account split survives the merge.');
