@@ -71,6 +71,8 @@ POS start-up and AI providers (admin 648, SW 637, 6 Oct 2026): `admin.html` keep
 
 ## Runtime: bundles and Firebase load
 
+Monthly sales charts (admin 802, SW 807, 29 Dec 2026): Sales Analytics shows **Monthly sales** and **Monthly sales by channel** (channels side by side per month, one panel per channel, and an exact table; `assets/js/admin/monthly-sales.mjs`), drawn from the compact daily rows the weekly controller (`weekly-sales.mjs`) already holds, so there is no extra read. The controller and the current-month read now cover this month plus the previous 11 (the server's 12-month maximum) instead of January to date; the weekly chart still shows the current year only. This keeps last year on the monthly charts in January and gives the January "vs prev" figure its December comparison. Channels always add up to net sales: any sale without a known channel appears as "No channel". A failed summary read now stops and says "Press Apply to retry"; before, its own redraw restarted it in a loop. Covered by `tests/monthly-sales-check.mjs`.
+
 Runtime bundle sections (admin 616, 29 Sep 2026): `tools/build-runtime-bundles.mjs` joins `src/admin/<bundle>/*.js` in file-name order. The POS closure now closes in its own last section, `src/admin/pos/99-module-close.js` (the 616 hotfix first moved it to the end of `51-serve-queue.js`); build 615 put `51-serve-queue.js` after the old closing line, so the POS tab failed with "This section could not load" (`onlineOrdersMap is not defined`). `tests/bundle-closure-check.mjs` fails the build if any closure bundle closes early or leaks a section function to the global scope. New POS sections must sort before `99-`.
 
 Firebase load guards and bundle split (admin 646, customer 96, SW 635, 6 Oct 2026):

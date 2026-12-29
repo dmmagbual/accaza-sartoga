@@ -10,12 +10,12 @@ function renderAnalytics(){
   if(!isCurrentMonthToDate(compactPeriod)||!compactAnalytics.loading)operatingYearWeekly.ensure();
   if(compactAnalytics.loading){root.innerHTML='<div class="az-note">Loading compact historical sales summary…</div>';return;}
   if(compactAnalytics.current){renderCompactAnalyticsV5(compactAnalytics.current,compactAnalytics.previous||{orders:0,net:0,cogs:0,days:{},payments:{},channels:{},items:{}});return;}
-  if(compactAnalytics.error){root.innerHTML='<div class="az-note">Analytics summary unavailable: '+esc(compactAnalytics.error)+'</div>';return;}
+  if(compactAnalytics.error){root.innerHTML='<div class="az-note">Analytics summary unavailable: '+esc(compactAnalytics.error)+' Press Apply to retry.</div>';return;}
   try{ ensureAnalyticsHistory();if(analyticsHistoryLoading){root.innerHTML='<div class="az-note">Loading the selected sales period and comparison period… If loading fails, press Apply to retry.</div>';return;}renderAnalyticsBody(); }
   catch(err){ console.error('renderAnalytics error',err);
     root.innerHTML='<div class="pz-h">📊 Analytics</div><div style="background:#fde8e8;border:1px solid #f5b5b5;border-radius:8px;padding:1rem;color:#a11;font-size:0.85rem;">Analytics couldn’t finish building the shared-period report: <b>'+esc(String((err&&err.message)||err))+'</b>.</div>'; }
 }
-window.addEventListener('accaza-admin-period',function(e){if(!e.detail||e.detail.scope!=='sales')return;compactAnalytics={key:'',loading:false,error:'',current:null,previous:null,ytd:null,analyticsReady:false,coverageComplete:false,missingMonths:[],request:compactAnalytics.request};var root=document.getElementById('analyticsRoot');if(root&&root.offsetParent!==null)renderAnalytics();});
+window.addEventListener('accaza-admin-period',function(e){if(!e.detail||e.detail.scope!=='sales')return;operatingYearWeekly.retry();compactAnalytics={key:'',loading:false,error:'',current:null,previous:null,ytd:null,analyticsReady:false,coverageComplete:false,missingMonths:[],request:compactAnalytics.request};var root=document.getElementById('analyticsRoot');if(root&&root.offsetParent!==null)renderAnalytics();});
 function renderAnalyticsBody(){
   var root=document.getElementById('analyticsRoot');if(!root)return;
   var b=rangeBounds(),from=b[0],to=b[1];var span=to-from;
