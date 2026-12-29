@@ -1,14 +1,13 @@
 /* Monthly sales charts for Sales Analytics (admin 802, 29 Dec 2026).
    Reads only the compact daily rows the weekly chart already holds: no query of its own.
-   Colours match the Overview channel card; the order keeps neighbouring bars apart for
-   colour-blind readers, and the table below the charts carries every exact figure. */
+   Colours match the Overview channel card. Online Orders comes last (Danilo, 29 Dec 2026), and the
+   order, legend, panels and table identify each channel without relying on colour. */
 export const MONTHLY_CHANNELS=[
   {key:'instore',label:'In-store',color:'#2f4937'},
   {key:'grabfood',label:'GrabFood',color:'#2a9d5c'},
-  {key:'online',label:'Online Orders',color:'#3b8fd4'},
   {key:'foodpanda',label:'FoodPanda',color:'#d85f78'},
+  {key:'online',label:'Online Orders',color:'#3b8fd4'},
 ];
-const UNTAGGED={key:'unclassified',label:'No channel',color:'#8d8379'};
 const NAMES=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const cents=value=>Math.round((Number(value)||0)*100);
 
@@ -33,15 +32,16 @@ export function monthlySalesRows(days,endDay){
       const value=cents(row.channels&&row.channels[channel.key]&&row.channels[channel.key].net);
       out.channels[channel.key]=(out.channels[channel.key]||0)+value;tagged+=value;
     });
-    // Anything without a known channel stays visible, so the channels always add up to net sales.
-    out.channels.unclassified=(out.channels.unclassified||0)+net-tagged;
+    // Sales saved without a channel (only the July 2026 trial period) count as In-store by
+    // Danilo's decision, so the channels always add up to net sales.
+    out.channels.instore+=net-tagged;
     out.net+=net;
   });
   if(!firstDay)return[];
   const rows=[],first=firstDay.slice(0,7),monthEnd=new Date(Date.UTC(Number(last.slice(0,4)),Number(last.slice(5,7)),0)).toISOString().slice(0,10);
   for(let month=first;month<=last;month=shiftMonth(month,1)){
     const total=totals[month]||{net:0,channels:{}},channels={};
-    MONTHLY_CHANNELS.concat(UNTAGGED).forEach(channel=>{channels[channel.key]=(total.channels[channel.key]||0)/100;});
+    MONTHLY_CHANNELS.forEach(channel=>{channels[channel.key]=(total.channels[channel.key]||0)/100;});
     rows.push({month,net:total.net/100,channels,opening:month===first&&first>from&&firstDay.slice(8)!=='01',toDate:month===last&&endDay<monthEnd});
   }
   return rows;
@@ -91,7 +91,7 @@ function groupedBars(rows,series,peso){
 export function monthlySalesHtml(rows,peso){return monthBars(rows,'Net sales per month','#b08d57',row=>row.net,peso);}
 
 export function monthlyChannelHtml(rows,peso){
-  const series=MONTHLY_CHANNELS.concat(rows.some(row=>cents(row.channels.unclassified))?[UNTAGGED]:[]);
+  const series=MONTHLY_CHANNELS;
   const sum=key=>rows.reduce((total,row)=>total+cents(key?row.channels[key]:row.net),0)/100;
   // data-ch names the channel on phones, where each month becomes a block without a header row.
   const cell=(x,value,total)=>'<td data-ch="'+x.label+'"><span>'+peso(value)+'<small>'+share(value,total)+'</small></span></td>';
