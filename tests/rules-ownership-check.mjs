@@ -20,8 +20,8 @@ const env=await initializeTestEnvironment({projectId,database:{rules}});
 try{
   await env.withSecurityRulesDisabled(async(context)=>{
     await set(ref(context.database()),{
-      admins:{payablesOnly:'staff',owner:true,manager:'manager',staff:'staff',cashier:'staff',kitchen:'kitchen',liveViewer:'staff',disabled:{role:'disabled',active:false,disabled:true}},
-      adminPerms:{payablesOnly:{payables:true},staff:{orders:true,pos:true,possettings:true,discrepancy:true,petty:true,availability:true},cashier:{pos:true},kitchen:{orders:true},liveViewer:{liveoperations:true},disabled:{pos:true,registerOps:true}},
+      admins:{payablesOnly:'staff',payoutsOnly:{role:'cashier'},owner:true,manager:'manager',staff:'staff',cashier:'staff',kitchen:'kitchen',liveViewer:'staff',disabled:{role:'disabled',active:false,disabled:true}},
+      adminPerms:{payablesOnly:{payables:true},payoutsOnly:{payouts:true},staff:{orders:true,pos:true,possettings:true,discrepancy:true,petty:true,availability:true},cashier:{pos:true},kitchen:{orders:true},liveViewer:{liveoperations:true},disabled:{pos:true,registerOps:true}},
       menuItems:{latte:{name:'Latte',cat:'coffee',priceS:100}},
       channelPrices:{grabfood:{latte:{S:130}}},
       availability:{Latte:true},
@@ -242,6 +242,16 @@ try{
   await assertFails(set(ref(owner,'cfLedger/forged'),{amount:999,ts:2}));
   await assertSucceeds(get(ref(staff,'cfAccounts/bank')));
   await assertSucceeds(get(ref(cashier,'cfAccounts/bank')));
+  // A Platform Payouts tick alone reads what that screen loads, writes none of it, and stops when unticked.
+  const payoutsOnly=env.authenticatedContext('payoutsOnly').database();
+  for(const path of ['platformPayouts','platformVarAccounts','orders','archivedOrders','cfAccounts','booksChart','financialMovements','channelPrices'])await assertSucceeds(get(ref(payoutsOnly,path)));
+  await assertFails(update(ref(payoutsOnly,'platformPayouts/po_one'),{actualPayout:1}));
+  await assertFails(update(ref(payoutsOnly,'platformVarAccounts/va_ads'),{name:'Forbidden'}));
+  await assertFails(update(ref(payoutsOnly,'cfAccounts/bank'),{name:'Forbidden'}));
+  await assertFails(update(ref(payoutsOnly,'channelPrices/grabfood/latte'),{S:1}));
+  await assertFails(get(ref(payoutsOnly,'payables')));
+  await env.withSecurityRulesDisabled(context=>set(ref(context.database(),'adminPerms/payoutsOnly/payouts'),false));
+  await assertFails(get(ref(payoutsOnly,'platformPayouts')));
   const payablesOnly=env.authenticatedContext('payablesOnly').database();
   await assertSucceeds(get(ref(payablesOnly,'cfAccounts/bank')));
   await assertSucceeds(get(ref(payablesOnly,'payables/ap_one')));

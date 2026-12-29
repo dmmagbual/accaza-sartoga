@@ -1,12 +1,12 @@
 import{app,db,auth,callables,ref,set,get,push,update,remove,onValue,onChildAdded,onChildChanged,onChildRemoved,runTransaction,query,orderByChild,equalTo,limitToLast,startAt,endAt,endBefore,loadFirebaseMessaging,sendPasswordResetEmail,updatePassword,reauthenticateWithCredential,EmailAuthProvider}from"./firebase-client.mjs";
-import{createSubscriptionHub}from"./realtime-hub.mjs?v=800";
+import{createSubscriptionHub}from"./realtime-hub.mjs?v=801";
 import{createHistoryPager}from"./history-pager.mjs";
-import{requestManagerApproval}from"./manager-approval.mjs?v=800";
+import{requestManagerApproval}from"./manager-approval.mjs?v=801";
 import{installPortalAuth}from"./portal-auth.mjs";
-import{createOrderAdmin,shouldAlertOrder}from"./admin-orders.mjs?v=800";
+import{createOrderAdmin,shouldAlertOrder}from"./admin-orders.mjs?v=801";
 import{archiveOutcome}from"./order-display.mjs";
-import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=800";
-import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=800";
+import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=801";
+import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=801";
 import{createCustomerRegistry}from"./customer-registry.mjs";
 import{createReservationManager}from"./reservations.mjs";
 import{createAppCustomerSession}from"./app-customer-session.mjs";
@@ -1018,16 +1018,16 @@ window.selectLoginRole=function(role){
 };
 
 // Staff-level module access. Keys must match PORTAL_PERMISSION_KEYS in src/functions/20b-portal-accounts.js.
-var DEFAULT_STAFF_PERMS={dashboard:false,liveoperations:false,orders:true,reservations:true,pos:true,inventory:true,purchases:false,payables:false,recipes:true,usage:true,baking:false,registerOps:true,availability:true,comments:true,reviews:true,appcustomers:true,analytics:false,saleshistory:true,dailyreport:false,discrepancy:false,petty:true,undeposited:false,channelpricing:false,cashflow:false,stockvalue:false},roleLandingDone=false,currentStaffPerms=null,staffPermissionsReady=false;
+var DEFAULT_STAFF_PERMS={dashboard:false,liveoperations:false,orders:true,reservations:true,pos:true,inventory:true,purchases:false,payables:false,recipes:true,usage:true,baking:false,registerOps:true,availability:true,comments:true,reviews:true,appcustomers:true,analytics:false,saleshistory:true,dailyreport:false,discrepancy:false,petty:true,undeposited:false,payouts:false,channelpricing:false,cashflow:false,stockvalue:false},roleLandingDone=false,currentStaffPerms=null,staffPermissionsReady=false;
 // Tabs every staff account could see before they had their own key; an unsaved record keeps that.
 var LEGACY_STAFF_PERMS={saleshistory:['orders'],undeposited:['petty','cashflow']};
 // Admin roles always see the Dashboard; staff-level roles only with the Dashboard tick.
 var staffDashboardAllowed=false;
 function dashboardAllowed(){return adminLoggedIn||(staffLoggedIn&&staffDashboardAllowed);}
 function staffPermsFrom(stored){var perms=Object.assign({},DEFAULT_STAFF_PERMS,stored||{});if(stored)Object.keys(LEGACY_STAFF_PERMS).forEach(function(key){if(stored[key]===undefined)perms[key]=LEGACY_STAFF_PERMS[key].some(function(from){return stored[from]===true;});});return perms;}
-var _permTabMap={"'dashboard'":'dashboard',"'liveoperations'":'liveoperations',"'orders'":'orders',"'reservations'":'reservations',"'calendar'":'reservations',"'availSection'":'availability',"'commentsSection'":'comments',"'reviews'":'reviews',"'appcustomers'":'appcustomers',"'pos'":'pos',"'inventory'":'inventory',"'purchases'":'purchases',"'payables'":'payables',"'recipes'":'recipes',"'usage'":'usage',"'baking'":'baking',"'discrepancy'":'discrepancy',"'petty'":'petty',"'channelpricing'":'channelpricing',"'stockvalue'":'stockvalue',"'dailyreport'":'dailyreport',"'analytics'":'analytics',"'saleshistory'":'saleshistory',"'undeposited'":'undeposited',"'ops'":'registerOps'};
+var _permTabMap={"'dashboard'":'dashboard',"'liveoperations'":'liveoperations',"'orders'":'orders',"'reservations'":'reservations',"'calendar'":'reservations',"'availSection'":'availability',"'commentsSection'":'comments',"'reviews'":'reviews',"'appcustomers'":'appcustomers',"'pos'":'pos',"'inventory'":'inventory',"'purchases'":'purchases',"'payables'":'payables',"'recipes'":'recipes',"'usage'":'usage',"'baking'":'baking',"'discrepancy'":'discrepancy',"'petty'":'petty',"'channelpricing'":'channelpricing',"'stockvalue'":'stockvalue',"'dailyreport'":'dailyreport',"'analytics'":'analytics',"'saleshistory'":'saleshistory',"'undeposited'":'undeposited',"'payouts'":'payouts',"'ops'":'registerOps'};
 // Settings is locked for staff-level roles except Channel Pricing (ticked per account) and Change Password.
-var _permAlwaysHide=["'payment'","'staffaccounts'","'packages'","'operations'","'possettings'","'accountingperiods'","'dedupe'","'payouts'","'rewards'","'companyinfo'","'taxcompliance'"];
+var _permAlwaysHide=["'payment'","'staffaccounts'","'packages'","'operations'","'possettings'","'accountingperiods'","'dedupe'","'rewards'","'companyinfo'","'taxcompliance'"];
 var ADMIN_ALWAYS_ROUTES={inbox:1,changepw:1},ADMIN_MANAGEMENT_ROUTES={};
 function canOpenAdminRoute(tab){
   if(adminLoggedIn)return true;

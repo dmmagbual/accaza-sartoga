@@ -12,10 +12,10 @@
     "productionDomain": "https://accazacoffee.com"
   },
   "builds": {
-    "admin": 800,
+    "admin": 801,
     "books": 168,
     "customer": 109,
-    "serviceWorkerCache": 805
+    "serviceWorkerCache": 806
   },
   "authoritativeFiles": [
     "assets/js/admin/historical-period-store.mjs",

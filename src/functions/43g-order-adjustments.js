@@ -18,7 +18,9 @@ async function applyCompletedOrderCorrectionInventory(db, order, plan, token, no
 exports.processOrderAdjustment = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 120, memory: "512MiB"},
   async (request) => {
-    const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["registerOps"]); const data = request.data || {}; let found = await findOrder(db, data.orderId), o = found.order;
+    const db = getDatabase(), data = request.data || {}, voiding = data.action === "void"; const actor = await requirePortalPermission(db, request, voiding ? ["registerOps", "payouts"] : ["registerOps"]); let found = await findOrder(db, data.orderId), o = found.order;
+    // Platform Payouts can void a duplicate Grab/FoodPanda order (manager approval still applies); any other void needs Shift & Register.
+    if (voiding && !["grabfood", "foodpanda"].includes(String(o.channel || "").toLowerCase())) await requirePortalPermission(db, request, ["registerOps"]);
     if (data.action === "start_instore_preparation") {
       if (found.node !== "orders" || o.source !== "pos" || String(o.channel || "instore").toLowerCase() !== "instore" || o.status !== "Completed") throw new HttpsError("failed-precondition", "Only a current in-store completed sale can start preparation.");
       const active = (await db.ref(/^SH-R[0-9a-f]{12}-/.test(o.shiftId)?EventRegister.activePath(o.shiftId):'/posActiveShift').get()).val() || null;

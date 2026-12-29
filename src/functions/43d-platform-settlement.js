@@ -24,7 +24,7 @@ function payoutOrderList(entries) { return entries.slice(0, 10).map((entry) => `
 exports.settlePlatformPayout = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 60, memory: "256MiB"},
   async (request) => {
-    const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["receivables"]); const data = request.data || {}, payoutId = financeKey(data.payoutId, "Payout ID"), channel = financeText(data.channel, 30); if (!["grabfood", "foodpanda"].includes(channel)) throw new HttpsError("invalid-argument", "Platform is invalid.");
+    const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["payouts", "receivables"]); const data = request.data || {}, payoutId = financeKey(data.payoutId, "Payout ID"), channel = financeText(data.channel, 30); if (!["grabfood", "foodpanda"].includes(channel)) throw new HttpsError("invalid-argument", "Platform is invalid.");
     const accounts=(await db.ref("/cfAccounts").get()).val()||{};
     const ids = Array.isArray(data.orderIds) ? [...new Set(data.orderIds.map((id) => financeKey(id, "Order ID")))] : []; if (!ids.length) throw new HttpsError("invalid-argument", "Select at least one order.");
     const period = platformPayoutPeriod(data), [found, duplicateSnaps] = await Promise.all([Promise.all(ids.map((id) => findOrder(db, id))), Promise.all(ids.map((id) => db.ref(`/platformRefDuplicates/${id}`).get()))]);
