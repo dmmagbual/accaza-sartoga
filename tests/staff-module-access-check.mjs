@@ -59,8 +59,23 @@ for (const tab of tabsPerGroup.settings) {
   else if (tab === 'changepw') assert.ok(alwaysOn.includes(tab));
   else assert.ok(alwaysHide.includes(tab), `Settings tab ${tab} must stay locked for staff`);
 }
-for (const locked of ['dedupe', 'possettings', 'payouts']) assert.ok(!serverKeys.includes(locked), `${locked} must not be grantable to staff`);
-assert.ok(alwaysHide.includes('payouts'), 'Platform Payouts stays locked for staff');
+for (const locked of ['dedupe', 'possettings']) assert.ok(!serverKeys.includes(locked), `${locked} must not be grantable to staff`);
+// Platform Payouts is tickable per account and off by default. Every step that moves money keeps its
+// manager approval on the server, and a payout date (which moves posted journals) stays manager-only.
+assert.equal(mapped.payouts, 'payouts', 'Platform Payouts must follow its own tick');
+assert.equal(coreDefaults.payouts, false, 'Platform Payouts must be off by default');
+for (const [file, action] of [['43c-platform-presettlement', 'correct_platform_presettlement'], ['43d-platform-settlement', 'settle_platform_payout'], ['43e-platform-reversal', 'reverse_platform_payout'], ['43h-platform-catchup', 'rekey_platform_order']]) {
+  const source = read(`src/functions/${file}.js`);
+  assert.ok(source.includes('requirePortalPermission(db, request, ["payouts", "receivables"])'), `${file} must accept the payouts tick`);
+  assert.ok(source.includes(`claimManagerApproval(db`) && source.includes(`"${action}"`), `${file} must still need manager approval`);
+}
+const payoutDates = read('src/functions/43f-platform-metadata.js');
+assert.ok(payoutDates.includes('requirePortalPermission(db, request, ["payouts", "receivables"])'), 'payout references must accept the payouts tick');
+assert.match(payoutDates, /if\(dateChanged\)\{\n[^\n]*\n\s*if\(!\["owner","superadmin","admin","manager"\]\.includes\(actor\.role\)\)throw new HttpsError\("permission-denied"/, 'only a manager may change a payout date');
+const adjustments = read('src/functions/43g-order-adjustments.js');
+assert.ok(adjustments.includes('voiding ? ["registerOps", "payouts"] : ["registerOps"]') && adjustments.includes('if (voiding && !["grabfood", "foodpanda"].includes('), 'the payouts tick may void only platform orders');
+const varianceWrite = rules.split('\n').find(l => /^\s+"platformVarAccounts"/.test(l)).split('".write"')[1];
+assert.ok(!varianceWrite.includes("child('payouts')"), 'variance accounts stay manager-only');
 assert.ok(alwaysHide.includes('operations'), 'Operations Center is management-only on the server and must stay locked');
 assert.equal(mapped.payables, 'payables', 'Admin Payables requires its own grant');
 assert.equal(coreDefaults.payables, false, 'Payables must be off by default');
@@ -88,6 +103,9 @@ const booksPages = evalIn(`(${grab(coreSource, /AccazaFinanceBooksPages=Object.f
 assert.equal(booksPages.payables,undefined,'Payables stays inside Admin');
 assert.equal(canRoute('availSection',{staff:true,ready:false,perms:{availability:true}}),false,'Menu Availability must stay closed while permissions load');
 assert.equal(canRoute('commentsSection',{staff:true,perms:{comments:false}}),false,'Comments must stay closed when its permission is denied');
+assert.equal(canRoute('payouts',{staff:true,perms:{payouts:true}}),true,'payouts-only staff can open Platform Payouts');
+assert.equal(canRoute('payouts',{staff:true,perms:{registerOps:true,undeposited:true}}),false,'other ticks must not open Platform Payouts');
+assert.equal(canRoute('payouts',{staff:true,ready:false,perms:{payouts:true}}),false,'Platform Payouts waits for saved permissions');
 for(const tab of ['purchases','petty','payables'])assert.equal(canRoute(tab,{admin:true}),true,'management must open '+tab);
 assert.ok(moduleLoader.includes("window.switchTab&&window.switchTab(tab,button)===false)return Promise.resolve(false)"),'Denied routes must stop before lazy modules and handlers load');
 assert.ok(coreSource.includes("window.showAdminSection=function(id,btn){\n  if(!canOpenAdminRoute(id))"),'Legacy integrated panels must pass the same route guard before activating data');

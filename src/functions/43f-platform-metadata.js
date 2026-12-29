@@ -4,7 +4,7 @@
 exports.setPlatformPayoutDate = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 30, memory: "256MiB"},
   async (request) => {
-    const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["receivables"]);
+    const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["payouts", "receivables"]);
     const data = request.data || {}, payoutId = financeKey(data.payoutId, "Payout ID"), raw = financeDate(financeText(data.payoutDate, 10));
     const lockRef=db.ref(`/platformPayoutDateEditLocks/${payoutId}`),token=crypto.randomBytes(12).toString("hex"),startedAt=Date.now(),lock=await lockRef.transaction((current)=>!current||Number(current.claimedAt||0)<startedAt-120000?{token,claimedAt:startedAt,actorUid:actor.uid}:current,undefined,false);
     if(!lock.committed||!lock.snapshot.exists()||lock.snapshot.val().token!==token)throw new HttpsError("aborted","This payout is already being edited. Wait a moment, refresh, and try again.");
@@ -19,6 +19,8 @@ exports.setPlatformPayoutDate = onCall(
       };
       let linkedRecordsUpdated=0;
       if(dateChanged){
+        // A date change moves posted journals and carries no approval, so the payouts tick alone cannot do it.
+        if(!["owner","superadmin","admin","manager"].includes(actor.role))throw new HttpsError("permission-denied","Only a Manager, Admin or Super Admin can change a payout date. References and notes can be saved with the date unchanged.");
         await assertAccountingPeriodOpen(db,oldDate,"changing this payout date");await assertAccountingPeriodOpen(db,raw,"changing this payout date");
         const movementIds=[settlementMovementId].concat(depositMovementId?[depositMovementId]:[]),movementSnaps=await Promise.all(movementIds.map(id=>db.ref(`/financialMovements/${id}`).get())),journalSnaps=await Promise.all(movementIds.map(id=>db.ref(`/books/journal/${id}`).get())),ledgerSnap=depositMovementId?await db.ref("/cfLedger").orderByChild("movementId").equalTo(depositMovementId).get():null;
         movementSnaps.forEach((snap,index)=>{if(!snap.exists())throw new HttpsError("failed-precondition",`Linked Finance movement ${movementIds[index]} is missing. Run financial reconciliation before editing this payout date.`);});

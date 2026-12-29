@@ -5,7 +5,7 @@
 exports.reversePlatformPayout = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 60, memory: "256MiB"},
   async (request) => {
-    const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["receivables"]);
+    const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["payouts", "receivables"]);
     const data = request.data || {}, payoutId = financeKey(data.payoutId, "Payout ID"), reason = financeText(data.reason, 300), reversalDate=financeDate(data.accountingDate);
     if (!reason) throw new HttpsError("invalid-argument", "Reversal reason is required.");
     const payout = (await db.ref(`/platformPayouts/${payoutId}`).get()).val();

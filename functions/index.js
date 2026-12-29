@@ -2266,7 +2266,7 @@ const PORTAL_ACCOUNT_ROLES = new Set(["superadmin", "admin", "manager", "staff",
 // Staff-level module access, one key per Admin nav tab a staff account can be granted.
 // Settings is locked for staff-level roles except Channel Pricing (grantable) and Change
 // Password (always available), so the other Settings keys (dedupe, possettings) are not grantable.
-const PORTAL_PERMISSION_KEYS = ["dashboard", "liveoperations", "orders", "reservations", "pos", "inventory", "purchases", "payables", "recipes", "usage", "baking", "registerOps", "reviews", "appcustomers", "availability", "comments", "analytics", "saleshistory", "dailyreport", "discrepancy", "petty", "undeposited", "channelpricing", "cashflow", "stockvalue"];
+const PORTAL_PERMISSION_KEYS = ["dashboard", "liveoperations", "orders", "reservations", "pos", "inventory", "purchases", "payables", "recipes", "usage", "baking", "registerOps", "reviews", "appcustomers", "availability", "comments", "analytics", "saleshistory", "dailyreport", "discrepancy", "petty", "undeposited", "payouts", "channelpricing", "cashflow", "stockvalue"];
 // Tabs that were visible to every staff account before they had their own key. A stored
 // record without the key keeps its old behaviour until a Super Admin saves the account.
 const PORTAL_PERMISSION_LEGACY = {saleshistory: ["orders"], undeposited: ["petty", "cashflow"]};
@@ -9486,7 +9486,7 @@ function payoutOrderList(entries) { return entries.slice(0, 10).map((entry) => `
 exports.settlePlatformPayout = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 60, memory: "256MiB"},
   async (request) => {
-    const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["receivables"]); const data = request.data || {}, payoutId = financeKey(data.payoutId, "Payout ID"), channel = financeText(data.channel, 30); if (!["grabfood", "foodpanda"].includes(channel)) throw new HttpsError("invalid-argument", "Platform is invalid.");
+    const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["payouts", "receivables"]); const data = request.data || {}, payoutId = financeKey(data.payoutId, "Payout ID"), channel = financeText(data.channel, 30); if (!["grabfood", "foodpanda"].includes(channel)) throw new HttpsError("invalid-argument", "Platform is invalid.");
     const accounts=(await db.ref("/cfAccounts").get()).val()||{};
     const ids = Array.isArray(data.orderIds) ? [...new Set(data.orderIds.map((id) => financeKey(id, "Order ID")))] : []; if (!ids.length) throw new HttpsError("invalid-argument", "Select at least one order.");
     const period = platformPayoutPeriod(data), [found, duplicateSnaps] = await Promise.all([Promise.all(ids.map((id) => findOrder(db, id))), Promise.all(ids.map((id) => db.ref(`/platformRefDuplicates/${id}`).get()))]);
@@ -9524,7 +9524,7 @@ exports.settlePlatformPayout = onCall(
 exports.reversePlatformPayout = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 60, memory: "256MiB"},
   async (request) => {
-    const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["receivables"]);
+    const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["payouts", "receivables"]);
     const data = request.data || {}, payoutId = financeKey(data.payoutId, "Payout ID"), reason = financeText(data.reason, 300), reversalDate=financeDate(data.accountingDate);
     if (!reason) throw new HttpsError("invalid-argument", "Reversal reason is required.");
     const payout = (await db.ref(`/platformPayouts/${payoutId}`).get()).val();
@@ -9565,7 +9565,7 @@ exports.reversePlatformPayout = onCall(
 exports.setPlatformPayoutDate = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 30, memory: "256MiB"},
   async (request) => {
-    const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["receivables"]);
+    const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["payouts", "receivables"]);
     const data = request.data || {}, payoutId = financeKey(data.payoutId, "Payout ID"), raw = financeDate(financeText(data.payoutDate, 10));
     const lockRef=db.ref(`/platformPayoutDateEditLocks/${payoutId}`),token=crypto.randomBytes(12).toString("hex"),startedAt=Date.now(),lock=await lockRef.transaction((current)=>!current||Number(current.claimedAt||0)<startedAt-120000?{token,claimedAt:startedAt,actorUid:actor.uid}:current,undefined,false);
     if(!lock.committed||!lock.snapshot.exists()||lock.snapshot.val().token!==token)throw new HttpsError("aborted","This payout is already being edited. Wait a moment, refresh, and try again.");
@@ -9580,6 +9580,8 @@ exports.setPlatformPayoutDate = onCall(
       };
       let linkedRecordsUpdated=0;
       if(dateChanged){
+        // A date change moves posted journals and carries no approval, so the payouts tick alone cannot do it.
+        if(!["owner","superadmin","admin","manager"].includes(actor.role))throw new HttpsError("permission-denied","Only a Manager, Admin or Super Admin can change a payout date. References and notes can be saved with the date unchanged.");
         await assertAccountingPeriodOpen(db,oldDate,"changing this payout date");await assertAccountingPeriodOpen(db,raw,"changing this payout date");
         const movementIds=[settlementMovementId].concat(depositMovementId?[depositMovementId]:[]),movementSnaps=await Promise.all(movementIds.map(id=>db.ref(`/financialMovements/${id}`).get())),journalSnaps=await Promise.all(movementIds.map(id=>db.ref(`/books/journal/${id}`).get())),ledgerSnap=depositMovementId?await db.ref("/cfLedger").orderByChild("movementId").equalTo(depositMovementId).get():null;
         movementSnaps.forEach((snap,index)=>{if(!snap.exists())throw new HttpsError("failed-precondition",`Linked Finance movement ${movementIds[index]} is missing. Run financial reconciliation before editing this payout date.`);});
@@ -9620,7 +9622,9 @@ async function applyCompletedOrderCorrectionInventory(db, order, plan, token, no
 exports.processOrderAdjustment = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 120, memory: "512MiB"},
   async (request) => {
-    const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["registerOps"]); const data = request.data || {}; let found = await findOrder(db, data.orderId), o = found.order;
+    const db = getDatabase(), data = request.data || {}, voiding = data.action === "void"; const actor = await requirePortalPermission(db, request, voiding ? ["registerOps", "payouts"] : ["registerOps"]); let found = await findOrder(db, data.orderId), o = found.order;
+    // Platform Payouts can void a duplicate Grab/FoodPanda order (manager approval still applies); any other void needs Shift & Register.
+    if (voiding && !["grabfood", "foodpanda"].includes(String(o.channel || "").toLowerCase())) await requirePortalPermission(db, request, ["registerOps"]);
     if (data.action === "start_instore_preparation") {
       if (found.node !== "orders" || o.source !== "pos" || String(o.channel || "instore").toLowerCase() !== "instore" || o.status !== "Completed") throw new HttpsError("failed-precondition", "Only a current in-store completed sale can start preparation.");
       const active = (await db.ref(/^SH-R[0-9a-f]{12}-/.test(o.shiftId)?EventRegister.activePath(o.shiftId):'/posActiveShift').get()).val() || null;
@@ -14498,7 +14502,7 @@ exports.readHistoricalOrders = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 60, memory: "256MiB"},
   async (request) => {
     const db = getDatabase();
-    const actor = await requirePortalPermission(db, request, ["orders", "saleshistory", "analytics", "dailyreport", "stockvalue", "appcustomers"]);
+    const actor = await requirePortalPermission(db, request, ["orders", "saleshistory", "analytics", "dailyreport", "stockvalue", "appcustomers", "payouts"]);
     const data = request.data || {}, mode = financeText(data.mode, 20).toLowerCase(), purpose = financeText(data.purpose, 40).toLowerCase() || "legacy_client";
     if (!["latest", "before", "period", "ids"].includes(mode)) throw new HttpsError("invalid-argument", "Historical read mode is invalid.");
     const limit = Math.max(1, Math.min(HISTORICAL_READ_PAGE_LIMIT, Math.floor(Number(data.limit) || HISTORICAL_READ_PAGE_LIMIT)));
