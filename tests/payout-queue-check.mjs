@@ -70,7 +70,7 @@ const serverMarkers=[
   'same platform reference after removing leading zeros',
   'periodStart:period.periodStart',
   'orderDate:financeDateFromTimestamp(orderedAt)'
-  ,'orderChannel = financeText(o.channel, 30).toLowerCase().replace(/[^a-z0-9]/g, "")'
+  ,'channelOf = (o) => financeText(o.channel, 30).toLowerCase().replace(/[^a-z0-9]/g, "")'
 ];
 for(const marker of serverMarkers)if(!serverSource.includes(marker))throw new Error(`Missing server payout safeguard: ${marker}`);
 

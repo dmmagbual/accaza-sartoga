@@ -1,14 +1,14 @@
 import {test,expect} from '@playwright/test';
 
 // Real Platform Payouts screen, item picker and form dialog; only live data and server calls are stubbed.
-async function open(page,{fail=''}={}){
+async function open(page,{fail='',extra={}}={}){
   await page.route('**/payouts.html',route=>route.fulfill({contentType:'text/html',body:'<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/assets/css/admin/site.css"><link rel="stylesheet" href="/assets/css/admin/pos-inventory-recipes.css"><style>:root{--cd:#cdbda9;--bd:#19241b;--cr:#fffdf9;--tl:#6d5d4d;--tm:#6d5d4d;--td:#19241b}</style><body><section id="tab-payouts" class="active" style="overflow-x:auto"><div id="payoutsRoot"></div></section></body>'}));
   await page.goto('/payouts.html');
-  await page.evaluate(async fail=>{
+  await page.evaluate(async({fail,extra})=>{
     const sold=Date.parse('2026-12-26T02:44:00+08:00'),latte=n=>({name:n,cat:'coffee',priceS:195,priceM:205,priceL:215,img:'/missing.png',optionsSet:true,options:['temp','top']});
     const data={menuItems:{latte:latte('Cafe Latte (CAFL)'),tonic:{...latte('Espresso Tonic'),available:false},cookie:{name:'Cookie <b>',cat:'pastry',priceS:90,optionsSet:true}},categories:{coffee:{id:'coffee',label:'Coffee Based',icon:'☕',order:1},pastry:{id:'pastry',label:'Pastries',icon:'🥐',order:2}},
       optionGroups:{temp:{name:'Temperature',type:'single',choices:[{label:'Hot'},{label:'Iced'}]},top:{name:'Toppings',type:'multi',choices:[{label:'Whipped Cream'}]}},channelPrices:{grabfood:{latte:{S:230,M:245,L:260},tonic:{S:200,M:210,L:220},cookie:{S:110},__opt:{'top::Whipped Cream':25}}}};
-    const orders={'GF-1':{id:'GF-1',platformRef:'GF-1',source:'pos',channel:'grabfood',status:'Completed',settlementStatus:'unsettled',grossPlatform:763,total:763,commission:190.75,netPlatform:572.25,timestamp:sold,date:'December 26, 2026',shiftId:'SH-1',lineItems:[{itemKey:'latte',qty:1}]}};
+    const orders={'GF-1':{id:'GF-1',platformRef:'GF-1',source:'pos',channel:'grabfood',status:'Completed',settlementStatus:'unsettled',grossPlatform:763,total:763,commission:190.75,netPlatform:572.25,timestamp:sold,date:'December 26, 2026',shiftId:'SH-1',lineItems:[{itemKey:'latte',qty:1}]},...extra};
     const snap=v=>({val:()=>v==null?null:structuredClone(v),exists:()=>v!=null,forEach:()=>{}});
     window.__accazaRegisterModule=()=>{};window.calls=[];window.accazaToast=()=>{};window.__accazaAuthz={uid:'boss',role:'superadmin',isPrivileged:true};window.__posSettings={channels:{grabfood:{rate:.25}}};
     const call=name=>async payload=>{window.calls.push([name,payload]);if(payload.action==='lookup')return{data:{orderId:'GF-1',platformRef:'GF-1',gross:763,commission:190.75,merchantPromo:0,wht:0,vat:0,settlementStatus:'unsettled',hasStructuredItems:true}};if(fail&&window.calls.filter(c=>c[1].action==='add_items').length===1)throw new Error(fail);return{data:{platformRef:payload.platformRef,items:'Cafe Latte x2',gross:1333,net:999.75,cost:92,costPending:[],zReport:'reissued'}};};
@@ -18,7 +18,10 @@ async function open(page,{fail=''}={}){
     const load=(src,type)=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;if(type)s.type=type;s.onload=ok;s.onerror=no;document.head.append(s);});
     for(const f of ['shared/business-date','shared/sales-authority','shared/platform-channels','shared/references','shared/report-pagination','admin/form-dialog'])await load('/assets/js/'+f+'.js').catch(()=>{});
     await load('/assets/js/admin/analytics.js','module');
-  },fail);
+  },{fail,extra});
+}
+async function applyDates(page,from,to){
+  await page.locator('#poFrom').fill(from);await page.locator('#poFrom').dispatchEvent('change');await page.locator('#poTo').fill(to);await page.locator('#poTo').dispatchEvent('change');await page.locator('#poApply').click();
 }
 async function addLatte(page){
   const picker=page.locator('#platformItemPicker');
@@ -53,7 +56,7 @@ test('a missed order is keyed in full from the menu, with sizes and options',asy
 test('a missed item is added to its order; a failed try keeps the entries and the same request',async({page})=>{
   const said=[];page.on('dialog',async d=>{await new Promise(done=>setTimeout(done,350));said.push(d.message());await d.accept();});
   await open(page,{fail:'Connection lost'});
-  await page.locator('#poFrom').fill('2026-12-26');await page.locator('#poFrom').dispatchEvent('change');await page.locator('#poTo').fill('2026-12-26');await page.locator('#poTo').dispatchEvent('change');await page.locator('#poApply').click();
+  await applyDates(page,'2026-12-26','2026-12-26');
   if(!(await page.locator('[data-poadd="GF-1"]').count()))await page.waitForTimeout(500);
   await page.locator('[data-poadd="GF-1"]').click();const picker=await addLatte(page);await picker.locator('[data-pip-done]').click();
   const form=page.locator('#accazaFormDialog');await expect(form).toContainText('1,333.00');await expect(form.locator('#afd_commission')).toHaveValue('142.5');
@@ -62,4 +65,19 @@ test('a missed item is added to its order; a failed try keeps the entries and th
   const sent=await page.evaluate(()=>window.calls.filter(c=>c[1].action==='add_items').map(c=>c[1]));
   expect(sent).toHaveLength(2);expect(sent[0].requestId).toBe(sent[1].requestId);expect(sent[1]).toMatchObject({platformRef:'GF-1',commission:142.5,amountAlreadyIncluded:false,lineItems:[LATTE]});
   expect(await page.evaluate(()=>window.calls.find(c=>c[0]==='approval')[1])).toEqual(['correct_platform_presettlement','GF-1',427.5]);
+});
+
+test('orders sharing a platform number are listed with their dates and can be reached',async({page})=>{
+  const said=[];page.on('dialog',async d=>{await new Promise(done=>setTimeout(done,350));said.push(d.message());await d.accept();});
+  const base={source:'pos',channel:'grabfood',status:'Completed',settlementStatus:'unsettled',commission:0,staff:'Allen <b>',lineItems:[]},extra={};
+  for(let i=0;i<70;i++)extra['GF-N'+i]={...base,id:'GF-N'+i,platformRef:'GF-7'+(100+i),grossPlatform:100,total:100,timestamp:Date.parse('2026-11-05T10:00:00+08:00')+i*36e5,date:'November 2026'};
+  extra['GF-U1K5AR']={...base,id:'GF-U1K5AR',platformRef:'GF-0123',grossPlatform:440,total:440,timestamp:Date.parse('2026-11-03T14:05:00+08:00'),date:'November 3, 2026'};
+  extra['GF-XQ3E31']={...base,id:'GF-XQ3E31',platformRef:'gf 123',grossPlatform:450,total:450,timestamp:Date.parse('2026-11-28T09:30:00+08:00'),date:'November 28, 2026'};
+  await open(page,{extra});await applyDates(page,'2026-11-01','2026-11-30');
+  const box=page.locator('#payoutsRoot [role="alert"]').filter({hasText:'used more than once'});
+  await expect(box).toContainText('GF-0123 · 3 Nov 2026, 2:05 pm · ₱440.00 · GF-U1K5AR · Allen <b>');await expect(box).toContainText('gf 123 · 28 Nov 2026, 9:30 am · ₱450.00 · GF-XQ3E31');
+  await page.evaluate(()=>window.AccazaReportPagination.apply(document.getElementById('payoutsRoot'),'t'));await expect(page.locator('[data-porow]').filter({hasText:'GF-XQ3E31'})).toBeHidden();
+  await expect(box.locator('[data-pogoto]')).toHaveCount(2);await box.locator('[data-pogoto]').nth(1).click();
+  await expect(page.locator('[data-porow]').filter({hasText:'GF-XQ3E31'})).toBeInViewport();
+  await page.locator('#poSettle').click();await expect.poll(()=>said.join(' ')).toContain('use the same GrabFood number');await expect(page.locator('#accazaFormDialog')).toHaveCount(0);
 });
