@@ -42,7 +42,10 @@ exports.ensureFinancialLedger = onCall(
       const orderMovements=(await db.ref("/financialMovements").orderByChild("sourceId").equalTo(String(id)).get()).val()||{};
       const correction=Financial.netMovementCorrection(Object.values(orderMovements),id,"void_balance_correction","Bring voided platform order posting chain to zero");if(!correction)continue;
       correction.occurredAt=(order.voidAccountingDate&&Date.parse(`${order.voidAccountingDate}T00:00:00+08:00`))||Number(order.voidedAt||order.timestamp||Date.now());correction.actorName="Automated platform AR reconciliation";correction.controlReason="Admin Sales marks this order void; correct only the remaining source-specific posting balance";
-      const movementId=`void_balance_correction_${id}`,now=Date.now(),result=await commitFinancial(db,movementId,correction,serverActor,{[`operationalAudit/${now}_void_balance_${id}`]:{action:"voided_platform_order_balance_corrected",sourceType:"order",sourceId:id,movementId,channel:order.channel,actorUid:actor.uid,ts:now,schemaVersion:1}});if(result.duplicate)duplicates++;else{posted++;voidBalancesCorrected++;}
+      const movementId=`void_balance_correction_${id}`,now=Date.now();let result;
+      // One order whose month is closed must not stop the whole rebuild; it is reported instead.
+      try{result=await commitFinancial(db,movementId,correction,serverActor,{[`operationalAudit/${now}_void_balance_${id}`]:{action:"voided_platform_order_balance_corrected",sourceType:"order",sourceId:id,movementId,channel:order.channel,actorUid:actor.uid,ts:now,schemaVersion:1}});}catch(error){payoutIssues.push({kind:"void_balance_not_posted",orderId:id,message:String(error&&error.message||error).slice(0,200)});continue;}
+      if(result.duplicate)duplicates++;else{posted++;voidBalancesCorrected++;}
     }
     // The platform AR check needs the ledger as it now stands. If this run wrote no movement,
     // the ledger read at the start is that ledger (as of the start of the run).

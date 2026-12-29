@@ -495,7 +495,9 @@ function reverseMovement(original, type, label) {
 
 function netMovementCorrection(movements, sourceId, type, label) {
   const balances = {};
-  (movements || []).filter((item) => item && String(item.sourceId || "") === String(sourceId || "")).forEach((item) => {
+  // A later cost posting (Dr Cost of Sales / Cr Inventory) follows the stock, not the sale: its own
+  // reversal posts when the stock is returned, so netting it here too would cancel it twice.
+  (movements || []).filter((item) => item && String(item.sourceId || "") === String(sourceId || "") && item.sourceType !== "orderCostCorrection").forEach((item) => {
     (item.lines || []).forEach((entry) => {const account = safe(entry.account);if (!account) return;balances[account] = money((balances[account] || 0) + money(entry.debit) - money(entry.credit));});
   });
   const lines = Object.keys(balances).sort().filter((account) => Math.abs(balances[account]) > 0.009).map((account) => {
