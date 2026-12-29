@@ -3,14 +3,14 @@ import{printDailyReport,exportDailyXlsx}from'./daily-report-output.mjs?v=646';
 import{createPayoutAudit}from'./payout-audit.mjs?v=725';
 import{openPlatformItemPicker}from'./platform-item-picker.mjs?v=799';
 import{exportPnlCsv}from'./pnl-export.mjs?v=725';
-import{createOperatingYearWeekly}from'./weekly-sales.mjs?v=616';
+import{createOperatingYearWeekly}from'./weekly-sales.mjs?v=802';
 (function(){
 'use strict';
-var ordersMap={},archMap={},reviewsMap={},feedbacksMap={},custMap={},invMap={},recMap={},expMap={},expCatMap={},expItems={},monthlyExp={},adjMap={},usageMap={},payoutsMap={},varAcctMap={},receiptsMap={},posSettingsMap={},inventoryBooksJournal={},payoutCashAccounts={},payoutBooksChart={};
+var ordersMap={},archMap={},invMap={},recMap={},expMap={},expCatMap={},expItems={},monthlyExp={},adjMap={},usageMap={},payoutsMap={},varAcctMap={},receiptsMap={},posSettingsMap={},inventoryBooksJournal={},payoutCashAccounts={},payoutBooksChart={};
 var inventoryBooksLoaded=false,inventoryBooksJournalLoaded=false,inventoryBooksMonthlyLoaded=false,inventoryBooksMonthly={},inventoryBooksPastMonth={key:'',rows:null};
 var financialCloseState={},financialCloseLoading={};
 var svFrom=null,svTo=null,svExpand=null;
-var azRange='month', azFrom=null, azTo=null, pnlMonth=null, analyticsHistoryLoading=false;
+var azRange='month', azFrom=null, azTo=null, pnlMonth=null;
 var compactAnalytics={key:'',loading:false,error:'',current:null,previous:null,ytd:null,analyticsReady:false,request:0};
 var poChannel='grabfood', poFrom=null, poTo=null, poAuditSearch='', poAppliedRange='', poQueue={live:{},archived:{},loading:false,error:'',complete:false,request:0};
 var PO_CHANNELS=[{k:'grabfood',lbl:'GrabFood'},{k:'foodpanda',lbl:'FoodPanda'}];
@@ -48,9 +48,6 @@ function init(){
   var a=A();
   a.subscribe('orders',function(s){ordersMap=s.val()||{};rerenderOrderTabs();});
   a.subscribe('archivedOrders',function(s){archMap=s.val()||{};rerenderOrderTabs();});
-  a.subscribe('reviews',function(s){reviewsMap=s.val()||{};if(isTab('analytics'))renderAnalytics();});
-  a.subscribe('feedbacks',function(s){feedbacksMap=s.val()||{};});
-  a.subscribe('appCustomers',function(s){custMap=s.val()||{};if(isTab('analytics'))renderAnalytics();});
   a.subscribe('recipes',function(s){recMap=s.val()||{};});
   a.subscribe('expenseItems',function(s){expItems=s.val()||{};if(isTab('pnl'))renderPnl();});
   a.subscribe('monthlyExpenses',function(s){monthlyExp=s.val()||{};if(isTab('pnl'))renderPnl();});

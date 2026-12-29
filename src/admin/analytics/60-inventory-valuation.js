@@ -5,12 +5,6 @@ function fq(n){n=Number(n)||0;return (Math.round(n*1000)/1000).toLocaleString('e
 function invItems(){return Object.keys(invMap).map(function(k){return Object.assign({id:k},invMap[k]);}).sort(function(a,b){return (a.name||'').localeCompare(b.name||'');});}
 function tsToDate(ts){return businessDate(ts||0);}
 function inRng(d,rng){return (!rng.f||d>=rng.f)&&(!rng.t||d<=rng.t);}
-function itemPeriod(id,cost,rng){var pQ=0,pV=0,uQ=0;
-  Object.keys(receiptsMap).forEach(function(k){var r=receiptsMap[k];if(!r||r.ing!==id)return;var d=r.date||tsToDate(r.ts);if(inRng(d,rng)){pQ+=Number(r.qty)||0;pV+=Number(r.total)||0;}});
-  [ordersMap,archMap].forEach(function(m){Object.keys(m).forEach(function(k){var o=m[k],usage=o.correctedInventoryUsage||o.inventoryUsage;if(!isSale(o)||!usage||!usage[id])return;var d=tsToDate(o.timestamp||Date.parse(o.date)||0);if(inRng(d,rng))uQ+=Number(usage[id])||0;});});
-  Object.keys(usageMap).forEach(function(k){var u=usageMap[k];if(!u||u.reversed||!u.usage||!u.usage[id])return;var d=tsToDate(u.ts);if(inRng(d,rng))uQ+=Number(u.usage[id])||0;});
-  return {pQ:pQ,pV:pV,uQ:uQ,uV:uQ*(Number(cost)||0)};
-}
 function itemMovements(id){
   var cost=Number((invMap[id]||{}).cost)||0;var out=[];
   /* A line removed by Amend is no longer part of the purchase (qty 0), so it has no row. A voided
