@@ -236,9 +236,10 @@ function buildOperationalExceptions(input, now = Date.now()) {
   // still guarded below: a live review missing from 1060, or a 1060 balance that disagrees with the
   // open queue, is reported because that means the control is broken, not merely waiting.
   // A live cashier-only review must have a matching 1060 queue row. Archived cashier-verified sales
-  // are intentionally accepted as received and never enter this control.
+  // are intentionally accepted as received and never enter this control. A voided sale is out too:
+  // the void reversed its receipt and removed the queue row on purpose.
   const queueByOrder = input.paymentVerificationQueue || {};
-  rows(input.activeOrders).filter((order) => order.paymentStatus === "cashier_verified").forEach((order) => {
+  rows(input.activeOrders).filter((order) => order.paymentStatus === "cashier_verified" && order.voided !== true).forEach((order) => {
     if (queueByOrder[order.id]) return;
     exceptions.push(item("payment_verification_missing", "critical", `payment_review_missing_${order.id}`, `Cashier-verified payment ${order.id} is missing from the financial review queue`, "Open Register → Manager revalidation and review the payment. If the queue row is still missing, ask Finance to trace the sale journal.", Number(order.completedAt || order.timestamp || now), "ops"));
   });

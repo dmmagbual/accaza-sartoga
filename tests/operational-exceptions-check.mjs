@@ -64,6 +64,9 @@ console.log('PASS: Accaza AI provider failures and backup answers surface in the
 {
   const missing = buildOperationalExceptions({activeOrders: {A: {id: 'A', paymentStatus: 'cashier_verified', total: 560, completedAt: now}}, paymentVerificationQueue: {}, booksMonthlyNet: {}}, now).exceptions;
   if (!missing.some((x) => x.category === 'payment_verification_missing')) throw new Error('a live cashier-only review missing from 1060 must be critical');
+  // POS-0699UZ (29 Dec 2026): voiding a duplicate removes its queue row on purpose.
+  const mixed = buildOperationalExceptions({activeOrders: {V: {id: 'V', paymentStatus: 'cashier_verified', voided: true, total: 665, completedAt: now}, L: {id: 'L', paymentStatus: 'cashier_verified', total: 665, completedAt: now}}, paymentVerificationQueue: {}, booksMonthlyNet: {}}, now).exceptions.filter((x) => x.category === 'payment_verification_missing').map((x) => x.id);
+  if (mixed.length !== 1 || mixed[0] !== 'payment_review_missing_L') throw new Error('a voided sale must not be reported as missing from payment review, and a live one still must be');
   const archivedOnly = buildOperationalExceptions({activeOrders: {}, paymentVerificationQueue: {}, booksMonthlyNet: {}}, now).exceptions;
   if (archivedOnly.some((x) => x.category === 'payment_verification_missing')) throw new Error('archived accepted reviews must remain outside the live control');
 }

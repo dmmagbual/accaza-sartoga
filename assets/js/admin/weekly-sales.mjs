@@ -1,4 +1,4 @@
-import{monthlyChannelHtml,monthlySalesHtml,monthlySalesRows,rollingFromMonth}from'./monthly-sales.mjs?v=803';
+import{monthlyChannelHtml,monthlySalesHtml,monthlySalesRows,rollingFromMonth}from'./monthly-sales.mjs?v=805';
 
 function validDay(value){return /^\d{4}-\d{2}-\d{2}$/.test(String(value||''));}
 function addDays(day,count){var d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+count);return d.toISOString().slice(0,10);}
