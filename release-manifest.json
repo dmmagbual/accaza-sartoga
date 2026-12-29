@@ -12,10 +12,10 @@
     "productionDomain": "https://accazacoffee.com"
   },
   "builds": {
-    "admin": 798,
+    "admin": 799,
     "books": 168,
     "customer": 109,
-    "serviceWorkerCache": 803
+    "serviceWorkerCache": 804
   },
   "authoritativeFiles": [
     "assets/js/admin/historical-period-store.mjs",
@@ -165,6 +165,7 @@
     "src/functions/43g-order-adjustments.js",
     "src/functions/43ga-order-rejections.js",
     "src/functions/43h-platform-catchup.js",
+    "src/functions/43ha-platform-items.js",
     "src/functions/44-reconciliation.js",
     "src/functions/44-verify-controls.js",
     "src/functions/44a-void-sale-date.js",
@@ -349,6 +350,7 @@
     "assets/js/admin/analytics.js",
     "assets/js/admin/daily-report-output.mjs",
     "assets/js/admin/payout-audit.mjs",
+    "assets/js/admin/platform-item-picker.mjs",
     "assets/js/admin/pnl-export.mjs",
     "src/admin/analytics/00-bootstrap-subscriptions.js",
     "src/admin/analytics/10-sales-model-history.js",

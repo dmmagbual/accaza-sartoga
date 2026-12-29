@@ -1,6 +1,7 @@
 import{reconcileInventoryBooks,journalBasisThrough,canPostOpeningBalance,canPostReconciliationAdjustment}from'./inventory-books-reconciliation.mjs?v=547';
 import{printDailyReport,exportDailyXlsx}from'./daily-report-output.mjs?v=646';
 import{createPayoutAudit}from'./payout-audit.mjs?v=725';
+import{openPlatformItemPicker}from'./platform-item-picker.mjs?v=799';
 import{exportPnlCsv}from'./pnl-export.mjs?v=725';
 import{createOperatingYearWeekly}from'./weekly-sales.mjs?v=616';
 (function(){
@@ -597,12 +598,6 @@ function refreshPayoutPeriod(){
   });
 }
 window.reloadUnsettledPlatformOrders=function(btn){if(!btn||btn.disabled)return;var old=btn.textContent;btn.disabled=true;btn.textContent='Reloading…';refreshPayoutPeriod().finally(function(){btn.disabled=false;btn.textContent=old;btn.focus();});};
-/* Items sold on a missed platform order (required since 29 Sep 2026) so its stock and cost post. */
-var CATCHUP_ITEM_ROWS=5;
-function catchupItemFields(){var menu=(A()&&A().menuItemsMap)||{},opts=[{value:'',label:'— none —'}].concat(Object.keys(menu).filter(function(k){return menu[k]&&menu[k].name;}).sort(function(x,y){return String(menu[x].name).localeCompare(String(menu[y].name));}).map(function(k){return {value:k,label:menu[k].name};})),out=[];
-  for(var n=1;n<=CATCHUP_ITEM_ROWS;n++){out.push({name:'item'+n,label:'Item '+n+(n===1?' (required)':''),type:'select',required:n===1,options:opts});out.push({name:'size'+n,label:'Size '+n,type:'select',options:[{value:'M',label:'M'},{value:'S',label:'S'},{value:'L',label:'L'}],value:'M'});out.push({name:'qty'+n,label:'Quantity '+n,type:'number',min:0,value:n===1?1:0});}
-  return out;}
-function catchupLines(v){var lines=[];for(var n=1;n<=CATCHUP_ITEM_ROWS;n++){var key=v['item'+n],qty=Math.floor(Number(v['qty'+n])||0);if(key&&qty>0)lines.push({itemKey:key,size:v['size'+n]||'M',qty:qty});}if(!lines.length)throw new Error('Enter at least one item with a quantity.');return lines;}
 // Commission rate for the re-key hint: live POS Settings when this page already holds them, else one
 // small read of posSettings/channels (bounded: two channel rows). A failed read falls back to the default rate.
 // The read is cached for the page and capped at 1.5 s, so an offline device still opens the form.
@@ -629,23 +624,26 @@ function reKeyMissedOrderWithRate(ch,chLbl,rate){
   if(!window.AccazaFormDialog){alert('Form service unavailable. Refresh the portal.');return;}
   var a=A();
   if(!a||!a.recordPlatformCatchup||!a.managerApproval){alert('Re-key service unavailable. Refresh the portal.');return;}
-  window.AccazaFormDialog.run({
-    title:'Re-key a missed '+chLbl+' order',
-    subtitle:'Records a '+chLbl+' order that was never entered in the POS. Books revenue, commission and the receivable on the order date, and deducts the stock the items used so their cost is recorded. Enter every item on the order.',
-    submitLabel:'Record missed order',
-    busyLabel:'Recording…',
-    fields:[
-      {name:'ref',label:chLbl+' order number',type:'text',required:true,maxLength:60,placeholder:(ch==='grabfood'?'GF-123456':'FP-123456')},
-      {name:'date',label:'Order date',type:'date',required:true},
-      {name:'gross',label:'Gross amount (₱)',type:'number',required:true,min:0.01},
-      {name:'commission',label:'Commission (₱)'+(rate?(' — about '+(rate*100).toFixed(1)+'% of gross'):''),type:'number',required:true,min:0,validate:function(v,vals){if(Number(v)>Number(vals.gross||0)+0.009)return 'Commission cannot exceed the gross amount.';}},
-      {name:'reference',label:'Reference / reason (audit trail)',type:'text',required:true,maxLength:200,value:'Missed '+chLbl+' order — late entry'}
-    ].concat(catchupItemFields())
-  },function(v){
-    var lines;return Promise.resolve().then(function(){lines=catchupLines(v);return a.managerApproval('rekey_platform_order',v.ref,Number(v.gross),v.reference);}).then(function(ap){
-      return a.recordPlatformCatchup({channel:ch,platformRef:v.ref,date:v.date,gross:Number(v.gross),commission:Number(v.commission),commissionRate:rate,reference:v.reference,lineItems:lines,approvalId:ap.approvalId});
-    }).then(function(r){return (r&&r.data)||r||{};});
-  }).then(function(d){
+  // Every item is picked from the menu with its size and options, so stock and cost post in full.
+  openPlatformItemPicker({a:a,esc:esc,peso:peso,channel:ch,label:chLbl,title:'Re-key a missed '+chLbl+' order',subtitle:'Pick every item on the order, with its size and options. Prices come from Channel Pricing; change any that differ on '+chLbl+'.',submitLabel:'Continue',onSubmit:function(lines,total){
+    return window.AccazaFormDialog.run({
+      title:'Re-key a missed '+chLbl+' order',
+      subtitle:lines.length+' item line(s), '+peso(total)+'. Books revenue, commission and the receivable on the order date, and deducts the stock the items used so their cost is recorded.',
+      submitLabel:'Record missed order',
+      busyLabel:'Recording…',
+      fields:[
+        {name:'ref',label:chLbl+' order number',type:'text',required:true,maxLength:60,placeholder:(ch==='grabfood'?'GF-123456':'FP-123456')},
+        {name:'date',label:'Order date',type:'date',required:true},
+        {name:'gross',label:'Gross amount (₱)',type:'number',required:true,min:0.01,step:'0.01',value:total||'',help:'Must match the order on '+chLbl+'.'},
+        {name:'commission',label:'Commission (₱)'+(rate?(' — about '+(rate*100).toFixed(1)+'% of gross'):''),type:'number',required:true,min:0,step:'0.01',value:rate&&total?Math.round(total*rate*100)/100:'',validate:function(v,vals){if(Number(v)>Number(vals.gross||0)+0.009)return 'Commission cannot exceed the gross amount.';}},
+        {name:'reference',label:'Reference / reason (audit trail)',type:'text',required:true,maxLength:200,value:'Missed '+chLbl+' order — late entry'}
+      ]
+    },function(v){
+      return a.managerApproval('rekey_platform_order',v.ref,Number(v.gross),v.reference).then(function(ap){
+        return a.recordPlatformCatchup({channel:ch,platformRef:v.ref,date:v.date,gross:Number(v.gross),commission:Number(v.commission),commissionRate:rate,reference:v.reference,lineItems:lines,approvalId:ap.approvalId});
+      }).then(function(r){return (r&&r.data)||r||{};});
+    });
+  }}).then(function(d){
     if(!d)return;
     refreshPayoutPeriod();
     alert('Recorded missed '+chLbl+' order '+(d.platformRef||'')+'. Net receivable '+peso(d.net||0)+' posted and now appears as unsettled.');
@@ -710,6 +708,32 @@ function correctPlatformPresettlement(ch,chLbl,platformRef,entries){
   }).then(function(d){refreshPayoutPeriod();alert('Corrected '+d.previousPlatformRef+' to '+d.platformRef+' with gross '+peso(d.gross)+'. Net receivable is now '+peso(d.net)+'. '+(d.financialPosted?'Finance Books received the balanced amount correction. ':'The reference-only change required no journal entry. ')+'Sales History and the audit trail were updated; inventory was unchanged.');})
   .catch(function(e){var m=String((e&&e.message)||(e&&e.code)||e);if(m.indexOf('cancelled')<0)alert('Could not apply pre-settlement correction: '+m);});
 }
+// Add an item the cashier left off an unsettled order: same order, number and shift, and only the difference posts.
+function addMissedItem(ch,chLbl,platformRef,entries){
+  var a=A();if(!a||!a.correctPlatformPresettlement||!a.managerApproval||!window.AccazaFormDialog){alert('Add missed item is unavailable. Refresh the portal.');return;}
+  var unwrap=function(r){return(r&&r.data)||r||{};},requestId='item_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,12);
+  var choose=platformRef?Promise.resolve({platformRef:platformRef}):window.AccazaFormDialog.open({title:'Add missed item',subtitle:'Choose the unsettled '+chLbl+' order the item was left off.',submitLabel:'Continue',fields:[{name:'platformRef',label:chLbl+' unsettled order',type:'select',required:true,options:(entries||[]).map(function(e){var o=e.o||{};return{value:o.platformRef||o.id||e.key,label:(o.platformRef||o.id||e.key)+' — '+peso(poGross(o))+' — '+(o.date||'date unavailable')};})}]});
+  return choose.then(function(v){return a.correctPlatformPresettlement({action:'lookup',channel:ch,platformRef:v.platformRef}).then(unwrap);}).then(function(found){
+    if((found.settlementStatus||'unsettled')==='settled')throw new Error('This order is already settled. Reverse the payout first.');
+    if(!found.hasStructuredItems)throw new Error('This order has no recorded items, so an item cannot be added to it.');
+    var base=Number(found.gross)-(ch==='grabfood'?Number(found.merchantPromo||0):0),rate=base>0?Math.min(1,Number(found.commission||0)/base):0,share=function(x,added){return Number(found.gross)>0?Math.round(Number(x||0)*added/Number(found.gross)*100)/100:0;};
+    return openPlatformItemPicker({a:a,esc:esc,peso:peso,channel:ch,label:chLbl,title:'Add missed item to '+found.platformRef,subtitle:'Pick only what was left off. The recorded order is '+peso(found.gross)+'.',submitLabel:'Continue',onSubmit:function(lines,total){
+      return window.AccazaFormDialog.run({title:'Add missed item to '+found.platformRef,subtitle:'Recorded gross '+peso(found.gross)+' + '+peso(total)+' = '+peso(Number(found.gross)+total)+'. The new total must match '+chLbl+'. The order keeps its number and shift.',submitLabel:'Approve & add',busyLabel:'Posting sale, stock and cost…',fields:[
+        {name:'commission',label:'Commission on the added items (₱)',type:'number',required:true,min:0,step:'0.01',value:Math.round(total*rate*100)/100,help:'Filled in at this order\'s own rate.',validate:function(v){return Number(v)>total+0.009?'Commission cannot exceed the price of the items.':'';}},
+        {name:'reason',label:'Reason',type:'text',required:true,maxLength:300,value:'Item missed by the cashier'},
+        {name:'included',label:'The recorded gross already includes these items',type:'checkbox',help:'Tick only if the amount was corrected earlier. The sale stays the same; only stock and cost post.'}
+      ]},function(v){
+        var commission=Number(v.commission),cents=function(n){return Math.round(n*100)/100;},net=v.included?0:cents(total-commission-share(found.wht,total)-share(found.vat,total));
+        return a.managerApproval('correct_platform_presettlement',found.orderId,net,v.reason).then(function(ap){return a.correctPlatformPresettlement({action:'add_items',requestId:requestId,channel:ch,platformRef:found.platformRef,lineItems:lines,commission:commission,amountAlreadyIncluded:!!v.included,reason:v.reason,approvalId:ap.approvalId});}).then(unwrap);
+      });
+    }});
+  }).then(function(d){
+    refreshPayoutPeriod();
+    alert('Added to '+d.platformRef+': '+d.items+'. Gross is now '+peso(d.gross)+' and net receivable '+peso(d.net)+'. '
+      +((d.costPending||[]).length?'Stock and cost are still waiting for: '+d.costPending.map(function(x){return x.itemName;}).join(', ')+'. Finish them in Recipes > Sales awaiting cost.':'Stock and cost of '+peso(d.cost)+' posted.')
+      +(d.zReport==='reissued'?' The closed shift\'s Z report was re-issued with a note.':d.zReport==='failed'?' The Z report could not be re-issued; it is listed for review in Shift & Register.':''));
+  }).catch(function(e){var m=String((e&&e.message)||(e&&e.code)||e);if(m.indexOf('cancelled')<0)alert('Could not add the missed item: '+m);});
+}
 function editPayoutMetadata(payoutId){
   var payout=payoutsMap[payoutId]||{},a=A();
   if(!payoutId||!payout.id&&!payoutsMap[payoutId]){alert('This platform payout is no longer available. Refresh the portal and try again.');return;}
@@ -745,7 +769,7 @@ function renderPayouts(){
   var reloadNote=poReloadNote?'<div class="az-note" style="margin:.6rem 0;border-color:'+(poReloadFailed?'#d58b8b':'#7eb697')+';background:'+(poReloadFailed?'#fff3f3':'#f1faf4')+';">'+esc(poReloadNote)+'</div>':'';
   var recvCards=queueReady?PO_CHANNELS.map(function(d){var u=poUnsettled(d.k,queueEntries),net=u.reduce(function(s,e){return s+poNet(e.o);},0);return '<div style="flex:1;min-width:170px;background:var(--cr);border:1px solid var(--cd);border-radius:8px;padding:0.7rem 0.9rem;"><div style="font-size:0.72rem;color:var(--tl);text-transform:uppercase;letter-spacing:0.05em;">'+esc(d.lbl)+' unsettled receivable · all dates</div><div style="font-size:1.2rem;font-weight:700;color:var(--bd);">'+peso(net)+'</div><div style="font-size:0.72rem;color:var(--tl);">'+u.length+' order(s) remain until settled</div></div>';}).join(''):'<div class="az-note">Unsettled platform receivables are loading.</div>';
   inRange.sort(function(x,y){return poOrderStamp(x.o)-poOrderStamp(y.o);});
-  var ordRows=!rangeReady?'<tr><td colspan="11" class="az-note" style="padding:0.7rem;">Apply a complete date period before selecting payout orders.</td></tr>':inRange.length?inRange.map(function(e,i){var o=e.o,pr=o.platformRef||o.id||e.key,d=poGrabDeductions(o),details=window.AccazaSaleDetails||{link:function(id,label){return esc(label);}};return '<tr><td style="text-align:center;"><input type="checkbox" style="width:24px;height:24px;vertical-align:middle;" data-poinc="'+i+'" checked/></td><td>'+details.link(i,o.date||'Sale details')+'</td><td><button type="button" data-pocorrect="'+esc(pr)+'" class="pz-btn sec" style="padding:0.18rem 0.48rem;font-size:0.75rem;border-color:#b07a2b;color:#80520f;" title="Correct this unsettled order before settlement">'+esc(pr)+'</button><div>'+details.link(i,o.id||e.key)+'</div></td><td class="r">'+peso(poGross(o))+'</td><td class="r">'+peso(d.merchantPromo)+'</td><td class="r">'+peso(Number(o.commission)||0)+'</td><td class="r">'+peso(d.deliveryFeeDiscount)+'</td><td class="r">'+peso(Number(o.platformAdsMarketing)||0)+'</td><td class="r">'+peso(Number(o.platformMarketingFee)||0)+'</td><td class="r">'+peso(poNet(o))+'</td><td class="r"><button class="pz-btn warn" data-povoid="'+esc(o.id||e.key)+'" style="padding:0.15rem 0.5rem;font-size:0.72rem;" title="Void this order (e.g. a duplicate)">Void</button></td></tr>';}).join(''):'<tr><td colspan="11" class="az-note" style="padding:0.7rem;">No unsettled '+esc(chLbl)+' orders in this complete period.</td></tr>';
+  var ordRows=!rangeReady?'<tr><td colspan="11" class="az-note" style="padding:0.7rem;">Apply a complete date period before selecting payout orders.</td></tr>':inRange.length?inRange.map(function(e,i){var o=e.o,pr=o.platformRef||o.id||e.key,d=poGrabDeductions(o),details=window.AccazaSaleDetails||{link:function(id,label){return esc(label);}};return '<tr><td style="text-align:center;"><input type="checkbox" style="width:24px;height:24px;vertical-align:middle;" data-poinc="'+i+'" checked/></td><td>'+details.link(i,o.date||'Sale details')+'</td><td><button type="button" data-pocorrect="'+esc(pr)+'" class="pz-btn sec" style="padding:0.18rem 0.48rem;font-size:0.75rem;border-color:#b07a2b;color:#80520f;" title="Correct this unsettled order before settlement">'+esc(pr)+'</button><div>'+details.link(i,o.id||e.key)+'</div></td><td class="r">'+peso(poGross(o))+'</td><td class="r">'+peso(d.merchantPromo)+'</td><td class="r">'+peso(Number(o.commission)||0)+'</td><td class="r">'+peso(d.deliveryFeeDiscount)+'</td><td class="r">'+peso(Number(o.platformAdsMarketing)||0)+'</td><td class="r">'+peso(Number(o.platformMarketingFee)||0)+'</td><td class="r">'+peso(poNet(o))+'</td><td class="r"><button class="pz-btn sec" data-poadd="'+esc(pr)+'" style="padding:0.15rem 0.5rem;font-size:0.72rem;" title="Add an item the cashier left off this order">+ Item</button> <button class="pz-btn warn" data-povoid="'+esc(o.id||e.key)+'" style="padding:0.15rem 0.5rem;font-size:0.72rem;" title="Void this order (e.g. a duplicate)">Void</button></td></tr>';}).join(''):'<tr><td colspan="11" class="az-note" style="padding:0.7rem;">No unsettled '+esc(chLbl)+' orders in this complete period.</td></tr>';
   var allocRows=accs.map(function(ac){var payoutSourced=ac.id==='va_refund'||ac.id==='va_refund_recovery',captured=ac.id==='va_ads'?adsMarketingSum:(ac.id==='va_marketing_success'?marketingFeeSum:0),capturedNote=(ac.id==='va_ads'||ac.id==='va_marketing_success')?'<div style="font-size:0.68rem;color:#256b52;margin-top:0.15rem;">Already captured on selected orders: '+peso(captured)+'. Enter only an additional payout-level amount.</div>':'';return '<tr><td>'+esc(ac.name)+' <span style="font-size:0.7rem;color:var(--tl);">('+ac.type+')</span>'+capturedNote+(payoutSourced?'<div style="font-size:0.68rem;color:var(--tl);margin-top:0.15rem;">Source is recorded automatically from this payout</div>':'')+'</td><td style="width:220px;"><div style="display:flex;gap:0.3rem;align-items:center;"><input class="pz-in" type="number" min="0" step="any" data-alloc="'+esc(ac.id)+'" data-atype="'+ac.type+'" value="" placeholder="Additional only" style="text-align:right;"/><button class="pz-btn sec" data-allocfill="'+esc(ac.id)+'" title="Put the remaining unallocated payout-level amount here to balance" style="padding:0.15rem 0.4rem;font-size:0.72rem;white-space:nowrap;">⚖ Fill</button></div></td></tr>';}).join('');
   var loanAccounts=Object.keys(payoutBooksChart||{}).map(function(code){return Object.assign({code:code},payoutBooksChart[code]||{});}).filter(function(row){return row.active!==false&&row.type==='Liability'&&/^23\d{2}$/.test(String(row.code));}).sort(function(x,y){return String(x.code).localeCompare(String(y.code));});if(ch==='grabfood')allocRows+='<tr><td><b>GrabFood loan repayment</b> <span style="font-size:0.7rem;color:var(--tl);">(liability principal)</span><div style="font-size:0.68rem;color:var(--tl);margin-top:0.15rem;">Reduces the selected loan balance; it is not an expense. Use another expense row only for separately stated interest or fees.</div><select class="pz-in" id="poLoanAccount" style="margin-top:0.35rem;"><option value="">— select loan liability —</option>'+loanAccounts.map(function(row){return '<option value="'+esc(row.code)+'">'+esc(row.code+' · '+(row.name||'Loan liability'))+'</option>';}).join('')+'</select></td><td style="width:220px;"><div style="display:flex;gap:0.3rem;align-items:center;"><input class="pz-in" id="poLoanAmount" type="number" min="0" step="any" value="" placeholder="Principal deducted" style="text-align:right;"/><button class="pz-btn sec" id="poLoanFill" title="Put the remaining payout deduction against the selected GrabFood loan" style="padding:0.15rem 0.4rem;font-size:0.72rem;white-space:nowrap;">⚖ Fill</button></div></td></tr>';
   var hist=Object.keys(payoutsMap).map(function(k){return Object.assign({id:k},payoutsMap[k]);}).filter(function(p){if(p.channel!==ch)return false;var q=refNorm(poAuditSearch);if(!q)return true;var snapshotRefs=(p.orderSnapshots||[]).map(function(row){return row.platformRef||row.orderId||'';}),loan=p.loanRepayment||{};return refNorm([p.id,p.payoutDate,p.platformStatementReference,p.depositReference,loan.accountCode,loan.accountName].concat(p.orderIds||[],snapshotRefs).join(' ')).indexOf(q)>-1;}).sort(function(a,b){return (b.settledAt||0)-(a.settledAt||0);});
@@ -763,7 +787,7 @@ function renderPayouts(){
         +'<button class="pz-btn ok" id="poApply"'+((!poFrom||!poTo||poQueue.loading)?' disabled':'')+'>Apply dates</button>'
         +'<button class="pz-btn sec" id="poReload" type="button" onclick="if(window.reloadUnsettledPlatformOrders)window.reloadUnsettledPlatformOrders(this)"'+(poQueue.loading?' disabled':'')+'>Reload unsettled</button>'
         +'<div style="font-size:0.74rem;color:var(--tl);">The cards keep <b>all</b> unsettled orders. Applied dates only narrow the statement-matching table.</div>'
-        +'<div style="margin-left:auto;display:flex;gap:0.4rem;flex-wrap:wrap;"><button class="pz-btn sec" id="poCorrect" style="border-color:#b07a2b;color:#80520f;">✎ Pre-settlement correction</button><button class="pz-btn sec" id="poReKey" style="border-color:#3a8a6a;color:#256b52;">➕ Re-key missed order</button></div>'
+        +'<div style="margin-left:auto;display:flex;gap:0.4rem;flex-wrap:wrap;"><button class="pz-btn sec" id="poCorrect" style="border-color:#b07a2b;color:#80520f;">✎ Pre-settlement correction</button><button class="pz-btn sec" id="poAddItem" style="border-color:#3a8a6a;color:#256b52;">➕ Add missed item</button><button class="pz-btn sec" id="poReKey" style="border-color:#3a8a6a;color:#256b52;">➕ Re-key missed order</button></div>'
       +'</div>'
       +'<details style="margin-bottom:0.6rem;"><summary style="cursor:pointer;font-weight:600;color:var(--bd);font-size:0.85rem;">📄 Match to payout statement (optional)</summary>'
         +'<div style="margin-top:0.4rem;"><span class="pz-lbl">Paste the order numbers from the '+esc(chLbl)+' payout report (one per line or comma-separated)</span><textarea class="pz-in" id="poStmt" rows="3" placeholder="'+(ch==='grabfood'?'GF-123456, GF-123457, GF-123460':'FP-123456, FP-123457')+'" style="width:100%;font-size:0.8rem;"></textarea><button class="pz-btn sec" id="poMatch" style="margin-top:0.4rem;">Match &amp; tick</button><div id="poMatchInfo" style="font-size:0.78rem;margin-top:0.4rem;"></div></div></details>'
@@ -799,6 +823,8 @@ function renderPayouts(){
   var poApply=document.getElementById('poApply');if(poApply)poApply.onclick=function(){applyPayoutDates();};
   var _rk=document.getElementById('poReKey'); if(_rk)_rk.onclick=function(){reKeyMissedOrder(ch,chLbl);};
   var _pc=document.getElementById('poCorrect'); if(_pc){_pc.disabled=!rangeReady||!inRange.length;_pc.title=inRange.length?'Choose an unsettled order to correct':'Apply dates with unsettled orders first';_pc.onclick=function(){correctPlatformPresettlement(ch,chLbl,null,inRange);};}
+  var _ai=document.getElementById('poAddItem');if(_ai){_ai.disabled=!rangeReady||!inRange.length;_ai.title=inRange.length?'Add an item the cashier left off an unsettled order':'Apply dates with unsettled orders first';_ai.onclick=function(){addMissedItem(ch,chLbl,null,inRange);};}
+  root.querySelectorAll('[data-poadd]').forEach(function(b){b.onclick=function(){addMissedItem(ch,chLbl,b.getAttribute('data-poadd'));};});
   if(window.AccazaSaleDetails)window.AccazaSaleDetails.bind(root,function(index){var e=inRange[Number(index)];return e&&Object.assign({},e.o,{id:e.o.id||e.key});});
   root.querySelectorAll('[data-pocorrect]').forEach(function(b){b.onclick=function(){correctPlatformPresettlement(ch,chLbl,b.getAttribute('data-pocorrect'));};});
   root.querySelectorAll('[data-povoid]').forEach(function(b){b.onclick=function(){var id=b.getAttribute('data-povoid'),entry=inRange.find(function(e){return String(e.o.id||e.key)===id;});voidPayoutOrder(id,entry&&entry.o);};});

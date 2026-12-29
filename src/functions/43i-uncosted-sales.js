@@ -85,7 +85,9 @@ async function reverseUncostedCostCorrections(db, orderId, order, type) {
       const original = (await db.ref(`/financialMovements/${correction.financialMovementId}`).get()).val();
       if (original) {
         const reversal = Financial.reverseMovement(Object.assign({id: correction.financialMovementId}, original), "order_cost_correction_reversal", "Stock returned");
-        reversal.occurredAt = Date.now(); reversal.actorName = "Order reversal"; reversal.uncostedSaleId = key;
+        // A void belongs to its accounting date, like the sale and the original cost; a closed month posts today.
+        const voidAt = order.voided && order.voidAccountingDate ? Date.parse(`${order.voidAccountingDate}T00:00:00+08:00`) || 0 : 0;
+        reversal.occurredAt = voidAt && await uncostedPeriodOpen(db, voidAt) ? voidAt : Date.now(); reversal.actorName = "Order reversal"; reversal.uncostedSaleId = key;
         await commitFinancial(db, `ucogs_rev_${key}`, reversal, {uid: "server", role: "server"});
       }
     }
@@ -159,14 +161,14 @@ async function applyUncostedRow(db, preview, actor, reason) {
     for (const itemId of Object.keys(usage).sort()) {
       const result = await applyInventoryMovement(db, {
         movementId: `ucs_${id}_${itemId}`, itemId, type: "sale_usage", qty: -qty6(usage[itemId]), sourceType: "order_cost_correction",
-        sourceId: row.orderId, sourceLine: itemId, note: `Cost correction: ${row.itemName} sold without a recipe on order ${row.orderId}`,
+        sourceId: row.orderId, sourceLine: itemId, note: row.addedAfterSale ? `Missed item added: ${row.itemName} on order ${row.orderId}` : `Cost correction: ${row.itemName} sold without a recipe on order ${row.orderId}`,
         occurredAt: Number(claim.effectiveAt) || now, actorName: actor.role,
       }, actor);
       movements.push(result.movement);
     }
     const inventory = {};
     await Promise.all(movements.map(async (movement) => { inventory[movement.itemId] = (await db.ref(`/inventory/${movement.itemId}`).get()).val() || {}; }));
-    const label = `Cost of ${row.itemName} sold on ${row.businessDate || row.orderId} without a recipe`;
+    const label = row.addedAfterSale ? `Cost of missed item ${row.itemName} added to ${row.orderId}` : `Cost of ${row.itemName} sold on ${row.businessDate || row.orderId} without a recipe`;
     const lines = UncostedSales.financeLines(movements, inventory, label).map((line) => Financial.line(line.account, line.debit, line.credit, line.label));
     const amount = Financial.money(movements.reduce((sum, movement) => sum + Math.abs(Number(movement.totalCost) || 0), 0));
     let financialMovementId = "";
