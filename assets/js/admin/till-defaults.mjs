@@ -18,8 +18,10 @@ export function tillCopy(x,from,to){
   x.groups(from).forEach(function(g){delete raw.options[g.id];if(d.options&&d.options[g.id])raw.options[g.id]=d.options[g.id];});
   return x.from(to,raw);
 }
+/* The action log lives in the Register module, which Recipes may not have loaded. A log failure never undoes a saved default. */
+function tillLog(ref,detail){return Promise.resolve(window.__accazaLoadAdminModule('register')).then(function(){return window.__posLog('till-default',ref,detail);}).catch(function(e){console.warn('till default saved but not logged',e);});}
 function tillWrite(x,updates,ref,detail,done){
-  var a=x.A();a.update(a.ref(a.db),updates).then(function(){if(window.__posLog)window.__posLog('till-default',ref,detail);done();}).catch(function(e){done(e);alert('Default not saved: '+((e&&e.code)||e)+'. Only a manager or owner login can change menu items.');});
+  var a=x.A();a.update(a.ref(a.db),updates).then(function(){done();return tillLog(ref,detail);}).catch(function(e){done(e);alert('Default not saved: '+((e&&e.code)||e)+'. Only a manager or owner login can change menu items.');});
 }
 export function drawTillDefaults(item,x){
   var box=document.getElementById('tillDefaults');if(!box)return;

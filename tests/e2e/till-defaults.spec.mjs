@@ -9,7 +9,7 @@ async function setup(page,extra={}){
     const temp={id:'temp',name:'Temperature',type:'single',required:true,choices:[{label:'Hot',price:0},{label:'Iced',price:0}]},sweet={id:'sweet',name:'Sweetness',type:'single',required:true,choices:[{label:'Less Sweet',price:0},{label:'Regular',price:0}]};
     const item=(name,more)=>({name,cat:'coffee',priceS:205,priceM:215,priceL:225,...more});
     window.menu={bol:item('Banana Oat Latte',extra.item),caf:item('Cafe Latte'),cap:item('Cappuccino',{tillDefaults:{size:'S'}}),tea:item('Tea',{cat:'noncaf'})};
-    window.writes=[];window.fail=false;window.alerts=[];window.alert=m=>window.alerts.push(m);
+    window.writes=[];window.logs=[];window.__accazaLoadAdminModule=async()=>{window.__posLog=(...a)=>window.logs.push(a);};window.fail=false;window.alerts=[];window.alert=m=>window.alerts.push(m);
     window.A=()=>({menuItemsMap:window.menu,getItemOptionGroups:()=>[temp,sweet],db:{},ref:()=>({}),update:(ref,u)=>{
       if(window.fail)return Promise.reject({code:'PERMISSION_DENIED'});
       window.writes.push(u);for(const k in u)window.menu[k.split('/')[1]].tillDefaults=u[k];return Promise.resolve();}});
@@ -68,6 +68,7 @@ test('ticking alone saves nothing; Save, Always ask and Apply to category write 
   await expect(box.locator('[data-tillitem]')).toHaveCount(0);
   expect(await page.evaluate(()=>window.writes)).toEqual([
     {'menuItems/bol/tillDefaults':{size:'M',options:{sweet:'Regular'}}},{'menuItems/caf/tillDefaults':{size:'M',options:{sweet:'Regular'}}}]);
+  await expect.poll(()=>page.evaluate(()=>window.logs.map(l=>l[2]))).toEqual(['Size: Medium · Temperature: ask · Sweetness: Regular','copied to Cafe Latte']);
   await ask.uncheck();
   await box.getByRole('button',{name:'Save as default'}).click();
   await expect(box).toContainText('Temperature: Hot');
