@@ -8944,6 +8944,26 @@ exports.postFinancialCommand = onCall(
       writes[`payables/${docId}/status`]="capital_closed";writes[`payables/${docId}/remainingAmount`]=0;writes[`payables/${docId}/capitalClosedAmount`]=value;writes[`payables/${docId}/capitalClosedAt`]=now;writes[`payables/${docId}/capitalClosedBy`]=actor.uid;writes[`payables/${docId}/capitalClosedOwner`]=ownerName;writes[`payables/${docId}/capitalCloseReason`]=reason;writes[`payables/${docId}/capitalCloseReference`]=reference;writes[`payables/${docId}/settlementMovementId`]=commandId;
       if(doc.discrepancyId){writes[`discrepancies/${doc.discrepancyId}/financialStatus`]="closed_to_capital";writes[`discrepancies/${doc.discrepancyId}/customerRefundPayableId`]=docId;writes[`discrepancies/${doc.discrepancyId}/capitalCloseMovementId`]=commandId;writes[`discrepancies/${doc.discrepancyId}/capitalCloseReason`]=reason;}if(doc.shiftId)writes[`shifts/${doc.shiftId}/varianceStatus`]="closed_to_capital";
       writes[`operationalAudit/${now}_customer_payable_capital_${docId}`]=operationalAuditRecord("close_customer_payable_to_capital","payables",docId,actor,{amount:value,ownerName,reference,reason,originalMovementId:doc.movementId||"",correctionMovementId:commandId});result={documentId:docId,amount:value,status:"capital_closed"};
+    } else if (action === "close_customer_payable_to_over_short") {
+      // A till overage first reviewed as "customer refund" that nobody will claim: 2030 is released to
+      // 6110 Cash Over / Short. No cash moves. Website-order refunds are excluded; a known customer is owed.
+      // Action names are read at 40 characters, so keep this one short.
+      if (!["owner", "superadmin", "admin", "manager"].includes(actor.role)) throw new HttpsError("permission-denied", "Only a manager may close a customer refund to Cash Over / Short.");
+      const docId = financeKey(data.documentId, "Payable ID"), apClaim = await claimPayables(db, [docId], commandId, actor, apClaimSets), doc = apClaim.doc(docId);
+      if ((await db.ref(`/financialMovements/${commandId}`).get()).exists()) return {documentId: docId, movementId: commandId, duplicate: true};
+      if (!doc) throw new HttpsError("not-found", "The customer refund was not found.");
+      if (doc.type !== "customer_change_refund" || doc.sourceType !== "discrepancy") throw new HttpsError("failed-precondition", "Only a customer refund created from a cash overage can close to Cash Over / Short.");
+      if (doc.status !== "open") throw new HttpsError("failed-precondition", "This customer refund is no longer open.");
+      const value = Financial.money(doc.remainingAmount != null ? doc.remainingAmount : doc.amount), date = financeDate(data.date), reason = financeText(data.reason, 300), sourceReference = financeText(doc.ref, 120);
+      if (!(value > 0)) throw new HttpsError("failed-precondition", "This customer refund has no remaining balance.");
+      if (!reason) throw new HttpsError("invalid-argument", "Enter why this refund will not be claimed.");
+      if (doc.date && date < doc.date) throw new HttpsError("invalid-argument", `The accounting date cannot be before the refund was recorded (${doc.date}).`);
+      await assertAccountingPeriodOpen(db, date, "closing this customer refund to Cash Over / Short");
+      movement = Financial.movement("customer_change_payable_closed_to_over_short", "payables", docId, [Financial.line(doc.liabilityAccount || `liability:customer_change_refund:${docId}`, value, 0, "Close unclaimed customer refund"), Financial.line("revenue:register_cash_overage", 0, value, "Unclaimed cash overage")], {occurredAt: accountingTimestamp(date, now), reference: sourceReference, reason, originalMovementId: financeText(doc.movementId, 160), sourceReference});
+      Object.assign(writes, apClaim.releaseWrites, {[`payables/${docId}/rev`]: apClaim.nextRev(docId), [`payables/${docId}/status`]: "over_short_closed", [`payables/${docId}/remainingAmount`]: 0, [`payables/${docId}/overShortClosedAmount`]: value, [`payables/${docId}/overShortClosedAt`]: now, [`payables/${docId}/overShortClosedBy`]: actor.uid, [`payables/${docId}/overShortCloseReason`]: reason, [`payables/${docId}/settlementMovementId`]: commandId});
+      if (doc.discrepancyId) writes[`discrepancies/${doc.discrepancyId}/overShortCloses/${docId}`] = {movementId: commandId, amount: value, reason, at: now, by: actor.uid};
+      writes[`operationalAudit/${now}_customer_payable_over_short_${docId}`] = operationalAuditRecord("close_customer_payable_to_over_short", "payables", docId, actor, {amount: value, reason, reference: sourceReference, originalMovementId: doc.movementId || "", correctionMovementId: commandId});
+      result = {documentId: docId, amount: value, status: "over_short_closed"};
     } else if (action === "create_supplier_opening_balance") {
       if (actor.role !== "superadmin") throw new HttpsError("permission-denied", "Only a Super Admin can set up supplier opening balances.");
       const supplier = await requireActiveSupplier(db, data.supplierId, data.party), invoiceReference = financeText(data.invoiceReference || data.ref, 120).trim();
