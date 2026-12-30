@@ -5,6 +5,7 @@
 // 4. non-management sessions never call System Health and failures back off.
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
+import {exportedFunctionNames, findStragglers} from '../tools/deploy-stragglers.mjs';
 
 const require = createRequire(import.meta.url);
 const RetryGuard = require('../functions/lib/retry-guard.js');
@@ -124,6 +125,21 @@ if (retryTriggers < 20) fail(`Expected the reviewed retry:true trigger set, foun
   for (const name of ['onOrderLoyaltyEarning', 'onOrderDragonQuestProgress']) if (functionsIndex.includes(`exports.${name}`)) fail(`${name} is not deployed until loyalty launches (see src/functions/26-loyalty.js).`);
   const workflow = read('.github/workflows/deploy-functions.yml');
   for (const name of ['updateBooksMonthlyNet', 'onArchivedOrderInventoryReversal', 'onOrderRejectionFinancial']) if (!workflow.includes(`functions:${name}`)) fail(`${name} newly retries and must be in the scoped --force deploy step.`);
+}
+
+// A deploy is complete only when every function serves its newest version (31 Dec 2026: 89 functions
+// stayed on old code because the CLI skips a function whose failed update already recorded its hash).
+{
+  const service = (name, created, ready) => ({name: `projects/p/locations/r/services/${name}`, latestCreatedRevision: created, latestReadyRevision: ready});
+  const names = exportedFunctionNames('exports.goodOne = onCall();\nexports.failedStart = onCall();\nexports.neverReady = onCall();\nexports.notCreated = onCall();\n  exports.inner = 1;\n');
+  const left = findStragglers(names, [service('goodone', 'r2', 'r2'), service('failedstart', 'r3', 'r2'), service('neverready', 'r1', undefined), service('unrelated', 'r2', 'r1')]);
+  if (left.join() !== 'failedStart,neverReady,notCreated') fail(`Deploy straggler detection is wrong: ${left.join()}`);
+  const live = exportedFunctionNames(functionsIndex);
+  if (live.length < 100 || new Set(live.map((name) => name.toLowerCase())).size !== live.length) fail('Function names must be readable from functions/index.js and unique when lower-cased.');
+  const workflow = read('.github/workflows/deploy-functions.yml');
+  const step = workflow.slice(workflow.indexOf('name: Deploy Functions and rules'));
+  for (const marker of ['stragglers="$(node tools/deploy-stragglers.mjs)"', '[ "$status" -eq 0 ] && [ -z "$stragglers" ]', "printf 'functions:%s,'"]) if (!step.includes(marker)) fail(`The production deploy must verify and repair functions left on their previous version: ${marker}`);
+  if (!/::error[^\n]*\n\s+exit 1\b/.test(step)) fail('The production deploy must fail while any function is still on its previous version.');
 }
 
 // Dead letters are critical, time-boxed, and read with a bounded indexed query.
