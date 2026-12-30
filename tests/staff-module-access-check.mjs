@@ -60,14 +60,15 @@ for (const tab of tabsPerGroup.settings) {
   else assert.ok(alwaysHide.includes(tab), `Settings tab ${tab} must stay locked for staff`);
 }
 for (const locked of ['dedupe', 'possettings']) assert.ok(!serverKeys.includes(locked), `${locked} must not be grantable to staff`);
-// Platform Payouts is tickable per account and off by default. Every step that moves money keeps its
-// manager approval on the server, and a payout date (which moves posted journals) stays manager-only.
+// Platform Payouts is tickable per account and off by default. The tick is the permission: its
+// actions need no manager approval (30 Dec 2026, tests/platform-payouts-tick-authority-check.mjs). A
+// payout date (which moves posted journals) stays manager-only.
 assert.equal(mapped.payouts, 'payouts', 'Platform Payouts must follow its own tick');
 assert.equal(coreDefaults.payouts, false, 'Platform Payouts must be off by default');
 for (const [file, action] of [['43c-platform-presettlement', 'correct_platform_presettlement'], ['43d-platform-settlement', 'settle_platform_payout'], ['43e-platform-reversal', 'reverse_platform_payout'], ['43h-platform-catchup', 'rekey_platform_order']]) {
   const source = read(`src/functions/${file}.js`);
   assert.ok(source.includes('requirePortalPermission(db, request, ["payouts", "receivables"])'), `${file} must accept the payouts tick`);
-  assert.ok(source.includes(`claimManagerApproval(db`) && source.includes(`"${action}"`), `${file} must still need manager approval`);
+  assert.ok(source.includes('await platformPayoutAuthority(db') && source.includes(`"${action}"`), `${file} must check the payouts tick for its authority`);
 }
 const payoutDates = read('src/functions/43f-platform-metadata.js');
 assert.ok(payoutDates.includes('requirePortalPermission(db, request, ["payouts", "receivables"])'), 'payout references must accept the payouts tick');

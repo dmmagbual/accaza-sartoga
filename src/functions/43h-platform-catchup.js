@@ -8,8 +8,8 @@
 // Since 30 Dec 2026 it also takes the platform discounts, and records withholding tax and VAT on the
 // platform's service at the POS Settings rates. Both are worked out here with the till's rules; the
 // browser's figures are only a preview. Before this, FoodPanda re-keys overstated the receivable.
-// Duplicate-safe via platformRefIndex; requires a privileged approval (managers
-// self-approve on the client, other roles need a manager sign-in).
+// Duplicate-safe via platformRefIndex and the per-platform payout lock. The Platform Payouts tick is
+// the authority (platformPayoutAuthority); no manager sign-in is needed.
 exports.recordPlatformCatchup = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 30, memory: "256MiB"},
   async (request) => {
@@ -40,11 +40,12 @@ exports.recordPlatformCatchup = onCall(
     // instead of dropping them. A page opened before it still sends lineItems.
     const lineItems = await platformEntryLines(db, data.orderLines || data.lineItems);
     const key = platformRefKey(ref);
+    return withPlatformPayoutLock(db, channel, actor, async () => {
     const historical = await existingPlatformOrder(db, channel, ref);
     if (historical) throw new HttpsError("already-exists", `${ref} was already recorded (order ${historical.id}). A platform reference can only be used once.`);
     const idxSnap = await db.ref(`/platformRefIndex/${channel}/${key}`).get();
     if (idxSnap.exists()) { const ex = idxSnap.val() || {}; throw new HttpsError("already-exists", `${ref} was already recorded (order ${ex.orderId || "unknown"}). A platform reference can only be used once.`); }
-    const approval = await claimManagerApproval(db, data, "rekey_platform_order", ref, gross, `rekey_${ref}`);
+    const approval = await platformPayoutAuthority(db, data, actor, "rekey_platform_order", ref, gross, `rekey_${ref}`, reference);
     const now = Date.now(), net = deductions.net;
     const oid = prefix + "LATE-" + crypto.randomBytes(4).toString("hex").toUpperCase();
     const d = new Date(parsedTs), label = channel === "grabfood" ? "GrabFood" : "FoodPanda";
@@ -76,5 +77,6 @@ exports.recordPlatformCatchup = onCall(
     await db.ref().update(writes);
     const posted = await postOrderFinancial(db, order, accounts, {uid: actor.uid, role: actor.role}, taxSettings);
     return {orderId: oid, platformRef: ref, gross, discount: deductions.discount, commission, wht: deductions.wht, vat: deductions.vat, net, financialPosted: !posted.skipped, duplicate: posted.duplicate === true};
+    });
   },
 );

@@ -9,6 +9,7 @@ exports.correctPlatformPresettlement = onCall(
     const requested = financeText(data.platformRef, 60), channelHint = financeText(data.channel, 20).toLowerCase();
     if (!requested) throw new HttpsError("invalid-argument", "Platform order reference is required.");
     if (channelHint && !PLATFORM_CHANNELS.includes(channelHint)) throw new HttpsError("invalid-argument", "Platform is invalid.");
+    const apply = async () => {
     if (data.action === "add_items") return addPlatformOrderItems(db, actor, data, channelHint);
     const match = await findPlatformOrder(db, channelHint ? [channelHint] : PLATFORM_CHANNELS, requested);
     const found = match ? {id: match.id, node: match.node, order: Object.assign({id: match.id}, match.order || {})} : null;
@@ -34,7 +35,7 @@ exports.correctPlatformPresettlement = onCall(
     if (net < -0.009) throw new HttpsError("failed-precondition", "The verified platform deductions exceed the verified gross.");
     const delta = Financial.money(Math.abs(oldNet - net)), referenceChanged = newPlatformRef !== previousPlatformRef,figuresChanged=[oldGross-gross,oldCommission-commission,oldMerchantPromo-merchantPromo,oldDeliveryFeeDiscount-deliveryFeeDiscount,oldAdsMarketing-adsMarketing,oldMarketingFee-marketingFee].some((value)=>Math.abs(value)>0.009); if (!referenceChanged && !figuresChanged) throw new HttpsError("failed-precondition", "The verified reference and figures are unchanged.");
     const version = Math.max(1, Number(o.preSettlementCorrectionVersion || 0) + 1), movementId = `platform_presettle_${found.id}_${version}`;
-    const approval = await claimManagerApproval(db, data, "correct_platform_presettlement", found.id, delta, movementId), now = Date.now(), accounts = (await db.ref("/cfAccounts").get()).val() || {}, taxSettings = (await db.ref("/taxSettings").get()).val() || {};
+    const approval = await platformPayoutAuthority(db, data, actor, "correct_platform_presettlement", found.id, delta, movementId, reason), now = Date.now(), accounts = (await db.ref("/cfAccounts").get()).val() || {}, taxSettings = (await db.ref("/taxSettings").get()).val() || {};
     const corrected = Object.assign({}, o, {platformRef:newPlatformRef,grossPlatform:gross,subtotal:gross,total:gross,platformDiscount:discount,platformMerchantPromo:merchantPromo,platformDeliveryFeeDiscount:deliveryFeeDiscount,platformAdsMarketing:adsMarketing,platformMarketingFee:marketingFee,netSalesPlatform:Financial.money(gross-discount),commission,netPlatform:Math.max(0,net),preSettlementCorrected:true,preSettlementCorrectionVersion:version,preSettlementCorrectedAt:now,preSettlementCorrectedBy:actor.uid,preSettlementCorrectionReason:reason});
     delete corrected.dupPlatformRef;
     if (Array.isArray(corrected.payments)) corrected.payments = corrected.payments.map((payment) => Object.assign({}, payment, {amount:corrected.payments.length === 1 ? gross : payment.amount, ref:platformRefKey(payment.ref) === oldRefKey ? newPlatformRef : payment.ref}));
@@ -52,5 +53,7 @@ exports.correctPlatformPresettlement = onCall(
     const active=(await db.ref(`/activeOrders/${found.id}`).get()).val(); if (active) {writes[`activeOrders/${found.id}/platformRef`]=newPlatformRef; if (Array.isArray(active.payments)) writes[`activeOrders/${found.id}/payments`]=corrected.payments;}
     let duplicate=false; if (movement) {const committed=await commitFinancial(db,movementId,movement,actor,writes);duplicate=committed.duplicate;} else await db.ref().update(writes);
     return {orderId:found.id,previousPlatformRef,platformRef:newPlatformRef,gross,commission,merchantPromo,deliveryFeeDiscount,adsMarketing,marketingFee,net:Math.max(0,net),movementId:movement?movementId:"",financialPosted:!!movement,duplicate};
+    };
+    return data.action === "lookup" ? apply() : withPlatformPayoutLock(db, channelHint, actor, apply);
   },
 );

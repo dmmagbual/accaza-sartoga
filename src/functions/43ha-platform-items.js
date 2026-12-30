@@ -92,7 +92,7 @@ async function addPlatformOrderItems(db, actor, data, channel) {
     if (netAdded < 0) throw new HttpsError("invalid-argument", "The deductions exceed the price of the missed item.");
     const plus = (value, amount) => Financial.money(Financial.money(value) + amount), version = Math.max(1, Number(o.preSettlementCorrectionVersion || 0) + 1), movementId = `platform_presettle_${o.id}_${version}`, saleAt = Number(o.timestamp) || Date.now();
     if (added > 0) await assertAccountingPeriodOpen(db, saleAt, "adding an item to this sale");
-    const approval = await claimManagerApproval(db, data, "correct_platform_presettlement", o.id, netAdded, movementId), approvedBy = approval.record.approvedEmail || approval.record.approvedRole, now = Date.now();
+    const approval = await platformPayoutAuthority(db, data, actor, "correct_platform_presettlement", o.id, netAdded, movementId, reason), approvedBy = approval.record.approvedEmail || approval.record.approvedRole, now = Date.now();
     const accounts = (await db.ref("/cfAccounts").get()).val() || {}, taxSettings = (await db.ref("/taxSettings").get()).val() || {}, tax = Financial.effectiveTaxFor(taxSettings, saleAt);
     // The original sale must be in the ledger at its original amount before a difference is added to it.
     if (added > 0) await postOrderFinancial(db, o, accounts, {uid: "server", role: "server"}, taxSettings);

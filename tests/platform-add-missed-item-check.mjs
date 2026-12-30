@@ -105,6 +105,6 @@ const latte = {itemKey: 'latte', size: 'L', optLabels: ['Iced', 'Whipped Cream']
   await assert.rejects(settle(['GF-OUT']), /outside the applied payout dates[^]*GF-9 · 31 Oct 2026, 11:59 pm/);
   await assert.rejects(settle(['GF-FLAG']), /duplicate platform number[^]*GF-8 · 4 Nov 2026/);
   await assert.rejects(settle(['GF-PAID', 'GF-VOID']), /Not eligible[^]*GF-PAID[^]*GF-VOID/);
-  await assert.rejects(settle(['GF-OK']), /approval/i, 'a clean order goes on to the approval check');
+  await assert.rejects(settle(['GF-OK']), /Variance allocations/, 'a clean order passes the order checks and goes on to the payout figures');
 }
 console.log('PASS: a missed platform item posts its sale, commission, stock and cost once, re-issues the Z report, and reverses with the order.');

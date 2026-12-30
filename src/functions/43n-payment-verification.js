@@ -67,14 +67,14 @@ async function verifiedReceivingAccount(db, data) {
 // closed). Run by the verify actions and by the posting trigger, so neither the order in which
 // they finish nor a failed write can leave a verified payment stuck in 1060.
 const VERIFIED_PAYMENT_STATUSES = new Set(["manager_validated", "confirmed"]);
-async function withPaymentDecisionLock(db, orderId, actor, work) {
+async function withPaymentDecisionLock(db, orderId, actor, work, busy = "This payment review is already being decided. Refresh and retry.") {
   const id = financeKey(orderId, "Order ID"), ref = db.ref(`/paymentDecisionLocks/${id}`), now = Date.now(), token = crypto.randomBytes(12).toString("hex");
   const claim = await ref.transaction((current) => {
     // Stale only well after the 120s callable timeout, so a slow first decision is never overtaken.
     if (current && Number(current.claimedAt || 0) > now - 300000) return;
     return {token, claimedAt: now, claimedBy: actor.uid, schemaVersion: 1};
   }, undefined, false);
-  if (!claim.committed || !claim.snapshot.val() || claim.snapshot.val().token !== token) throw new HttpsError("aborted", "This payment review is already being decided. Refresh and retry.");
+  if (!claim.committed || !claim.snapshot.val() || claim.snapshot.val().token !== token) throw new HttpsError("aborted", busy);
   try { return await work(); }
   finally {
     // A failed release must not mask the decision's own error; the lock then expires as stale.
