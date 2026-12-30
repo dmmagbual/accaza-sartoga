@@ -65,6 +65,7 @@ assert.equal(releaseState(null).level,'missing');
 assert.equal(releaseState({total:3,healthy:5,files:[]}).level,'missing','impossible counts must not render as healthy');
 for(const marker of ['RELEASE CAPACITY','App file sizes','A warning never stops a release; only the POS emergency reserve above can.','posCapacityPanel()+releaseCapacityPanel()+'])assert.ok(operationsSource.includes(marker),`Operations Center is missing ${marker}`);
 const releasePanel=operationsSource.slice(operationsSource.indexOf('function releaseCapacityState('),operationsSource.indexOf('function status(avg,max,target,count,failed)'));
+assert.ok(!/Claude|Codex/.test(releasePanel),'the size card must not tell the owner to ask an AI tool to trim a file');
 for(const forbidden of ['global.__accaza','subscribe(','onValue(','ref(','get('])assert.ok(!releasePanel.includes(forbidden),`Release capacity panel must not add a Firebase operation: ${forbidden}`);
 
 console.log('PASS: Operations Center shows automatically generated POS capacity (the only hard release stop) and the Release capacity gauge for every other file, without a Firebase read.');
