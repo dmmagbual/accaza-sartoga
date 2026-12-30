@@ -1,7 +1,7 @@
 import{reconcileInventoryBooks,journalBasisThrough,canPostOpeningBalance,canPostReconciliationAdjustment}from'./inventory-books-reconciliation.mjs?v=547';
 import{printDailyReport,exportDailyXlsx}from'./daily-report-output.mjs?v=646';
 import{createPayoutAudit}from'./payout-audit.mjs?v=725';
-import{openPlatformItemPicker}from'./platform-item-picker.mjs?v=799';
+import{openPlatformItemPicker}from'./platform-item-picker.mjs?v=806';
 import{exportPnlCsv}from'./pnl-export.mjs?v=725';
 import{createOperatingYearWeekly}from'./weekly-sales.mjs?v=805';
 (function(){
@@ -456,55 +456,66 @@ function refreshPayoutPeriod(){
   });
 }
 window.reloadUnsettledPlatformOrders=function(btn){if(!btn||btn.disabled)return;var old=btn.textContent;btn.disabled=true;btn.textContent='Reloading…';refreshPayoutPeriod().finally(function(){btn.disabled=false;btn.textContent=old;btn.focus();});};
-// Commission rate for the re-key hint: live POS Settings when this page already holds them, else one
-// small read of posSettings/channels (bounded: two channel rows). A failed read falls back to the default rate.
-// The read is cached for the page and capped at 1.5 s, so an offline device still opens the form.
+// Platform rates for a re-key: live POS Settings when this page already holds them, else one small
+// read of posSettings/channels (bounded: two channel rows). A failed read falls back to the default
+// rates; the server reads them again. The read is cached for the page and capped at 1.5 s, so an
+// offline device still opens the form.
 var platformChannelSettingsRead=null;
-function platformRateFor(ch){
-  var P=window.AccazaPlatformChannels;if(!P)return Promise.resolve(0);
-  if(window.__posSettings)return Promise.resolve(P.rate(ch,window.__posSettings.channels));
-  var a=A();if(!a||!a.get)return Promise.resolve(P.rate(ch,null));
+function platformChannelSettings(){
+  if(window.__posSettings)return Promise.resolve(window.__posSettings.channels||null);
+  var a=A();if(!a||!a.get)return Promise.resolve(null);
   if(!platformChannelSettingsRead){
     platformChannelSettingsRead=Promise.race([
       Promise.resolve(a.get(a.ref(a.db,'posSettings/channels'))).then(function(s){return s&&s.val();}),
       new Promise(function(resolve){setTimeout(function(){resolve(null);},1500);})
     ]).then(function(v){if(v==null)platformChannelSettingsRead=null;return v;},function(){platformChannelSettingsRead=null;return null;});
   }
-  return platformChannelSettingsRead.then(function(v){return P.rate(ch,v);});
+  return platformChannelSettingsRead;
 }
-// One form at a time: a second click while the rate loads must not open a second re-key form.
+// One form at a time: a second click while the rates load must not open a second re-key form.
 var reKeyOpening=false;
 function reKeyMissedOrder(ch,chLbl){
   if(reKeyOpening)return Promise.resolve();reKeyOpening=true;
-  return platformRateFor(ch).then(function(rate){reKeyOpening=false;reKeyMissedOrderWithRate(ch,chLbl,rate);}).catch(function(e){reKeyOpening=false;alert('The re-key form could not open: '+((e&&e.message)||String(e))+'.');});
+  return platformChannelSettings().then(function(settings){reKeyOpening=false;reKeyMissedOrderWithSettings(ch,chLbl,settings);}).catch(function(e){reKeyOpening=false;alert('The re-key form could not open: '+((e&&e.message)||String(e))+'.');});
 }
-function reKeyMissedOrderWithRate(ch,chLbl,rate){
-  if(!window.AccazaFormDialog){alert('Form service unavailable. Refresh the portal.');return;}
-  var a=A();
+// Says why an order number cannot be re-keyed, or '' when it looks free. It looks at the orders this
+// page holds, then the number index. An account that cannot read the index still gets the server's check.
+function reKeyDuplicate(ch,chLbl,ref){
+  var P=window.AccazaPlatformChannels,a=A(),key=payoutRefKey(ch,ref),held=payoutQueueEntries(ordersMap,poQueue.live,poQueue.archived).filter(function(e){return e.o.channel===ch&&payoutRefKey(ch,e.o.platformRef||e.o.id||e.key)===key;})[0];
+  if(held)return Promise.resolve(ref+' is already recorded: '+peso(poGross(held.o))+(held.o.date?', '+held.o.date:'')+'. Use Add missed item or Pre-settlement correction to change it.');
+  return Promise.race([
+    Promise.resolve().then(function(){return a.get(a.ref(a.db,'platformRefIndex/'+ch+'/'+P.refKey(ref)));}).then(function(s){return s&&s.exists()?ref+' is already recorded. A '+chLbl+' order number can only be used once.':'';}),
+    new Promise(function(resolve){setTimeout(function(){resolve('');},3000);})
+  ]).catch(function(){return '';});
+}
+function reKeyMissedOrderWithSettings(ch,chLbl,settings){
+  var a=A(),P=window.AccazaPlatformChannels;
+  if(!window.AccazaFormDialog||!P||!P.deductions){alert('Form service unavailable. Refresh the portal.');return;}
   if(!a||!a.recordPlatformCatchup||!a.managerApproval){alert('Re-key service unavailable. Refresh the portal.');return;}
+  var rate=P.rate(ch,settings);
   // Every item is picked from the menu with its size and options, so stock and cost post in full.
-  openPlatformItemPicker({a:a,esc:esc,peso:peso,channel:ch,label:chLbl,title:'Re-key a missed '+chLbl+' order',subtitle:'Pick every item on the order, with its size and options. Prices come from Channel Pricing; change any that differ on '+chLbl+'.',submitLabel:'Continue',onSubmit:function(lines,total){
+  openPlatformItemPicker({a:a,esc:esc,peso:peso,channel:ch,label:chLbl,title:'Re-key a missed '+chLbl+' order',subtitle:'Enter the order number and date, then every item with its size and options. Prices come from Channel Pricing; change any that differ on '+chLbl+'.',submitLabel:'Continue',
+    entry:{prefix:P.prefix(ch),placeholder:ch==='grabfood'?'e.g. 123456':'e.g. o7km-49a7',maxDate:window.AccazaDate.key(),rows:P.discountRows(ch),reference:function(v){return P.reference(ch,v);},compute:function(gross,discounts){return P.deductions(ch,gross,discounts,settings);},check:function(v){return reKeyDuplicate(ch,chLbl,P.reference(ch,v));}},
+    onSubmit:function(lines,total,keyed){
+    var x=P.deductions(ch,total,keyed.discounts,settings);
     return window.AccazaFormDialog.run({
-      title:'Re-key a missed '+chLbl+' order',
-      subtitle:lines.length+' item line(s), '+peso(total)+'. Books revenue, commission and the receivable on the order date, and deducts the stock the items used so their cost is recorded.',
+      title:'Record '+keyed.platformRef,
+      subtitle:keyed.date+' · '+lines.length+' item line(s)\nGross '+peso(x.gross)+(x.discount?'\nDiscounts -'+peso(x.discount):'')+(x.wht||x.vat?'\nWithholding tax and VAT -'+peso(x.wht+x.vat):'')+'\nBooks the sale, deductions and receivable on the order date, and deducts the stock the items used so their cost is recorded.',
       submitLabel:'Record missed order',
       busyLabel:'Recording…',
       fields:[
-        {name:'ref',label:chLbl+' order number',type:'text',required:true,maxLength:60,placeholder:(ch==='grabfood'?'GF-123456':'FP-123456')},
-        {name:'date',label:'Order date',type:'date',required:true},
-        {name:'gross',label:'Gross amount (₱)',type:'number',required:true,min:0.01,step:'0.01',value:total||'',help:'Must match the order on '+chLbl+'.'},
-        {name:'commission',label:'Commission (₱)'+(rate?(' — about '+(rate*100).toFixed(1)+'% of gross'):''),type:'number',required:true,min:0,step:'0.01',value:rate&&total?Math.round(total*rate*100)/100:'',validate:function(v,vals){if(Number(v)>Number(vals.gross||0)+0.009)return 'Commission cannot exceed the gross amount.';}},
+        {name:'commission',label:'Commission (₱)'+(rate?(' — '+(rate*100).toFixed(1)+'% of gross'+(ch==='grabfood'&&x.merchantPromo?' less promo':'')):''),type:'number',required:true,min:0,step:'0.01',value:x.commission,help:'Change it only if '+chLbl+' shows a different amount.',validate:function(v){try{P.deductions(ch,total,keyed.discounts,settings,v);return '';}catch(e){return e.message;}}},
         {name:'reference',label:'Reference / reason (audit trail)',type:'text',required:true,maxLength:200,value:'Missed '+chLbl+' order — late entry'}
       ]
     },function(v){
-      return a.managerApproval('rekey_platform_order',v.ref,Number(v.gross),v.reference).then(function(ap){
-        return a.recordPlatformCatchup({channel:ch,platformRef:v.ref,date:v.date,gross:Number(v.gross),commission:Number(v.commission),commissionRate:rate,reference:v.reference,lineItems:lines,approvalId:ap.approvalId});
+      return a.managerApproval('rekey_platform_order',keyed.platformRef,total,v.reference).then(function(ap){
+        return a.recordPlatformCatchup({channel:ch,platformRef:keyed.platformRef,date:keyed.date,gross:total,commission:Number(v.commission),commissionRate:rate,discounts:keyed.discounts,reference:v.reference,orderLines:lines,approvalId:ap.approvalId});
       }).then(function(r){return (r&&r.data)||r||{};});
     });
   }}).then(function(d){
     if(!d)return;
     refreshPayoutPeriod();
-    alert('Recorded missed '+chLbl+' order '+(d.platformRef||'')+'. Net receivable '+peso(d.net||0)+' posted and now appears as unsettled.');
+    alert('Recorded missed '+chLbl+' order '+(d.platformRef||'')+'. Gross '+peso(d.gross||0)+(d.discount?', discounts '+peso(d.discount):'')+', commission '+peso(d.commission||0)+(d.wht||d.vat?', withholding tax and VAT '+peso((d.wht||0)+(d.vat||0)):'')+'. Net receivable '+peso(d.net||0)+' posted and now appears as unsettled.');
   }).catch(function(e){var m=String((e&&e.message)||(e&&e.code)||e);if(m.indexOf('cancelled')<0)alert('Could not record the missed order: '+m);});
 }
 function voidPayoutOrder(orderId,o){

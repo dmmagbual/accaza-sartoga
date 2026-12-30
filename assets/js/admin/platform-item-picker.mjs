@@ -2,6 +2,8 @@
 // category buttons, photo rows, sizes and options as the order screens, at the platform's own prices.
 // It only collects lines; the caller posts them. It stays open under the caller's form, so
 // cancelling or failing there never loses what was entered.
+// With d.entry (a missed order, 30 Dec 2026) it also takes the order number and date first, and the
+// platform discounts under the items. d.entry.compute and d.entry.check belong to the caller.
 const list=v=>(Array.isArray(v)?v:Object.values(v||{})).filter(Boolean);
 const money=v=>Math.round((Number(v)||0)*100)/100;
 const optKey=(gid,label)=>(String(gid)+'::'+String(label)).replace(/[.#$\[\]\/]/g,'_');
@@ -16,6 +18,10 @@ async function menuFor(a){
   if(!has(menu))throw new Error('The menu did not load. Check the connection and try again.');
   return{menu,groups,categories,prices};
 }
+function entryHtml(e,esc,label){
+  return{top:'<div class="pip-entry"><label>'+esc(label)+' order number<span class="pip-ref"><b>'+esc(e.prefix)+'</b><input class="pz-in" data-pip-ref maxlength="56" placeholder="'+esc(e.placeholder)+'" autocomplete="off"/></span></label><label>Order date<input class="pz-in" type="date" data-pip-date max="'+esc(e.maxDate)+'"/></label><p class="pip-error" data-pip-entry-error role="alert"></p></div>',
+    side:'<h3>3. '+esc(label)+' discounts</h3><div class="pip-discounts">'+e.rows.map(r=>'<div class="pip-disc"><label>Discount type<input class="pz-in" data-pip-disc-type maxlength="60" placeholder="'+esc(r.fallback)+'" value="'+esc(r.type)+'"/></label><label>Discount '+(r.mode==='percent'?'%':'₱')+'<input class="pz-in" data-pip-disc-value type="number" inputmode="decimal" min="0" step="any" placeholder="0"/></label></div>').join('')+'<small>Enter the deduction labels shown by '+esc(label)+'. Delivery-labelled rows and merchant-funded promos are mapped separately in Finance Books.</small></div><div class="pip-sum" aria-live="polite"></div>'};
+}
 export async function openPlatformItemPicker(d){
   const a=d.a,esc=d.esc,peso=d.peso,data=await menuFor(a),prices=data.prices[d.channel]||{},availability=a.availability||{},lines=[];
   const price=(key,size)=>money((prices[key]||{})[size]),optPrice=(gid,label)=>money((prices.__opt||{})[optKey(gid,label)]);
@@ -24,10 +30,10 @@ export async function openPlatformItemPicker(d){
   const groupsOf=item=>{const ids=item.options||item.optionsSet?list(item.options):a.getItemOptionGroups?a.getItemOptionGroups(item).map(g=>g.id):[];return ids.map(id=>data.groups[id]&&Object.assign({},data.groups[id],{id})).filter(Boolean).sort((x,y)=>(x.order||0)-(y.order||0));};
   const items=Object.entries(data.menu).filter(([,i])=>i&&i.name).map(([key,i])=>Object.assign({},i,{key})),used=new Set(items.map(i=>i.cat));
   const cats=Object.entries(data.categories).map(([key,c])=>Object.assign({id:key},c)).filter(c=>used.has(c.id)).sort((x,y)=>(x.order||0)-(y.order||0));
-  let cat='ALL',query='',sel=null;
+  const entry=d.entry||null,extra=entry?entryHtml(entry,esc,d.label):{top:'',side:''};let cat='ALL',query='',sel=null;
   return new Promise((resolve,reject)=>{
-    const box=document.createElement('div');box.id='platformItemPicker';box.className='pip';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label',d.title);
-    box.innerHTML='<div class="pip-box"><header><h2>'+esc(d.title)+'</h2><p>'+esc(d.subtitle||'')+'</p></header><div class="pip-body"><section class="pip-menu"><h3>1. Choose the items</h3><input class="pz-in" type="search" data-pip-search placeholder="Search menu items" aria-label="Search menu items" autocomplete="off"/><div class="pip-cats"></div><div class="pip-list"></div></section><section class="pip-order"><h3>2. Order items</h3><div class="pip-lines"></div></section></div><footer><b data-pip-total></b><span><button type="button" class="pz-btn sec" data-pip-cancel>Cancel</button> <button type="button" class="pz-btn ok" data-pip-done>'+esc(d.submitLabel||'Continue')+'</button></span></footer></div>';
+    const box=document.createElement('div');box.id='platformItemPicker';box.className=entry?'pip pip-keyed':'pip';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label',d.title);
+    box.innerHTML='<div class="pip-box"><header><h2>'+esc(d.title)+'</h2><p>'+esc(d.subtitle||'')+'</p></header>'+extra.top+'<div class="pip-body"><section class="pip-menu"><h3>1. Choose the items</h3><input class="pz-in" type="search" data-pip-search placeholder="Search menu items" aria-label="Search menu items" autocomplete="off"/><div class="pip-cats"></div><div class="pip-list"></div></section><section class="pip-order"><h3>2. Order items</h3><div class="pip-lines"></div>'+extra.side+'</section></div><footer><b data-pip-total></b><span><button type="button" class="pz-btn sec" data-pip-cancel>Cancel</button> <button type="button" class="pz-btn ok" data-pip-done>'+esc(d.submitLabel||'Continue')+'</button></span></footer></div>';
     document.body.appendChild(box);
     const q=s=>box.querySelector(s),all=s=>[...box.querySelectorAll(s)],done=q('[data-pip-done]'),cancel=q('[data-pip-cancel]');
     const stop=()=>{if(done.disabled&&lines.length)return;if(lines.length&&!confirm('Discard the items you entered?'))return;box.remove();const e=new Error('cancelled');e.code='cancelled';reject(e);};
@@ -67,16 +73,43 @@ export async function openPlatformItemPicker(d){
     function drawLines(){
       const total=money(lines.reduce((s,l)=>s+l.unitTotal*l.qty,0));
       q('.pip-lines').innerHTML=lines.map((l,i)=>'<div class="pip-line"><span><b>'+l.qty+'× '+esc(l.name)+(l.sized?' ('+l.size+')':'')+'</b>'+(l.optLabels.length?'<small>'+esc(l.optLabels.join(' · '))+'</small>':'')+'</span><span>'+peso(l.unitTotal*l.qty)+'</span><button type="button" class="pz-btn warn" data-pip-remove="'+i+'" aria-label="Remove '+esc(l.name)+'">✕</button></div>').join('')||'<p class="az-note">No items yet.</p>';
-      q('[data-pip-total]').textContent='Total '+peso(total);done.disabled=!lines.length;
+      q('[data-pip-total]').textContent='Total '+peso(total);done.disabled=!lines.length;drawSum();
       all('[data-pip-remove]').forEach(b=>{b.onclick=()=>{lines.splice(Number(b.dataset.pipRemove),1);drawLines();};});
     }
+    const total=()=>money(lines.reduce((s,l)=>s+l.unitTotal*l.qty,0));
+    const discounts=()=>all('.pip-disc').map(r=>({type:r.querySelector('[data-pip-disc-type]').value.trim(),value:r.querySelector('[data-pip-disc-value]').value}));
+    function drawSum(){
+      if(!entry)return;const row=(label,amount,cls)=>'<div'+(cls?' class="'+cls+'"':'')+'><span>'+esc(label)+'</span><span>'+(amount<0?'-'+peso(-amount):peso(amount))+'</span></div>',pct=n=>Math.round(n*10000)/100+'%';
+      try{const x=entry.compute(total(),discounts());
+        q('.pip-sum').innerHTML=row('Gross',x.gross)+x.lines.map(l=>row(l.type+(l.mode==='percent'?' ('+l.value+'%)':''),-l.amount,'less')).join('')+row('Commission ('+pct(x.commissionRate)+(d.channel==='grabfood'&&x.merchantPromo?' after promo':'')+')',-x.commission,'less')+(x.wht?row('Withholding tax ('+pct(x.whtRate)+')',-x.wht,'less'):'')+(x.vat?row('VAT on services ('+pct(x.vatRate)+')',-x.vat,'less'):'')+row('Net receivable',x.net,'net');}
+      catch(e){q('.pip-sum').innerHTML='<p class="pip-error" role="alert">'+esc(e.message)+'</p>';}
+    }
+    // An order number already recorded is refused before the items are keyed, and again on Continue.
+    // The server makes the final check.
+    // A used number stays on screen until the number changes; any other message clears on the next edit.
+    let refMessage='';const entryFail=(message,field)=>{q('[data-pip-entry-error]').textContent=message||'';if(message&&field)q(field).focus();return !message;};
+    async function checkRef(focus){const typed=q('[data-pip-ref]').value,hold=focus?q('.pip-box'):null;let message='';
+      // On Continue nothing can be edited while the number is checked.
+      if(hold)hold.inert=true;try{message=typed.trim()?await entry.check(typed):'';}finally{if(hold)hold.inert=false;}
+      if(typed!==q('[data-pip-ref]').value)return false;refMessage=message;return entryFail(message,focus&&'[data-pip-ref]');}
+    async function readEntry(){
+      const platformRef=entry.reference(q('[data-pip-ref]').value),date=q('[data-pip-date]').value;
+      if(!platformRef){entryFail('Enter the '+d.label+' order number.','[data-pip-ref]');return null;}
+      if(!date){entryFail('Enter the order date.','[data-pip-date]');return null;}
+      if(date>entry.maxDate){entryFail('The order date cannot be in the future.','[data-pip-date]');return null;}
+      if(!(total()>0)){entryFail('The order total must be more than zero.');return null;}
+      const typed=discounts();try{entry.compute(total(),typed);}catch(e){entryFail(e.message);return null;}
+      return await checkRef(true)?{platformRef,date,discounts:typed}:null;
+    }
+    if(entry){q('[data-pip-ref]').onchange=()=>{checkRef(false);};q('[data-pip-ref]').oninput=()=>{refMessage='';entryFail('');};q('[data-pip-date]').oninput=()=>entryFail(refMessage);all('.pip-disc input').forEach(i=>{i.oninput=()=>{entryFail(refMessage);drawSum();};});}
     q('[data-pip-search]').oninput=function(){query=this.value;drawList();};
     cancel.onclick=stop;box.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(sel){sel=null;drawChoice();}else stop();});
     done.onclick=async()=>{
       const entered=lines.map(l=>({itemKey:l.itemKey,size:l.size,optLabels:l.optLabels.slice(),qty:l.qty,unitTotal:l.unitTotal}));done.disabled=cancel.disabled=true;
-      try{const result=await d.onSubmit(entered,money(entered.reduce((s,l)=>s+l.unitTotal*l.qty,0)));box.remove();resolve(result);}
+      try{const keyed=entry?await readEntry():null;if(entry&&!keyed){done.disabled=cancel.disabled=false;return;}
+        const result=await d.onSubmit(entered,money(entered.reduce((s,l)=>s+l.unitTotal*l.qty,0)),keyed);box.remove();resolve(result);}
       catch(e){done.disabled=cancel.disabled=false;if(!(e&&e.code==='cancelled')&&String(e&&e.message).indexOf('cancelled')<0)alert(String(e&&e.message||e));}
     };
-    drawCats();drawList();drawLines();q('[data-pip-search]').focus();
+    drawCats();drawList();drawLines();q(entry?'[data-pip-ref]':'[data-pip-search]').focus();
   });
 }

@@ -50,6 +50,8 @@ const OperationalExceptions = require("./lib/operational-exceptions");
 // One reference per document (3 Nov 2026): messages and stored labels name documents by their
 // business reference, never by database key. Byte-identical to assets/js/shared/references.js.
 const References = require("./lib/references");
+// GrabFood/FoodPanda rates and deduction rules. Byte-identical to assets/js/shared/platform-channels.js.
+const PlatformChannels = require("./lib/platform-channels");
 const BooksBridge = require("./lib/books-bridge");
 const BankLedgerLink = require("./lib/bank-ledger-link");
 const BankReconciliation = require("./lib/bank-reconciliation");
