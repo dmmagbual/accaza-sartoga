@@ -76,6 +76,8 @@ const OperationalExceptions = require("./lib/operational-exceptions");
 // One reference per document (3 Nov 2026): messages and stored labels name documents by their
 // business reference, never by database key. Byte-identical to assets/js/shared/references.js.
 const References = require("./lib/references");
+// GrabFood/FoodPanda rates and deduction rules. Byte-identical to assets/js/shared/platform-channels.js.
+const PlatformChannels = require("./lib/platform-channels");
 const BooksBridge = require("./lib/books-bridge");
 const BankLedgerLink = require("./lib/bank-ledger-link");
 const BankReconciliation = require("./lib/bank-reconciliation");
@@ -10068,6 +10070,9 @@ exports.onOrderRejectionFinancial = onValueWritten(
 // out of the inventory ledger and its cost out of COGS (GF-LATE-* review, 28 Sep 2026). The
 // items are stored as the order's line items, so the standard order finalization deducts
 // stock and records COGS exactly as for a till sale.
+// Since 30 Dec 2026 it also takes the platform discounts, and records withholding tax and VAT on the
+// platform's service at the POS Settings rates. Both are worked out here with the till's rules; the
+// browser's figures are only a preview. Before this, FoodPanda re-keys overstated the receivable.
 // Duplicate-safe via platformRefIndex; requires a privileged approval (managers
 // self-approve on the client, other roles need a manager sign-in).
 exports.recordPlatformCatchup = onCall(
@@ -10091,21 +10096,32 @@ exports.recordPlatformCatchup = onCall(
     if (!parsedTs) throw new HttpsError("invalid-argument", "A valid order date (YYYY-MM-DD) is required.");
     if (parsedTs > Date.now() + 86400000) throw new HttpsError("invalid-argument", "Order date cannot be in the future.");
     const reference = financeText(data.reference, 200);
-    const lineItems = await platformEntryLines(db, data.lineItems);
+    // download-ok: bounded two platform rows (rate, withholding tax, VAT), under 1 KB, once per re-keyed order.
+    const channelSettings = (await db.ref("/posSettings/channels").get()).val();
+    let deductions;
+    try { deductions = PlatformChannels.deductions(channel, gross, data.discounts, channelSettings, commission); }
+    catch (error) { throw new HttpsError("invalid-argument", error.message); }
+    // This release sends the items as orderLines, so a server without the discounts refuses the entry
+    // instead of dropping them. A page opened before it still sends lineItems.
+    const lineItems = await platformEntryLines(db, data.orderLines || data.lineItems);
     const key = platformRefKey(ref);
     const historical = await existingPlatformOrder(db, channel, ref);
     if (historical) throw new HttpsError("already-exists", `${ref} was already recorded (order ${historical.id}). A platform reference can only be used once.`);
     const idxSnap = await db.ref(`/platformRefIndex/${channel}/${key}`).get();
     if (idxSnap.exists()) { const ex = idxSnap.val() || {}; throw new HttpsError("already-exists", `${ref} was already recorded (order ${ex.orderId || "unknown"}). A platform reference can only be used once.`); }
     const approval = await claimManagerApproval(db, data, "rekey_platform_order", ref, gross, `rekey_${ref}`);
-    const now = Date.now(), net = Financial.money(gross - commission);
+    const now = Date.now(), net = deductions.net;
     const oid = prefix + "LATE-" + crypto.randomBytes(4).toString("hex").toUpperCase();
     const d = new Date(parsedTs), label = channel === "grabfood" ? "GrabFood" : "FoodPanda";
     const order = {
       id: oid, source: "pos", channel, platformRef: ref,
       name: label + " (late entry)", type: label, payment: label,
-      grossPlatform: gross, commission, commissionRate: Financial.money(data.commissionRate), platformDiscount: 0,
-      netSalesPlatform: gross, netPlatform: net, total: gross,
+      grossPlatform: gross, subtotal: gross, discount: deductions.discount, commission, commissionRate: deductions.commissionRate,
+      platformDiscountPct: deductions.discountPct, platformDiscount: deductions.discount, platformDiscountLines: deductions.lines,
+      platformMerchantPromo: deductions.merchantPromo, platformDeliveryFeeDiscount: deductions.deliveryFeeDiscount,
+      platformWht: deductions.wht, platformWhtRate: deductions.whtRate, platformVat: deductions.vat, platformVatRate: deductions.vatRate,
+      // As at the till: the total is the sale after discounts.
+      netSalesPlatform: deductions.netSales, netPlatform: net, total: deductions.netSales,
       settlementStatus: "unsettled", payoutId: "",
       status: "Completed", paymentStatus: "confirmed", receivedByCustomer: true,
       lateEntry: true, catchup: true, enteredVia: "payout-rekey", lineItems, items: platformItemText(lineItems),
@@ -10120,11 +10136,11 @@ exports.recordPlatformCatchup = onCall(
       [`orders/${oid}`]: order,
       // Binds the approval to the order it created, so it cannot vouch for any other order.
       [`financialApprovals/${approval.id}/usedForOrderId`]: oid,
-      [`operationalAudit/${now}_rekey_${oid}`]: {action: "rekey_platform_order", sourceType: "order", sourceId: oid, platformRef: ref, channel, amount: gross, actorUid: actor.uid, actorRole: actor.role, approvalId: approval.id, reference, orderDate: dateStr, ts: now, schemaVersion: 1},
+      [`operationalAudit/${now}_rekey_${oid}`]: {action: "rekey_platform_order", sourceType: "order", sourceId: oid, platformRef: ref, channel, amount: gross, commission, discounts: deductions.lines, wht: deductions.wht, vat: deductions.vat, net, actorUid: actor.uid, actorRole: actor.role, approvalId: approval.id, reference, orderDate: dateStr, ts: now, schemaVersion: 1},
     });
     await db.ref().update(writes);
     const posted = await postOrderFinancial(db, order, accounts, {uid: actor.uid, role: actor.role}, taxSettings);
-    return {orderId: oid, platformRef: ref, net, financialPosted: !posted.skipped, duplicate: posted.duplicate === true};
+    return {orderId: oid, platformRef: ref, gross, discount: deductions.discount, commission, wht: deductions.wht, vat: deductions.vat, net, financialPosted: !posted.skipped, duplicate: posted.duplicate === true};
   },
 );
 
