@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Accaza — one-command backup verifier (H-2 restore-drill, Phase 2).
- * Usage:  node tools/verify-backup.mjs <path-to-downloaded-backup.json>
+ * Usage:  node tools/verify-backup.mjs <path-to-downloaded-backup.json, or a Firebase ..._data.json.gz>
  *
  * Pure Node (no GCP, no emulator). Proves a downloaded daily backup is:
  *   1. INTACT      — SHA-256 fingerprint matches the sealed envelope.
@@ -15,12 +15,13 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 const require = createRequire(import.meta.url);
 const R = require('../functions/lib/recovery-validation.js');
+const FirebaseBackup = require('../functions/lib/firebase-backup.js');
 const {clearingBalancesFromJournal, CLEARING_ACCOUNTS} = require('../functions/lib/operational-exceptions.js');
 
 const file = process.argv[2];
 if (!file) { console.error('Usage: node tools/verify-backup.mjs <backup.json>'); process.exit(2); }
 let env;
-try { env = JSON.parse(fs.readFileSync(path.resolve(file), 'utf8')); }
+try { env = FirebaseBackup.openBackup(fs.readFileSync(path.resolve(file)), path.basename(file)); }
 catch (e) { console.error('Could not read/parse backup file:', String(e.message || e)); process.exit(2); }
 
 console.log(`\nAccaza backup verification — ${path.basename(file)}`);

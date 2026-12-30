@@ -41,7 +41,7 @@ for(const node of ['financialMovements','books','inventoryBalances','systemHealt
 }
 for(const marker of ['RecoveryValidation.createEnvelope','RecoveryValidation.validateEnvelope','dataSha256','validation: "passed"']) assert.ok(source.maintenance.includes(marker),`backup safeguard missing: ${marker}`);
 // 2 GiB was outgrown on 2 Dec 2026 (2076 MiB used) and that night has no backup. Neither path may drop below 4 GiB.
-for(const name of ['backupDatabaseDaily = onSchedule','runDatabaseBackupNow = onCall']){
+for(const name of ['backupDatabaseDaily = onSchedule','runDatabaseBackupNow = onCall','verifyFirebaseBackupDaily = onSchedule']){
   const options=source.maintenance.split(`exports.${name}(`)[1].split('async (')[0],memory=options.match(/memory: "(\d+)GiB"/);
   assert.ok(memory&&Number(memory[1])>=4,`${name}: the backup needs at least 4 GiB`);
   assert.match(options,/cpu: [1-9]/,`${name}: set the CPU explicitly; more memory must not silently add processors`);

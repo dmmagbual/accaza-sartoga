@@ -17,6 +17,11 @@
 - `backupDatabaseDaily` runs **03:00 Asia/Manila**, writes the whole Realtime Database (minus transient nodes) as an integrity envelope to Cloud Storage.
 - **Every run is a full read** of the database (one download of about the database size, 29.3 MB on 14 Oct 2026). The Sep 2026 incremental mode and its 34 `markBackupDirty*` marker triggers were retired on 17 Oct 2026 because the markers cost far more Cloud Functions time than the download they saved. A restore is unaffected: the envelope format is the same.
 - **Memory (30 Dec 2026):** 4 GiB for the nightly and manual backups. The 2 Dec 2026 run (3 Dec, 03:00 Manila) outgrew 2 GiB, so that night has no file here or in the vault. The "Backup memory nearly full" alert warns at 75%.
+- **Firebase's own backup (30 Dec 2026):** Firebase also saves the whole database daily at about 10:00 Manila to `gs://accaza-sartoga-default-rtdb-backups/<time>_accaza-sartoga-default-rtdb_data.json.gz` (30 days). Firebase picks the hour. `verifyFirebaseBackupDaily` checks that file at 12:00 Manila from storage: today's date, double entry, and record counts against the last good file. The result is in `/systemHealth/backups/firebase`.
+  - Bad or missing file: owner alert, and our own full backup runs if there is no verified one from today.
+  - No backup of ours today and a good file: it becomes `/systemHealth/backups/latest` (`mode: "firebase"`).
+  - The 03:00 job may be retired only when `cleanDays` is 7 or more, the vault holds the copies, and Danilo approves.
+  - One-time access and vault copy: `tools/setup-firebase-backup-access.ps1` (shows the changes; `-Apply` makes them). Until it has run, the check fails and alerts.
 - **Bucket / path:** `gs://accaza-sartoga.firebasestorage.app/db-backups/accaza-<YYYY-MM-DD-HH-MM-SS>.json`
 - **Health record:** `/systemHealth/backups/latest` in RTDB (`takenAt`, `objectName`, `bytes`, `nodes`, `dataSha256`, `validation:"passed"`).
 - **Retention:** 30 days (older snapshots auto-deleted).
@@ -75,7 +80,9 @@ java -Djdk.net.unixdomain.tmpdir=C:\AccazaJavaTmp -Djava.io.tmpdir=C:\AccazaJava
 node tools/restore-drill.cjs "<path to downloaded backup.json>" 9123
 ```
 
-It restores every node, reads the whole database back, re-fingerprints it and re-checks double entry, then prints **PASS** or **FAIL** (exit 0 / 2). It forces the emulator host, loads no credentials and refuses a non-empty target, so it cannot write to production.
+The same command takes a Firebase `..._data.json.gz` file. When saving one on Windows, replace each `:` in its name with `_`.
+
+It restores every node in batches of about 4 MB (the database refuses a single write above 16 MB, so a real restore must also be batched), reads the whole database back, re-fingerprints it and re-checks double entry, then prints **PASS** or **FAIL** (exit 0 / 2). It forces the emulator host, loads no credentials and refuses a non-empty target, so it cannot write to production.
 
 **Pass criteria:** `FIDELITY MATCH: true`, `movements balanced: true`, `excluded absent: true`. Stop the emulator afterwards (Ctrl+C); its data disappears with it.
 
@@ -132,3 +139,4 @@ Remaining hardening option: the vault sits under the same Google account as prod
 | Date | Backup | Quick check | Full restore | By |
 |---|---|---|---|---|
 | 15 Oct 2026 | `db-backups/accaza-2026-10-14-19-00-04.json` (full, 29.3 MB, 134 nodes), SHA-256 `1049d29c5bc5a5c2a69f5401c7c429b01a1f89d51b9820565f9b039c04a5879c` | PASS: intact, balanced; clearing/suspense 1190, 1290, 1900, 2090, 5090 all 0.00 | PASS: 134/134 nodes in 5.1 s, fidelity match, 2,441 movements balanced (debits = credits 9,220,890.75), excluded nodes absent. Counts: archivedOrders 1,224, orders 28, shifts 170, inventoryMovements 12,426, payables 31 | Claude for Danilo, local emulator, while the POS was live (no production access beyond downloading the backup file) |
+| 30 Dec 2026 | **Firebase's own file** `2026-12-30T01:59:09Z_accaza-sartoga-default-rtdb_data.json.gz` (12.7 MB compressed, 148 nodes), file SHA-256 `0da5705171125ccdf1dc14437801a733646f46406ff939ce18172af1aa1b539d` | PASS: intact, balanced; clearing/suspense 1190, 1290, 1900, 2090, 5090 all 0.00 | PASS: 148/148 nodes in 17.2 s, fidelity match, 8,776 movements balanced (debits = credits 16,123,063.32). Counts: archivedOrders 4,813, orders 269, shifts 384, inventoryMovements 57,679, payables 84. The tool first stalled on one 39 MB write and was changed to batches | Claude for Danilo, local emulator (no production access beyond downloading the file) |

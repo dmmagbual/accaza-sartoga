@@ -49,7 +49,7 @@ export const MANUAL_TOOLS = new Set([
   // month; it reads the Admin ledger projection to list candidates and never runs on a sale path.
   'repairReversalAccountingDate',
 ]);
-const BACKUP_FUNCTIONS = new Set(['backupDatabaseDaily', 'runDatabaseBackupNow']);
+const BACKUP_FUNCTIONS = new Set(['backupDatabaseDaily', 'runDatabaseBackupNow', 'verifyFirebaseBackupDaily']);
 const KINDS = new Set(['migration', 'fallback', 'manual', 'action', 'catalog', 'bounded', 'backup']);
 
 function isSmall(path) {

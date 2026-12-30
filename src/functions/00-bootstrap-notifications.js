@@ -64,6 +64,7 @@ const ReconciliationControls = require("./lib/reconciliation-controls");
 const SupplierAdvancePosting = require("./lib/supplier-advance-posting");
 const ApIntegrity = require("./lib/ap-integrity");
 const RecoveryValidation = require("./lib/recovery-validation");
+const FirebaseBackup = require("./lib/firebase-backup");
 const BackupDelta = require("./lib/backup-delta");
 const ProductionHealth = require("./lib/production-health");
 const IncidentControls = require("./lib/incident-controls");

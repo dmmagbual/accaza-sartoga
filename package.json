@@ -41,7 +41,7 @@
     "test:gallery-photos": "node tests/gallery-photo-check.mjs",
     "test:telemetry-signin": "node tests/telemetry-signin-check.mjs",
     "test:bundle-coverage": "node tests/bundle-coverage-check.mjs",
-    "test:recovery-certification": "node tests/recovery-certification-check.mjs",
+    "test:recovery-certification": "node tests/recovery-certification-check.mjs && node tests/firebase-backup-check.mjs",
     "test:dependency-certification": "node tests/dependency-certification-check.mjs",
     "test:production-health": "node tests/production-health-check.mjs",
     "test:incident-controls": "node tests/incident-controls-check.mjs",
