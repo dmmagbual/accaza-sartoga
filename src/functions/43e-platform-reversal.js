@@ -8,6 +8,8 @@ exports.reversePlatformPayout = onCall(
     const db = getDatabase(); const actor = await requirePortalPermission(db, request, ["payouts", "receivables"]);
     const data = request.data || {}, payoutId = financeKey(data.payoutId, "Payout ID"), reason = financeText(data.reason, 300), reversalDate=financeDate(data.accountingDate);
     if (!reason) throw new HttpsError("invalid-argument", "Reversal reason is required.");
+    const payoutChannel = (await db.ref(`/platformPayouts/${payoutId}/channel`).get()).val();
+    return withPlatformPayoutLock(db, payoutChannel, actor, async () => {
     const payout = (await db.ref(`/platformPayouts/${payoutId}`).get()).val();
     if (!payout) throw new HttpsError("not-found", "Payout not found.");
     if (payout.reversed) throw new HttpsError("already-exists", "This payout has already been reversed.");
@@ -16,7 +18,7 @@ exports.reversePlatformPayout = onCall(
     const owing = Financial.money(payout.owing), owingApplied = Financial.money(payout.owingApplied), owingOutstanding = Financial.money(payout.owingOutstanding);
     if (owing > 0.009 && Math.abs(owingOutstanding - owing) > 0.009) throw new HttpsError("failed-precondition", "This payout\u2019s owing was already recovered by a later payout. Reverse that payout first.");
     await assertAccountingPeriodOpen(db,reversalDate,"reversing this platform payout");
-    const approval = await claimManagerApproval(db, data, "reverse_platform_payout", payoutId, null, `reverse_payout_${payoutId}`, null, reversalApprovalFingerprint("reverse_platform_payout",payoutId,{accountingDate:reversalDate,amount:0,reason}));
+    const approval = await platformPayoutAuthority(db, data, actor, "reverse_platform_payout", payoutId, null, `reverse_payout_${payoutId}`, reason, reversalApprovalFingerprint("reverse_platform_payout",payoutId,{accountingDate:reversalDate,amount:0,reason}));
     const defs = (await db.ref("/platformVarAccounts").get()).val() || {};
     const lines = [Financial.line(`asset:platform_receivable:${channel}`, expected, 0, "Restore platform receivable")];
     if (payout.depositMovementId && !payout.depositReversalMovementId) { const depositAccount=accountIdFor((await db.ref("/cfAccounts").get()).val()||{},payout.accountId); lines.push(Financial.line(`asset:platform_clearing:${channel}`,actual,0,"Reverse deposited payout")); lines.push(Financial.line(`asset:cash_account:${depositAccount}`,0,actual,"Reverse deposited payout")); }
@@ -38,5 +40,6 @@ exports.reversePlatformPayout = onCall(
     writes[`operationalAudit/${now}_reverse_payout_${payoutId}`] = {action: "reverse_platform_payout", sourceType: "platformPayout", sourceId: payoutId, channel, amount: actual, orderCount: ids.length, actorUid: actor.uid, actorRole: actor.role, approvalId: approval.id, reason, ts: now, schemaVersion: 1};
     const committed = await commitFinancial(db, `reverse_payout_${payoutId}`, movement, actor, writes);
     return {payoutId, orderCount: ids.length, duplicate: committed.duplicate};
+    });
   },
 );

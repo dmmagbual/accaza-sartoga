@@ -59,13 +59,13 @@ assert.match(payoutUi, /function voidPayoutOrder\(orderId,o\)[\s\S]*total=Math\.
   'Platform order voids must show the original sale date and bind the remaining reversible order amount, not the payout gross display value.');
 assert.match(payoutUi, /saleTs=Number\(o\.completedAt\|\|o\.receivedAt\|\|o\.timestamp\)\|\|Date\.now\(\),postingDate=window\.AccazaDate\.key\(saleTs\)/,
   'Platform order voids must derive the locked posting date from the same authoritative timestamp precedence as the server.');
-assert.match(payoutUi, /if\(!o\)\{alert\('The order details changed[\s\S]*return;\}[\s\S]*if\(!\(amount>0\)\)\{alert\('This order has no remaining amount to void[\s\S]*return;\}[\s\S]*managerApproval\('void'/,
+assert.match(payoutUi, /if\(!o\)\{alert\('The order details changed[\s\S]*return;\}[\s\S]*if\(!\(amount>0\)\)\{alert\('This order has no remaining amount to void[\s\S]*return;\}[\s\S]*payoutApproval\('void'/,
   'Platform order voids must fail closed before approval when the loaded order is missing or has no reversible balance.');
-assert.match(payoutUi, /managerApproval\('void',orderId,amount,v\.reason,\{change:change\}\)[\s\S]*processOrderAdjustment\(\{action:'void',orderId:orderId,accountingDate:v\.accountingDate/,
+assert.match(payoutUi, /(?:manager|payout)Approval\('void',orderId,amount,v\.reason,\{change:change\}\)[\s\S]*processOrderAdjustment\(\{action:'void',orderId:orderId,accountingDate:v\.accountingDate/,
   'Platform order void approval and execution must submit the same posting date, amount and reason.');
 assert.match(payoutUi, /voidPayoutOrder\(id,entry&&entry\.o\)/,
   'Platform order voids must pass the authoritative loaded order snapshot into the approval dialog.');
-assert.doesNotMatch(payoutUi, /managerApproval\('void',orderId,Number\(gross\)/,
+assert.doesNotMatch(payoutUi, /(?:manager|payout)Approval\('void',orderId,Number\(gross\)/,
   'Platform order voids must not approve against a gross display value that can differ from the remaining reversible order amount.');
 assert.match(payoutServer, /reversalDate=financeDate\(data\.accountingDate\)/,
   'The payout-reversal server must require and validate the selected date.');

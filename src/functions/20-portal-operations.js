@@ -348,6 +348,26 @@ async function claimManagerApproval(db, data, action, sourceId, amount, operatio
   if (!claimed.committed) throw new HttpsError("failed-precondition", "Privileged approval was changed or used before this action completed. Request a new approval.");
   return {id: approvalId, record: initial, usedWrites: {[`financialApprovals/${approvalId}/usedAt`]: now, [`financialApprovals/${approvalId}/usedBy`]: operationKey}};
 }
+// Platform Payouts work needs no second person (Danilo, 30 Dec 2026): giving an account the
+// Platform Payouts tick is the approval. The tick is read again here on every action, so removing it
+// takes effect at once. The action still leaves a used record in /financialApprovals naming who did
+// it, because the order archive guard, the ledger and the audit trail link to that record. An
+// approval sent by an older page, or by an account without the tick, is checked as before.
+async function platformPayoutAuthority(db, data, actor, action, sourceId, amount, operationKey, reason, expectedChangeHash) {
+  const granted = ["superadmin", "admin", "manager"].includes(actor.role) || (await db.ref(`/adminPerms/${actor.uid}/payouts`).get()).val() === true;
+  if (!granted || (data && data.approvalId)) return claimManagerApproval(db, data, action, sourceId, amount, operationKey, null, expectedChangeHash);
+  const now = Date.now(), id = `approval_${crypto.randomBytes(12).toString("hex")}`;
+  const record = {action, sourceId: String(sourceId), amount: amount == null ? null : Financial.money(amount), reason: financeText(reason, 300), basis: "platform_payouts_access", requestedBy: actor.uid, approvedBy: actor.uid, approvedEmail: financeText(actor.email || actor.name, 160), approvedName: actor.name || "", approvedRole: actor.role, approvedAt: now, expiresAt: now, changeHash: expectedChangeHash || null, claimKey: operationKey, usedAt: now, usedBy: operationKey, schemaVersion: 1};
+  // One path per field, so a caller can add its own field to the same record in the same write.
+  return {id, record, usedWrites: Object.fromEntries(Object.entries(record).filter(([, value]) => value != null).map(([key, value]) => [`financialApprovals/${id}/${key}`, value]))};
+}
+// One payout action at a time per platform. Settling, reversing, correcting, re-keying and voiding all
+// read the same orders before they write, so two at once could settle or re-key one order twice.
+// A second action is refused and can be repeated; nothing waits. A lock left by a crash expires.
+function withPlatformPayoutLock(db, channel, actor, work) {
+  const key = String(channel || "").toLowerCase(), channels = PLATFORM_CHANNELS.includes(key) ? [key] : PLATFORM_CHANNELS;
+  return channels.reduceRight((next, name) => () => withPaymentDecisionLock(db, `platform_payouts_${name}`, actor, next, "Another payout action for this platform is still being saved. Nothing was changed. Wait a moment, reload and try again."), work)();
+}
 function reversalApprovalFingerprint(action, sourceId, change) {
   const row = change || {};
   return crypto.createHash("sha256").update(JSON.stringify(["reversal-date:v1", financeText(action, 60), financeText(sourceId, 160), financeText(row.accountingDate, 10), Financial.money(row.amount).toFixed(2), financeText(row.reason, 500)])).digest("hex");

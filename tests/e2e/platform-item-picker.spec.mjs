@@ -85,6 +85,16 @@ test('a foodpanda order shows its taxes; a slow or refused number check never lo
   await expect(form.locator('#afdTitle')).toHaveText('Record FP-o7km-49a7');expect(await picker.locator('.pip-box').evaluate(n=>n.inert)).toBe(false);await expect(form.locator('#afd_commission')).toHaveValue('300');
 });
 
+test('an account with only the Platform Payouts tick is never asked for a manager',async({page})=>{
+  page.on('dialog',d=>new Promise(done=>setTimeout(done,350)).then(()=>d.accept()));
+  await open(page);await page.evaluate(()=>{window.__accazaAuthz={uid:'louize',role:'staff',isPrivileged:false};});
+  await page.locator('#poReKey').click();const picker=page.locator('#platformItemPicker'),form=page.locator('#accazaFormDialog');
+  await picker.locator('[data-pip-item="cookie"]').click();await picker.locator('[data-pip-add]').click();
+  await picker.locator('[data-pip-ref]').fill('9');await picker.locator('[data-pip-date]').fill('2026-12-26');await picker.locator('[data-pip-done]').click();
+  await form.locator('[data-afd-submit]').click();await expect(picker).toHaveCount(0);
+  expect(await page.evaluate(()=>window.calls.map(c=>c[0]))).toEqual(['rekey']);
+});
+
 test('a missed item is added to its order; a failed try keeps the entries and the same request',async({page})=>{
   const said=[];page.on('dialog',async d=>{await new Promise(done=>setTimeout(done,350));said.push(d.message());await d.accept();});
   await open(page,{fail:'Connection lost'});

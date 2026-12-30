@@ -456,6 +456,9 @@ function refreshPayoutPeriod(){
   });
 }
 window.reloadUnsettledPlatformOrders=function(btn){if(!btn||btn.disabled)return;var old=btn.textContent;btn.disabled=true;btn.textContent='Reloading…';refreshPayoutPeriod().finally(function(){btn.disabled=false;btn.textContent=old;btn.focus();});};
+// The Platform Payouts tick is the permission (30 Dec 2026): nobody is asked for a manager sign-in on
+// this page, and the server checks the tick on every action. Managers keep their silent approval.
+function payoutApproval(action,sourceId,amount,reason,options){var z=window.__accazaAuthz;return z&&z.isPrivileged?A().managerApproval(action,sourceId,amount,reason,options):Promise.resolve({approvalId:null});}
 // Platform rates for a re-key: live POS Settings when this page already holds them, else one small
 // read of posSettings/channels (bounded: two channel rows). A failed read falls back to the default
 // rates; the server reads them again. The read is cached for the page and capped at 1.5 s, so an
@@ -508,7 +511,7 @@ function reKeyMissedOrderWithSettings(ch,chLbl,settings){
         {name:'reference',label:'Reference / reason (audit trail)',type:'text',required:true,maxLength:200,value:'Missed '+chLbl+' order — late entry'}
       ]
     },function(v){
-      return a.managerApproval('rekey_platform_order',keyed.platformRef,total,v.reference).then(function(ap){
+      return payoutApproval('rekey_platform_order',keyed.platformRef,total,v.reference).then(function(ap){
         return a.recordPlatformCatchup({channel:ch,platformRef:keyed.platformRef,date:keyed.date,gross:total,commission:Number(v.commission),commissionRate:rate,discounts:keyed.discounts,reference:v.reference,orderLines:lines,approvalId:ap.approvalId});
       }).then(function(r){return (r&&r.data)||r||{};});
     });
@@ -528,11 +531,11 @@ function voidPayoutOrder(orderId,o){
   window.AccazaFormDialog.run({
     title:'Void order '+orderId,
     subtitle:'Reverses this order’s revenue and platform receivable and removes it from the open list. Use for duplicates or mistaken entries. The voided record is kept for audit.',
-    submitLabel:'Request approval & void',
+    submitLabel:'Void order',
     busyLabel:'Voiding…',
     fields:[{name:'accountingDate',label:'Posting date (original sale date)',type:'date',required:true,min:postingDate,max:postingDate,value:postingDate,help:'A void always posts on the sale date so Finance Books and Admin net sales agree.'},{name:'reason',label:'Void reason',type:'textarea',required:true,maxLength:300,placeholder:'e.g. Duplicate of GF-855'},{name:'confirmed',label:'I confirm this order should be voided',type:'checkbox',required:true}]
   },function(v){
-    var change={accountingDate:v.accountingDate,amount:amount,reason:v.reason};return a.managerApproval('void',orderId,amount,v.reason,{change:change}).then(function(ap){
+    var change={accountingDate:v.accountingDate,amount:amount,reason:v.reason};return payoutApproval('void',orderId,amount,v.reason,{change:change}).then(function(ap){
       return a.processOrderAdjustment({action:'void',orderId:orderId,accountingDate:v.accountingDate,reason:v.reason,approvalId:ap.approvalId});
     });
   }).then(function(){if(ordersMap[orderId])ordersMap[orderId].voided=true;if(archMap[orderId])archMap[orderId].voided=true;if(poQueue.live[orderId])poQueue.live[orderId].voided=true;if(poQueue.archived[orderId])poQueue.archived[orderId].voided=true;refreshPayoutPeriod();alert('Order '+orderId+' voided. It no longer appears in the open payout list.');}).catch(function(e){var m=String((e&&e.message)||(e&&e.code)||e);if(m.indexOf('cancelled')<0)alert('Could not void the order: '+m);});
@@ -544,11 +547,11 @@ function reversePayout(payoutId,chLbl){
   window.AccazaFormDialog.run({
     title:'Reverse settled '+chLbl+' payout',
     subtitle:'Unwinds this settlement: its orders go back to unsettled and the ledger posting is reversed, so you can re-settle correctly. The payout record is kept and marked reversed.',
-    submitLabel:'Request approval & reverse',
+    submitLabel:'Reverse payout',
     busyLabel:'Reversing…',
     fields:[{name:'accountingDate',label:'Posting date',type:'date',required:true,max:window.AccazaDate.key(),value:window.AccazaDate.key()},{name:'reason',label:'Reversal reason',type:'textarea',required:true,maxLength:300,placeholder:'e.g. Wrong actual amount / orders included by mistake'},{name:'confirmed',label:'I understand the orders return to unsettled and the posting is reversed',type:'checkbox',required:true}]
   },function(v){
-    var change={accountingDate:v.accountingDate,amount:0,reason:v.reason};return a.managerApproval('reverse_platform_payout',payoutId,null,v.reason,{change:change}).then(function(ap){
+    var change={accountingDate:v.accountingDate,amount:0,reason:v.reason};return payoutApproval('reverse_platform_payout',payoutId,null,v.reason,{change:change}).then(function(ap){
       return a.reversePlatformPayout({payoutId:payoutId,accountingDate:v.accountingDate,reason:v.reason,approvalId:ap.approvalId});
     }).then(function(r){return (r&&r.data)||r||{};});
   }).then(function(d){refreshPayoutPeriod();alert('Payout reversed. '+((d&&d.orderCount)||0)+' order(s) returned to unsettled and can be re-settled.');}).catch(function(e){var m=String((e&&e.message)||(e&&e.code)||e);if(m.indexOf('cancelled')<0)alert('Could not reverse the payout: '+m);});
@@ -560,7 +563,7 @@ function correctPlatformPresettlement(ch,chLbl,platformRef,entries){
   choose.then(function(v){return a.correctPlatformPresettlement({action:'lookup',channel:ch,platformRef:v.platformRef}).then(function(r){return(r&&r.data)||r||{};});})
   .then(function(found){
     if((found.settlementStatus||'unsettled')==='settled')throw new Error('This order is already settled. Reverse the payout before correcting it.');
-    return window.AccazaFormDialog.run({title:'Correct '+found.platformRef+' before settlement',subtitle:'Current gross '+peso(found.gross)+'. Correct the platform reference and verified statement figures. Amount changes update Finance Books; reference-only changes are audit-only. Items, COGS, and inventory do not change.',submitLabel:'Approve & correct',busyLabel:'Posting correction…',fields:[
+    return window.AccazaFormDialog.run({title:'Correct '+found.platformRef+' before settlement',subtitle:'Current gross '+peso(found.gross)+'. Correct the platform reference and verified statement figures. Amount changes update Finance Books; reference-only changes are audit-only. Items, COGS, and inventory do not change.',submitLabel:'Save correction',busyLabel:'Posting correction…',fields:[
       {name:'newPlatformRef',label:'Correct '+chLbl+' order reference',type:'text',required:true,maxLength:60,value:found.platformRef},
       {name:'gross',label:'Verified gross order value (₱)',type:'number',required:true,min:0.01,value:found.gross},
       {name:'commission',label:'Verified commission (₱)',type:'number',required:true,min:0,value:found.commission,validate:function(v,vals){return Number(v)>Number(vals.gross||0)+0.009?'Commission cannot exceed verified gross.':'';}},
@@ -572,7 +575,7 @@ function correctPlatformPresettlement(ch,chLbl,platformRef,entries){
       {name:'confirmed',label:'Items and quantities are correct; inventory must remain unchanged',type:'checkbox',required:true}
     ]},function(v){
       var correctedNet=Number(v.gross)-Number(v.commission)-Number(v.merchantPromo)-Number(v.deliveryFeeDiscount)-Number(v.adsMarketing)-Number(v.marketingFee)-Number(found.wht||0)-Number(found.vat||0),difference=Math.round(Math.abs(Number(found.net)-correctedNet)*100)/100;
-      return a.managerApproval('correct_platform_presettlement',found.orderId,difference,v.reason).then(function(ap){return a.correctPlatformPresettlement({action:'correct',channel:ch,platformRef:found.platformRef,newPlatformRef:v.newPlatformRef,gross:Number(v.gross),commission:Number(v.commission),merchantPromo:Number(v.merchantPromo),deliveryFeeDiscount:Number(v.deliveryFeeDiscount),adsMarketing:Number(v.adsMarketing),marketingFee:Number(v.marketingFee),reason:v.reason,approvalId:ap.approvalId});}).then(function(r){return(r&&r.data)||r||{};});
+      return payoutApproval('correct_platform_presettlement',found.orderId,difference,v.reason).then(function(ap){return a.correctPlatformPresettlement({action:'correct',channel:ch,platformRef:found.platformRef,newPlatformRef:v.newPlatformRef,gross:Number(v.gross),commission:Number(v.commission),merchantPromo:Number(v.merchantPromo),deliveryFeeDiscount:Number(v.deliveryFeeDiscount),adsMarketing:Number(v.adsMarketing),marketingFee:Number(v.marketingFee),reason:v.reason,approvalId:ap.approvalId});}).then(function(r){return(r&&r.data)||r||{};});
     });
   }).then(function(d){refreshPayoutPeriod();alert('Corrected '+d.previousPlatformRef+' to '+d.platformRef+' with gross '+peso(d.gross)+'. Net receivable is now '+peso(d.net)+'. '+(d.financialPosted?'Finance Books received the balanced amount correction. ':'The reference-only change required no journal entry. ')+'Sales History and the audit trail were updated; inventory was unchanged.');})
   .catch(function(e){var m=String((e&&e.message)||(e&&e.code)||e);if(m.indexOf('cancelled')<0)alert('Could not apply pre-settlement correction: '+m);});
@@ -587,13 +590,13 @@ function addMissedItem(ch,chLbl,platformRef,entries){
     if(!found.hasStructuredItems)throw new Error('This order has no recorded items, so an item cannot be added to it.');
     var base=Number(found.gross)-(ch==='grabfood'?Number(found.merchantPromo||0):0),rate=base>0?Math.min(1,Number(found.commission||0)/base):0,share=function(x,added){return Number(found.gross)>0?Math.round(Number(x||0)*added/Number(found.gross)*100)/100:0;};
     return openPlatformItemPicker({a:a,esc:esc,peso:peso,channel:ch,label:chLbl,title:'Add missed item to '+found.platformRef,subtitle:'Pick only what was left off. The recorded order is '+peso(found.gross)+'.',submitLabel:'Continue',onSubmit:function(lines,total){
-      return window.AccazaFormDialog.run({title:'Add missed item to '+found.platformRef,subtitle:'Recorded gross '+peso(found.gross)+' + '+peso(total)+' = '+peso(Number(found.gross)+total)+'. The new total must match '+chLbl+'. The order keeps its number and shift.',submitLabel:'Approve & add',busyLabel:'Posting sale, stock and cost…',fields:[
+      return window.AccazaFormDialog.run({title:'Add missed item to '+found.platformRef,subtitle:'Recorded gross '+peso(found.gross)+' + '+peso(total)+' = '+peso(Number(found.gross)+total)+'. The new total must match '+chLbl+'. The order keeps its number and shift.',submitLabel:'Add item',busyLabel:'Posting sale, stock and cost…',fields:[
         {name:'commission',label:'Commission on the added items (₱)',type:'number',required:true,min:0,step:'0.01',value:Math.round(total*rate*100)/100,help:'Filled in at this order\'s own rate.',validate:function(v){return Number(v)>total+0.009?'Commission cannot exceed the price of the items.':'';}},
         {name:'reason',label:'Reason',type:'text',required:true,maxLength:300,value:'Item missed by the cashier'},
         {name:'included',label:'The recorded gross already includes these items',type:'checkbox',help:'Tick only if the amount was corrected earlier. The sale stays the same; only stock and cost post.'}
       ]},function(v){
         var commission=Number(v.commission),cents=function(n){return Math.round(n*100)/100;},net=v.included?0:cents(total-commission-share(found.wht,total)-share(found.vat,total));
-        return a.managerApproval('correct_platform_presettlement',found.orderId,net,v.reason).then(function(ap){return a.correctPlatformPresettlement({action:'add_items',requestId:requestId,channel:ch,platformRef:found.platformRef,lineItems:lines,commission:commission,amountAlreadyIncluded:!!v.included,reason:v.reason,approvalId:ap.approvalId});}).then(unwrap);
+        return payoutApproval('correct_platform_presettlement',found.orderId,net,v.reason).then(function(ap){return a.correctPlatformPresettlement({action:'add_items',requestId:requestId,channel:ch,platformRef:found.platformRef,lineItems:lines,commission:commission,amountAlreadyIncluded:!!v.included,reason:v.reason,approvalId:ap.approvalId});}).then(unwrap);
       });
     }});
   }).then(function(d){
@@ -758,7 +761,7 @@ function renderPayouts(){
       busyLabel:'Settling…',
       fields:[{name:'payoutDate',label:'Payout date',type:'date',required:true},{name:'platformStatementReference',label:'Platform statement / settlement ID',type:'text',maxLength:120,placeholder:'Optional Grab or FoodPanda settlement ID'}].concat(actual>0?[{name:'destinationAccountId',label:'Deposited directly to',type:'select',required:true,value:defaultDestination,options:[{value:'',label:'— select receiving account —'}].concat(destinations.map(function(x){return{value:x.id,label:(x.name||x.id)+' · '+(x.type||'cash account')};})),help:ch==='grabfood'?'Select Union Bank unless the Grab statement shows a different receiving account.':(defaultDestination?'Select the dedicated FoodPanda GCash account.':'The FoodPanda GCash Wallet (Books 1021) has no Cash Flow account yet. Open Finance Books once to create it, then reopen this payout.')},{name:'depositReference',label:'Bank transaction / payout reference',type:'text',required:true,maxLength:120,placeholder:'Enter the reference shown in the receiving account'}]:[])
     },function(v){
-      var approvalChange={channel:ch,periodStart:(poFrom||''),periodEnd:(poTo||''),actualPayout:actual,allocations:allocs,loanRepayment:loanRepayment,orderIds:selected.map(function(e){return e.o.id||e.key;}),payoutDate:v.payoutDate,platformStatementReference:v.platformStatementReference||'',destinationAccountId:v.destinationAccountId||'',depositReference:v.depositReference||''};return a2.managerApproval('settle_platform_payout',pid,actual,'Settle '+chLbl+' payout',{change:approvalChange}).then(function(ap){
+      var approvalChange={channel:ch,periodStart:(poFrom||''),periodEnd:(poTo||''),actualPayout:actual,allocations:allocs,loanRepayment:loanRepayment,orderIds:selected.map(function(e){return e.o.id||e.key;}),payoutDate:v.payoutDate,platformStatementReference:v.platformStatementReference||'',destinationAccountId:v.destinationAccountId||'',depositReference:v.depositReference||''};return payoutApproval('settle_platform_payout',pid,actual,'Settle '+chLbl+' payout',{change:approvalChange}).then(function(ap){
         return a2.settlePlatformPayout({payoutId:pid,channel:ch,periodStart:(poFrom||''),periodEnd:(poTo||''),actualPayout:actual,allocations:allocs,loanRepayment:loanRepayment,orderIds:selected.map(function(e){return e.o.id||e.key;}),payoutDate:v.payoutDate,platformStatementReference:v.platformStatementReference||'',depositReference:v.depositReference||'',destinationAccountId:v.destinationAccountId||'',approvalId:ap.approvalId});
       }).then(function(r){return (r&&r.data)||r||{};});
     }).then(function(d){

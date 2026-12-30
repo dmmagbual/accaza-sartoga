@@ -29,7 +29,7 @@ const actionBlock=functionsSource.slice(setStart,setEnd);
 
 for(const action of expected){
   if(!actionBlock.includes(`"${action}"`))fail(`Server does not allow approval action: ${action}`);
-  if(!clientSource.includes(`managerApproval('${action}'`)&&!clientSource.includes(`requestManagerApproval('${action}'`)&&!clientSource.includes(`action:"${action}"`))fail(`No interface uses approval action: ${action}`);
+  if(!clientSource.includes(`managerApproval('${action}'`)&&!analyticsSource.includes(`payoutApproval('${action}'`)&&!clientSource.includes(`requestManagerApproval('${action}'`)&&!clientSource.includes(`action:"${action}"`))fail(`No interface uses approval action: ${action}`);
 }
 const declared=[...actionBlock.matchAll(/"([a-z_]+)"/g)].map(match=>match[1]);
 const extras=declared.filter(action=>!expected.includes(action));
