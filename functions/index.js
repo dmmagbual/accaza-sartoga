@@ -12784,7 +12784,13 @@ async function postInventoryMovementToBooks(db, movement, item, actor, context) 
   await commitFinancial(db, `invmove_${String(movement.id || "")}`, mv, actor || {uid: "server", role: "server"});
 }
 function originalUsageAccount(context){const original=context&&context.originalFinancial,line=original&&Array.isArray(original.lines)&&original.lines.find((row)=>/^coa:(5900|60\d{2})$/.test(String(row.account||"")));return line?String(line.account).slice(4):"";}
-async function applyInventoryMovement(db, raw, actor) {
+function openingCostMissing(item, itemId) {
+  return new HttpsError("failed-precondition", `${String(item.name || itemId)} has positive opening stock without a unit cost. Restate its invoice-backed opening cost before posting inventory usage or adjustments.`);
+}
+// Every check an entry must pass BEFORE stock moves. Kept apart from the posting step so an entry of
+// several lines is checked as a whole first (31 Dec 2026): a refused line used to leave the lines
+// before it deducted, while the screen said that stock was not changed.
+async function prepareInventoryMovement(db, raw) {
   raw = raw || {};
   const itemId = inventoryKey(raw.itemId, "Inventory item");
   const movementId = inventoryKey(raw.movementId, "Movement ID");
@@ -12845,6 +12851,13 @@ async function applyInventoryMovement(db, raw, actor) {
     inventoryAdjustmentOffset(type, {offsetAccount: String(raw.offsetAccount || "").slice(0, 4), adjustmentNature: String(raw.adjustmentNature || "").slice(0, 80), note: String(raw.note || "").slice(0, 500)});
     await assertAccountingPeriodOpen(db, Number(raw.occurredAt || now), `recording this ${type.replace(/_/g, " ")}`);
   }
+  // A legacy item with stock but no cost and no ledger is refused below as well; read only in that rare case.
+  if (type !== "purchase" && qty6(item.stock) > 0 && !(qty6(item.cost) > 0) && !(await db.ref(`/inventoryAccounting/${itemId}`).get()).exists()) throw openingCostMissing(item, itemId);
+  return {raw, itemId, movementId, type, qty, requestedCost, setCost, costCorrectionValue, costCorrectionLineQty, item, postingContext, now};
+}
+
+async function applyInventoryMovement(db, movementInput, actor, prepared) {
+  const {raw, itemId, movementId, type, qty, requestedCost, setCost, costCorrectionValue, costCorrectionLineQty, item, postingContext, now} = prepared || await prepareInventoryMovement(db, movementInput);
   let duplicate = false, insufficient = false, insufficientValue = false, nothingToRevalue = false, negativeCost = false;
   const accountingRef = db.ref(`/inventoryAccounting/${itemId}`);
   const projectedSnap = await db.ref(`/inventoryMovements/${movementId}`).get();
@@ -12857,7 +12870,7 @@ async function applyInventoryMovement(db, raw, actor) {
     await repairInventoryProjections(db, itemId, existingAccounting, item);
     return {movement: projected, duplicate: true};
   }
-  if (!existingAccounting && qty6(item.stock) > 0 && !(qty6(item.cost) > 0) && type !== "purchase") throw new HttpsError("failed-precondition", `${String(item.name || itemId)} has positive opening stock without a unit cost. Restate its invoice-backed opening cost before posting inventory usage or adjustments.`);
+  if (!existingAccounting && qty6(item.stock) > 0 && !(qty6(item.cost) > 0) && type !== "purchase") throw openingCostMissing(item, itemId);
   // RTDB transactions may invoke the updater once with an empty local cache
   // before the server value arrives.  A purchase reversal must not seed that
   // pass from the legacy inventory projection because its stock can be stale.
@@ -13039,8 +13052,17 @@ exports.postInventoryMovements = onCall(
       const denied = movements.some((movement) => !movementPermissions(String(movement && movement.type || "")).some((key) => granted[key] === true));
       if (denied) throw new HttpsError("permission-denied", "This account cannot post one or more inventory movement types.");
     }
+    // Nothing is posted until every line passes. The marker tells the screen that stock is untouched;
+    // without it (a lost connection, a fault while posting) part of the entry may already be recorded.
+    let prepared;
+    try {
+      prepared = await Promise.all(movements.map((movement) => prepareInventoryMovement(db, movement)));
+    } catch (error) {
+      if (error instanceof HttpsError) throw new HttpsError(error.code, error.message, {stockUnchanged: true});
+      throw error;
+    }
     const results = [];
-    for (const movement of movements) results.push(await applyInventoryMovement(db, movement, actor));
+    for (let index = 0; index < movements.length; index += 1) results.push(await applyInventoryMovement(db, movements[index], actor, prepared[index]));
     logger.info("Inventory movements posted", {uid: actor.uid, count: results.length, duplicates: results.filter((x) => x.duplicate).length});
     return {count: results.length, duplicates: results.filter((x) => x.duplicate).length, movements: results.map((x) => x.movement && x.movement.id)};
   },
@@ -13102,11 +13124,15 @@ function buildOrderInventoryPlan(costing, inv, ps, capturedAt) {
 // A missing or broken recipe never refuses the sale (24 Sep 2026): that line is excluded from
 // stock and cost and flagged in /uncostedSales for a manager to resolve.
 async function calculateOrderInventoryPlan(db,order,capturedAt=Date.now(),orderId="") {
-  return withCostingCatalog(db,(catalog,maps,ps)=>{
+  const plan=await withCostingCatalog(db,(catalog,maps,ps)=>{
     const costing=UncostedSales.costOrderTolerant(Object.assign({},catalog,{lineItems:order.lineItems||[]}));
-    if(costing.uncosted.length)logger.warn("Sale lines without a usable recipe",{orderId,lines:costing.uncosted.map(row=>`${row.itemKey}:${row.reason}`)});
     return buildOrderInventoryPlan(costing,maps.inventory,ps,capturedAt);
   });
+  // Logged from the finished plan only. The costing step runs again each time a record it needs has
+  // been read (functions/lib/tracked-read.js); logging inside it reported about three false "no
+  // usable recipe" warnings on every sale (31 Dec 2026).
+  if((plan.uncostedLines||[]).length)logger.warn("Sale lines without a usable recipe",{orderId:orderId||String(order.id||""),lines:plan.uncostedLines.map(row=>`${row.itemKey}:${row.reason}`)});
+  return plan;
 }
 // The costing context for sale-time costing and for later cost corrections of uncosted lines.
 async function withCostingCatalog(db,compute){

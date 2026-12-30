@@ -65,7 +65,7 @@
         +'<div><span class="pz-lbl">Cost</span><div style="display:flex;gap:0.25rem;"><select class="pz-in" data-pf="costMode" data-pi="'+i+'" style="width:84px;font-size:0.72rem;"><option value="unit"'+(ln.costMode!=='total'?' selected':'')+'>₱/unit</option><option value="total"'+(ln.costMode==='total'?' selected':'')+'>total ₱</option></select>'+costInput+'</div></div>'
         +(directLine?'':'<div><span class="pz-lbl">Expiry (opt.)</span><input class="pz-in" type="date" data-pf="expiry" data-pi="'+i+'" value="'+esc(ln.expiry||'')+'" style="width:140px;"/></div>') /* Lot # field removed 23 Oct 2026 (Danilo); batches keep lot:"" */
       +'</div>'
-      +'<div class="purchase-line-preview" data-pprev="'+i+'">'+prev+'</div>'
+      +'<div class="purchase-line-preview" data-pprev="'+i+'"'+(purchaseCostChange(ln,c)?' style="color:#a8321e;"':'')+'>'+prev+'</div>'
       +'</div>';
   }).join('');
   var inputVat=Math.max(0,Math.round((Number(P.inputVat)||0)*100)/100),invTotalGross=Math.round((invTotal+inputVat)*100)/100;

@@ -69,7 +69,10 @@ function F(){if(!window.AccazaFormDialog)throw new Error('Form service unavailab
 function Costing(){if(!window.AccazaCosting)throw new Error('The shared costing engine did not load. Refresh the portal and try again.');return window.AccazaCosting;}
 function costingContext(extra){return Object.assign({inventory:inventoryMap,recipes:recipesMap,menuItems:(A()&&A().menuItemsMap)||{},sharedBaseIngredients:(window.__posSettings&&window.__posSettings.sharedBaseIngredients)||{},optionCosts:optCostStore(),optionRecipes:optRecipesMap,optionGroups:(A()&&A().optionGroupsMap)||{},packagingRules:packagingRulesMap,packagingAssignments:(window.__posSettings&&window.__posSettings.packagingAssignments)||{}},extra||{});}
 function movementId(prefix,source,item){return (String(prefix)+'_'+String(source)+'_'+String(item)).replace(/[^A-Za-z0-9_-]/g,'_').slice(0,160);}
-function postMovements(rows){var a=A();if(!a||!a.postInventoryMovements)return Promise.reject(new Error('Inventory movement service is not available. Refresh the portal.'));rows=(rows||[]).filter(function(x){return x&&x.itemId;});var chunks=[];while(rows.length)chunks.push(rows.splice(0,100));var out={count:0,duplicates:0,movements:[]};return chunks.reduce(function(p,chunk){return p.then(function(){return a.postInventoryMovements(chunk);}).then(function(r){r=r&&r.data?r.data:r||{};out.count+=Number(r.count)||0;out.duplicates+=Number(r.duplicates)||0;out.movements=out.movements.concat(r.movements||[]);});},Promise.resolve()).then(function(){return out;});}
+function postMovements(rows){var a=A();if(!a||!a.postInventoryMovements)return Promise.reject(new Error('Inventory movement service is not available. Refresh the portal.'));rows=(rows||[]).filter(function(x){return x&&x.itemId;});var chunks=[];while(rows.length)chunks.push(rows.splice(0,100));var out={count:0,duplicates:0,movements:[]},done=0;return chunks.reduce(function(p,chunk){return p.then(function(){return a.postInventoryMovements(chunk);}).then(function(r){done++;r=r&&r.data?r.data:r||{};out.count+=Number(r.count)||0;out.duplicates+=Number(r.duplicates)||0;out.movements=out.movements.concat(r.movements||[]);});},Promise.resolve()).then(function(){return out;}).catch(function(e){if(e&&!done&&e.details&&e.details.stockUnchanged)e.stockUnchanged=true;throw e;});}
+/* True only when the server checked the entry and refused it before any stock moved. On any other failure
+   (lost connection, a fault while posting) part of it may be recorded, so the screen must not say otherwise. */
+function stockUntouched(e){return !!(e&&e.stockUnchanged);}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function peso(n){n=Number(n)||0;return '₱'+n.toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});}
 function num(n){n=Number(n)||0;return (Math.round(n*1000)/1000).toLocaleString('en-PH');}
@@ -155,7 +158,6 @@ function inventoryGroupLabel(item){var g=inventoryGroupFor(item);return g?g.code
 function inventoryGroupOptions(selected){return INVENTORY_GROUPS.map(function(g){return '<option value="'+g.code+'"'+(String(selected||'')===g.code?' selected':'')+'>'+g.code+' \u00b7 '+g.name+(g.supply?' (overhead supply)':'')+'</option>';}).join('');}
 var ITEM_INVENTORY_ACCOUNTS=INVENTORY_GROUPS.map(function(g){return [g.inventoryAccount,g.code+' \u00b7 '+g.name];});
 var ITEM_COST_ACCOUNTS=[['5000','COGS — Coffee & Beans'],['5010','COGS — Milk & Dairy'],['5020','COGS — Syrups & Flavors'],['5030','COGS — Food & Pastries'],['5040','COGS — Cups & Packaging'],['6070','Expense — Cleaning & Operating Supplies'],['6075','Expense — Office & Administrative Supplies']];
-function itemAccountOptions(selected,kind){var rows=kind==='inventory'?ITEM_INVENTORY_ACCOUNTS:ITEM_COST_ACCOUNTS;return '<option value="">— Unmapped —</option>'+rows.map(function(p){return '<option value="'+p[0]+'"'+(selected===p[0]?' selected':'')+'>'+p[0]+' · '+esc((kind==='inventory'?'Inventory — ':'')+p[1])+'</option>';}).join('');}
 function invItemAccounts(i){return{inventoryAccount:String(i&&i.inventoryAccount||''),costAccount:String(i&&(i.costAccount||i.cogsAccount)||'')};}
 function catType(cat){var m=(window.__posSettings&&window.__posSettings.catType)||{};return m[cat]||'';}
 /* per-size base quantity, with legacy (qty × sizeMult) fallback */
@@ -647,53 +649,9 @@ function openSkuManager(id,onUse){
   function skErr(e){alert('Could not save: '+((e&&e.code)||e)+'.\n\nIf PERMISSION_DENIED — log in with your admin email and publish the rules (inventorySku node).');}
   load();
 }
-/* ══════════ INVENTORY ARCHITECTURE v2 — Phase 2: Expiry / batch dashboard ══════════
-   Batches are tracked for EXPIRY + brand audit only; the WAC pool (inventory.stock) stays
-   authoritative for cost/deduction. Remaining per lot is DERIVED from current stock, consumed
-   first-expiry-first-out (FEFO) — always consistent with the pool, no stored depletion to drift. */
-function batchExpiryStatus(expiry,today){ if(!expiry)return {k:'none',lbl:'no expiry',col:'var(--tl)'}; if(expiry<today)return {k:'exp',lbl:'EXPIRED',col:'#c0392b'}; var d=new Date(expiry)-new Date(today); var days=Math.round(d/86400000); if(days<=7)return {k:'soon',lbl:days+'d left',col:'#c98a2b'}; return {k:'ok',lbl:days+'d left',col:'#2a7'}; }
-function deriveBatchRemaining(batches,stock){ /* batches: non-closed lots for ONE item */
-  var order=batches.slice().sort(function(a,b){ var ea=a.expiry||'9999-99-99', eb=b.expiry||'9999-99-99'; if(ea!==eb)return ea<eb?-1:1; return (a.recvDate||'')<(b.recvDate||'')?-1:1; });
-  var R=0; order.forEach(function(b){R+=Number(b.qtyRecv)||0;});
-  var consumed=Math.max(0,R-(Number(stock)||0)); var rem={};
-  order.forEach(function(b){ var q=Number(b.qtyRecv)||0; var take=Math.min(q,consumed); consumed-=take; rem[b.id]=Math.round((q-take)*100000)/100000; });
-  return {rem:rem,untracked:Math.max(0,Math.round(((Number(stock)||0)-R)*100000)/100000)};
-}
+/* Expiry / batch dashboard: the screen lives in assets/js/admin/expiry-batches.mjs and loads on demand. */
 function openExpiryView(){
-  var a=A(); var today=window.AccazaDate.key();
-  var mask=document.createElement('div'); mask.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:1rem;';
-  mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:960px;width:100%;padding:1.2rem;"><div style="font-weight:700;color:var(--bd);">📅 Expiry / batches</div><p class="pz-sub">Loading batches…</p></div>';
-  document.body.appendChild(mask);
-  function close(){ if(mask.parentNode)document.body.removeChild(mask); }
-  function load(){ a.get(a.query(a.ref(a.db,'inventoryBatch'),a.orderByChild('closed'),a.endAt(false))).then(function(s){ draw(s.val()||{}); }).catch(function(e){ mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:520px;width:100%;padding:1.2rem;"><div style="font-weight:700;color:var(--bd);">Could not load</div><p class="pz-sub">'+esc((e&&e.code)||String(e))+'</p><button class="pz-btn sec" id="xpErrX">Close</button></div>'; var b=document.getElementById('xpErrX'); if(b)b.onclick=close; }); }
-  function draw(allB){
-    var byItem={}; Object.keys(allB).forEach(function(k){ var b=Object.assign({id:k},allB[k]); if(b.closed)return; (byItem[b.masterId]=byItem[b.masterId]||[]).push(b); });
-    var flat=[]; var untrackedNotes=[];
-    Object.keys(byItem).forEach(function(mid){ var it=inventoryMap[mid]||{name:'(deleted item)',unit:''}; var d=deriveBatchRemaining(byItem[mid],it.stock); if(d.untracked>0)untrackedNotes.push({name:it.name,unit:it.unit,qty:d.untracked}); byItem[mid].forEach(function(b){ var rem=d.rem[b.id]||0; if(rem<=0)return; flat.push({b:b,it:it,rem:rem,st:batchExpiryStatus(b.expiry,today)}); }); });
-    flat.sort(function(x,y){ var ex=x.b.expiry||'9999-99-99', ey=y.b.expiry||'9999-99-99'; return ex<ey?-1:(ex>ey?1:0); });
-    var nExp=flat.filter(function(r){return r.st.k==='exp';}).length, nSoon=flat.filter(function(r){return r.st.k==='soon';}).length;
-    var rows=flat.map(function(r){ var b=r.b, it=r.it;
-      return '<tr>'
-        +'<td><b>'+esc(it.name||'')+'</b>'+(b.brand?'<div style="font-size:0.7rem;color:var(--tl);">'+esc(b.brand)+'</div>':'')+'</td>'
-        +'<td style="font-size:0.8rem;">'+esc(b.lot||'—')+'</td>'
-        +'<td style="font-size:0.8rem;">'+num(r.rem)+' '+esc(it.unit||b.unit||'')+'</td>'
-        +'<td style="white-space:nowrap;"><input class="pz-in" type="date" data-xpd="'+b.id+'" value="'+esc(b.expiry||'')+'" style="width:140px;"/></td>'
-        +'<td style="font-size:0.8rem;font-weight:600;color:'+r.st.col+';">'+r.st.lbl+'</td>'
-        +'<td style="white-space:nowrap;"><button class="pz-btn sec" data-xpsave="'+b.id+'" style="padding:0.15rem 0.5rem;">Save</button> <button class="pz-btn warn" data-xpdisc="'+b.id+'" data-xpmid="'+esc(b.masterId)+'" data-xprem="'+r.rem+'" style="padding:0.15rem 0.5rem;">Discard</button></td>'
-      +'</tr>';
-    }).join('');
-    mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:960px;width:100%;max-height:90vh;overflow:auto;padding:1.2rem;">'
-      +'<div style="display:flex;justify-content:space-between;align-items:center;"><div style="font-weight:700;color:var(--bd);">📅 Expiry / batches</div><button class="pz-btn sec" id="xpClose" style="padding:0.2rem 0.6rem;">✕</button></div>'
-      +'<p class="pz-sub" style="margin-top:0.3rem;">Lots sorted soonest-expiry first. Remaining is derived from current stock assuming oldest is used first — no separate count to drift. '+(nExp?'<b style="color:#c0392b;">'+nExp+' expired.</b> ':'')+(nSoon?'<b style="color:#c98a2b;">'+nSoon+' expiring ≤7 days.</b>':'')+'</p>'
-      +(untrackedNotes.length?'<div style="background:#fff7e6;border:1px solid #e6c07a;border-radius:6px;padding:0.4rem 0.6rem;margin-bottom:0.5rem;font-size:0.76rem;color:#8a5a00;">Stock not yet tied to a dated batch (received before batch tracking, or via opening balance): '+untrackedNotes.map(function(u){return esc(u.name)+' '+num(u.qty)+' '+esc(u.unit||'');}).join(' · ')+'. Add expiry when you next receive these.</div>':'')
-      +'<div style="overflow-x:auto;"><table class="pz-tbl"><thead><tr><th>Item / brand</th><th>Lot #</th><th>Remaining</th><th>Expiry</th><th>Status</th><th>Actions</th></tr></thead><tbody>'+(rows||'<tr><td colspan="6" style="padding:1rem;color:var(--tl);">No open batches with expiry to track. Batches are created when you receive stock (Purchases or + Stock).</td></tr>')+'</tbody></table></div>'
-      +'<div style="font-size:0.7rem;color:var(--tl);margin-top:0.5rem;">“Discard” posts a wastage adjustment for that lot’s remaining (reduces stock + COGS variance) and closes the lot. Editing expiry only updates the batch record — it doesn’t change stock or cost.</div>'
-      +'</div>';
-    document.getElementById('xpClose').onclick=close;
-    mask.querySelectorAll('[data-xpsave]').forEach(function(btn){ btn.onclick=function(){ var bid=btn.getAttribute('data-xpsave'); var inp=mask.querySelector('[data-xpd="'+bid+'"]'); a.update(a.ref(a.db,'inventoryBatch/'+bid),{expiry:inp?inp.value:'',updatedAt:Date.now()}).then(load).catch(function(e){alert('Could not save expiry: '+((e&&e.code)||e));}); }; });
-    mask.querySelectorAll('[data-xpdisc]').forEach(function(btn){ btn.onclick=function(){ var bid=btn.getAttribute('data-xpdisc'); var mid=btn.getAttribute('data-xpmid'); var rem=Number(btn.getAttribute('data-xprem'))||0; var it=inventoryMap[mid]||{}; if(!confirm('Discard '+num(rem)+' '+(it.unit||'')+' of '+(it.name||'this item')+' as wastage? This reduces stock and posts a COGS variance.'))return; a.update(a.ref(a.db,'inventoryBatch/'+bid),{closed:true,qtyRemaining:0,closedAt:Date.now(),closedReason:'wastage'}).then(function(){ if(typeof finalizeAdjust==='function')finalizeAdjust(mid,Number(it.stock)||0,-rem,'wastage'); setTimeout(load,300); }).catch(function(e){alert('Could not discard: '+((e&&e.code)||e));}); }; });
-  }
-  load();
+  import('./expiry-batches.mjs?v=811').then(function(m){m.openExpiryView({A:A,esc:esc,num:num,items:function(){return inventoryMap;},finalizeAdjust:finalizeAdjust});}).catch(function(e){alert('Could not open expiry dates. Check the connection and try again: '+((e&&e.message)||e));});
 }
 /* ══════════ INVENTORY ARCHITECTURE v2 — Phase 3: Standard vs Actual costing ══════════
    Standard cost = pricing lens (menu margin, food-cost %). Actual COGS stays weighted-average
@@ -836,7 +794,7 @@ function finalizeRevaluation(id,onHand,newCost,reason,offsetAccount){
   postMovements([{movementId:mid,itemId:id,type:'revaluation',qty:0,unitCost:newCost,setCost:true,offsetAccount:offsetAccount,adjustmentNature:reason,sourceType:'inventory-revaluation',sourceId:revId,note:reason,occurredAt:now}]).then(function(){
     if(window.__posLog)window.__posLog('inv-revalue',i.name,peso(oldCost)+' → '+peso(newCost)+' · '+num(onHand)+' '+(i.unit||'')+' on hand · offset '+offsetAccount+' · '+peso(Math.abs(valueDelta)));
     alert('Restated '+i.name+' to '+peso(newCost)+' per '+(i.unit||'unit')+'.\nFinance offset: '+offsetAccount+' · '+peso(Math.abs(valueDelta))+'.\nCompleted orders are unchanged; future orders consume at the new cost.');
-  }).catch(function(e){alert('Revaluation was NOT applied — the cost is unchanged: '+((e&&e.message)||e)+'\n\nCheck the item cost before retrying.');});
+  }).catch(function(e){alert((stockUntouched(e)?'Revaluation was NOT applied. The cost is unchanged: ':'The revaluation could not be confirmed: ')+((e&&e.message)||e)+'\n\nCheck the item cost before retrying.');});
 }
 function finalizeAdjust(id,before,delta,reason,offsetAccount){
   var i=inventoryMap[id]; if(!i)return;
@@ -851,7 +809,7 @@ function finalizeAdjust(id,before,delta,reason,offsetAccount){
      posted. The adjustment's reason and Finance offset ARE the treatment. */
   if(window.__posLog)window.__posLog('inv-adjust',i.name,(delta>0?'+':'')+num(delta)+' '+(i.unit||'')+' · '+reason+' · offset '+offsetAccount+' · '+peso(Math.abs(varianceValue)));
   alert('Adjusted '+i.name+' to '+num(after)+' '+(i.unit||'')+'.\nFinance offset: '+offsetAccount+' · '+peso(Math.abs(varianceValue))+' ('+reason+').');
-  }).catch(function(e){alert('Adjustment FAILED — stock was not changed: '+((e&&e.message)||e));});
+  }).catch(function(e){var why=(e&&e.message)||e;alert(stockUntouched(e)?'Adjustment was NOT recorded. Stock was not changed: '+why:'The adjustment could not be confirmed: '+why+'\n\nStock may already have changed. Check the quantity of '+i.name+' before trying again.');});
 }
 /* ---------- Recipe Excel export / import ---------- */
 function recipesToAOA(){
@@ -1301,7 +1259,7 @@ function bindPurchaseQuantityCorrection(root){
         +'<div><span class="pz-lbl">Cost</span><div style="display:flex;gap:0.25rem;"><select class="pz-in" data-pf="costMode" data-pi="'+i+'" style="width:84px;font-size:0.72rem;"><option value="unit"'+(ln.costMode!=='total'?' selected':'')+'>₱/unit</option><option value="total"'+(ln.costMode==='total'?' selected':'')+'>total ₱</option></select>'+costInput+'</div></div>'
         +(directLine?'':'<div><span class="pz-lbl">Expiry (opt.)</span><input class="pz-in" type="date" data-pf="expiry" data-pi="'+i+'" value="'+esc(ln.expiry||'')+'" style="width:140px;"/></div>') /* Lot # field removed 23 Oct 2026 (Danilo); batches keep lot:"" */
       +'</div>'
-      +'<div class="purchase-line-preview" data-pprev="'+i+'">'+prev+'</div>'
+      +'<div class="purchase-line-preview" data-pprev="'+i+'"'+(purchaseCostChange(ln,c)?' style="color:#a8321e;"':'')+'>'+prev+'</div>'
       +'</div>';
   }).join('');
   var inputVat=Math.max(0,Math.round((Number(P.inputVat)||0)*100)/100),invTotalGross=Math.round((invTotal+inputVat)*100)/100;
@@ -1396,13 +1354,30 @@ function purchaseLinePreview(ln,c){
   if(!c)return '';
   if(ln.mode==='asset')return 'Fixed asset · '+peso(c.lineTotal)+' · '+num(Number(ln.qty)||0)+' card(s) created after posting';
   if(ln.mode==='expense')return 'Expense · '+peso(c.lineTotal)+(ln.expenseAccount?' · charged to '+ln.expenseAccount:'')+' · no inventory created';
-  return '+'+num(c.stockAdd)+' '+c.stockUnit+' · new avg '+peso(c.newCost)+'/'+c.stockUnit+' · line '+peso(c.lineTotal);
+  var change=purchaseCostChange(ln,c);
+  return (change?'⚠ Check cost: '+purchaseCostChangeText(change)+' · ':'')+'+'+num(c.stockAdd)+' '+c.stockUnit+' · new avg '+peso(c.newCost)+'/'+c.stockUnit+' · line '+peso(c.lineTotal);
 }
+/* Unit cost check (Danilo, 31 Dec 2026): a wrong pack size or unit once booked tissue at 591 times its
+   cost and straws at 6 times. A stock line whose cost per unit is more than 50% above or below the
+   item's current cost shows a warning sign and asks for a reason before posting. It never blocks. */
+function unitCostText(n){return '₱'+(Number(n)||0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:n<1?4:2});}
+function purchaseCostChange(ln,c){
+  if(!c||!c.inv||ln.mode==='new'||!(c.stockAdd>0)||!(c.lineTotal>0)||!(c.oldCost>0))return null;
+  var cost=c.lineTotal/c.stockAdd,ratio=cost/c.oldCost;if(ratio>=0.5&&ratio<=1.5)return null;
+  return {itemId:ln.ing,itemName:c.inv.name||'',unit:c.stockUnit,before:c.oldCost,entered:Math.round(cost*1000000)/1000000,ratio:ratio};
+}
+function purchaseCostChangeText(x){return unitCostText(x.entered)+' per '+(x.unit||'unit')+', current cost '+unitCostText(x.before)+' ('+(x.ratio>=2?num(Math.round(x.ratio*10)/10)+' times higher':Math.round(Math.abs(x.ratio-1)*100)+'% '+(x.ratio>1?'higher':'lower'))+')';}
+function purchaseCostChanges(lines){return lines.map(function(ln){return purchaseCostChange(ln,purchCalc(ln));}).filter(Boolean);}
+function purchaseCostWarning(changes){return '⚠ Check the quantity, unit and amount:\n'+changes.map(function(x){return '• '+x.itemName+': '+purchaseCostChangeText(x);}).join('\n');}
 function purchUpdatePrev(){
   var P=window.__purch; if(!P)return; var tot=0;
-  P.lines.forEach(function(ln,i){var c=purchCalc(ln);if(c)tot+=c.lineTotal;var el=document.querySelector('[data-pprev="'+i+'"]');if(el)el.textContent=purchaseLinePreview(ln,c);});
+  P.lines.forEach(function(ln,i){var c=purchCalc(ln);if(c)tot+=c.lineTotal;var el=document.querySelector('[data-pprev="'+i+'"]');if(el){el.textContent=purchaseLinePreview(ln,c);el.style.color=purchaseCostChange(ln,c)?'#a8321e':'';}});
   var t=document.getElementById('purTotal');if(t)t.textContent=peso(Math.round((tot+Math.max(0,Number(P.inputVat)||0))*100)/100);
 }
+/* A retry must be the same purchase: stock lines post under fixed numbers, so changed lines would move stock
+   that the saved purchase does not show. Once a payment or bill is linked, the settlement must match too. */
+function purchaseLinked(p){return !!(p&&(p.payableId||p.paymentMovementId||p.fundingMovementId));}
+function purchaseContent(p,settled){return JSON.stringify([(Number(p.total)||0).toFixed(2),Object.values(p.lines||[]).map(function(l){return [l.itemId||l.itemName||'',(Number(l.qty)||0).toFixed(5),(Number(l.total)||0).toFixed(2)];}),settled?[p.payMode||'',p.accountId||'',p.purchaseAdvanceId||'']:'']);}
 function postPurchases(){
   if(window.__purchPosting)return; var P=window.__purch; if(!P)return;
   /* No payment option is preselected and "Invoice pending" (2090 GRNI) is retired for new purchases (5 Nov 2026):
@@ -1436,10 +1411,15 @@ function postPurchases(){
   if(P.pay==='owner_funded'&&!(P.ownerName||'').trim()){alert('Enter the owner or partner who paid personally.');return;}
   if(P.pay==='owner_funded'&&!(A()&&A().postFinancialCommand)){alert('Owner/partner funding service is not ready. Refresh the portal and try again.');return;}
   if(P.pay==='account'&&!(A()&&A().reconcilePurchasePayable)){ alert('Purchase liability service is not ready. Refresh the portal and try again.'); return; }
+  /* Confirmed once per content: a retry after stock posted (which moves the average cost) keeps the first answer. */
+  var costKey=JSON.stringify(lines.map(function(ln){var c=purchCalc(ln);return [ln.mode,ln.ing,c&&c.stockAdd,c&&c.lineTotal];})),costChecked=P.costCheck&&P.costCheck.key===costKey?P.costCheck:null,costChanges=costChecked?[]:purchaseCostChanges(lines);
+  if(costChanges.length){
+    F().run({title:'⚠ Unit cost changed',subtitle:purchaseCostWarning(costChanges),submitLabel:'Cost is correct, post',fields:[{name:'reason',label:'Why is the cost different?',required:true,maxLength:200,placeholder:'For example: supplier raised the price'}]}).then(function(v){P.costCheck={key:costKey,reason:v.reason,items:costChanges.map(function(x){return {itemId:x.itemId,itemName:x.itemName,before:x.before,entered:x.entered};})};postPurchases();}).catch(function(){});return;
+  }
   /* a "new" line whose name already exists (or repeats within this invoice) blends into that item — no duplicate SKU */
   var byName={}; ings().forEach(function(x){byName[invNameKey(x.name)]=x.id;});
   window.__purchPosting=true;
-  var a=A(); var invoiceId=P.invoiceId||(P.invoiceId=uid('pinv_')); var date=P.date||window.AccazaDate.key(), effectiveRef=(P.ref||'').trim(); /* blank = no supplier reference; the server gives the purchase its PUR number when it is entered */
+  var a=A(),retry=!!P.invoiceId,linked=false; var invoiceId=P.invoiceId||(P.invoiceId=uid('pinv_')); var date=P.date||window.AccazaDate.key(), effectiveRef=(P.ref||'').trim(); /* blank = no supplier reference; the server gives the purchase its PUR number when it is entered */
   var updates={}, seedUpdates={}, invTotal=0, receiptIds=[], invoiceLines=[], agg={}, newByName={}, newSkuByKey={};
   lines.forEach(function(ln,lineIndex){
     if(ln.mode==='asset'){var ac=purchCalc(ln),assetQty=Number(ln.qty)||0;invTotal+=ac.lineTotal;invoiceLines.push({lineType:'fixed_asset',itemName:(ln.assetName||'').trim(),assetCategory:ln.assetCategory==='furniture'?'furniture':'equipment',qty:assetQty,unit:'asset',unitCost:Math.round((ac.lineTotal/assetQty)*100)/100,total:ac.lineTotal,usefulLifeMonths:Math.round(Number(ln.assetLifeMonths)||0),depreciationMethod:'straight-line',salvagePerUnit:Math.round((Number(ln.assetSalvage)||0)*100)/100,inServiceDate:ln.assetInServiceDate||date,location:(ln.assetLocation||'').trim(),custodian:(ln.assetCustodian||'').trim()});return;}
@@ -1480,7 +1460,12 @@ function postPurchases(){
   if(P.pay==='paid'){var selectedCash=((window.__cf&&window.__cf.accounts&&window.__cf.accounts())||[]).find(function(x){return x.id===P.acct;});if(!selectedCash||selectedCash.disabled){window.__purchPosting=false;alert('Choose an available cash account. Register Cash Float cannot be used for purchases.');return;}if(invTotal>(Number(selectedCash.balance)||0)+0.009){window.__purchPosting=false;alert('Purchase total '+peso(invTotal)+' exceeds available '+selectedCash.name+' of '+peso(selectedCash.balance)+'. The protected cash float cannot cover the difference.');return;}}
   updates['purchaseInvoices/'+invoiceId]={supplierId:P.supplierId,supplier:(P.supplier||'').trim(),ref:effectiveRef,date:date,due:(P.pay==='account'?(P.due||''):''),by:(P.by||'').trim(),description:(P.description||'').trim(),payMode:P.pay,ownerName:(P.pay==='owner_funded'?(P.ownerName||'').trim():''),ownerTreatment:(P.pay==='owner_funded'?(P.ownerTreatment==='reimburse'?'reimburse':'capital'):''),accountId:(P.pay==='paid'?P.acct:''),purchaseAdvanceId:(P.pay==='advance'?P.advanceId:''),payableId:'',total:invTotal,inputVat:inputVat,lineCount:lines.length,expenseLineCount:invoiceLines.filter(function(x){return x.lineType==='expense';}).length,lines:invoiceLines,receiptIds:receiptIds,movementIds:movementRows.map(function(x){return x.movementId;}),ts:Date.now(),schemaVersion:2};
   /* New item shells must exist before the server can post their first movement. Movement IDs make retries safe. */
-  a.manageSupplier({action:'validate',supplierId:P.supplierId,name:P.supplier}).then(function(){return Object.keys(seedUpdates).length?a.update(a.ref(a.db),seedUpdates):null;}).then(function(){return postMovements(movementRows);}).then(function(){return a.update(a.ref(a.db),updates);}).then(function(){
+  if(costChecked)updates['purchaseInvoices/'+invoiceId].costCheck={reason:costChecked.reason,items:costChecked.items};
+  (retry?a.get(a.ref(a.db,'purchaseInvoices/'+invoiceId)).then(function(s){return s.val();}):Promise.resolve(null)).then(function(saved){
+    linked=purchaseLinked(saved);
+    if(saved&&purchaseContent(saved,linked)!==purchaseContent(updates['purchaseInvoices/'+invoiceId],linked))throw new Error('this purchase is already saved with different details. '+(linked?'It is in the purchase list: clear this entry and use Amend to change it.':'Put back the original items, quantities and amounts and post again, then use Amend to change it.')+' Nothing was added by this attempt');
+    return a.manageSupplier({action:'validate',supplierId:P.supplierId,name:P.supplier});
+  }).then(function(){return Object.keys(seedUpdates).length?a.update(a.ref(a.db),seedUpdates):null;}).then(function(){return postMovements(movementRows);}).then(function(){/* once the payment or bill is linked, the saved record and its links stay as they are */return linked?null:a.update(a.ref(a.db),updates);}).then(function(){
     if(P.pay==='paid'&&window.__cf&&window.__cf.postOut)return window.__cf.postOut({commandId:'purchase_cash_'+invoiceId,date:date,accountId:P.acct,amount:invTotal,party:(P.supplier||'').trim()||'Supplier',ref:effectiveRef,category:'Purchases',source:'purchase',linkId:invoiceId,note:lines.length+' item(s) received'});
     if(P.pay==='owner_funded'&&a.postFinancialCommand)return a.postFinancialCommand({action:'purchase_owner_funded',commandId:'purchase_owner_'+invoiceId,invoiceId:invoiceId,date:date,ownerName:(P.ownerName||'').trim(),ownerTreatment:P.ownerTreatment==='reimburse'?'reimburse':'capital'});
     if(P.pay==='advance'&&window.__cf&&window.__cf.postOut)return window.__cf.postOut({commandId:'purchase_cash_'+invoiceId,date:date,accountId:'',advanceId:P.advanceId,amount:invTotal,party:(P.supplier||'').trim()||'Supplier',ref:effectiveRef,category:'Purchases',source:'purchase',linkId:invoiceId,note:lines.length+' item(s) received from purchase cash advance'});
@@ -1641,7 +1626,8 @@ function savePurchaseAmendment(){
   var built=purchaseAmendRows(P);if(built.problem){alert(built.problem);return;}
   if(!built.rows.length){alert('A purchase needs at least one line. To cancel the whole purchase, use Void.');return;}
   var vat=Math.max(0,Math.round((Number(P.inputVat)||0)*100)/100),newTotal=Math.round((built.rows.reduce(function(s,r){return s+(Number(r.total)||0);},0)+vat)*100)/100;
-  F().run({title:'Save amendment · '+P.amendRef,subtitle:(P.supplier||'Supplier')+' · total '+peso(P.amendTotal)+' → '+peso(newTotal)+'. The purchase keeps its number. Stock, the supplier bill or bank payment and Finance Books are updated for the difference, dated '+(P.date||'on the purchase date')+'.',submitLabel:'Save amendment',busyLabel:'Saving amendment…',fields:[{name:'reason',label:'Reason for the amendment',type:'textarea',required:true,maxLength:300}]},function(v){
+  var posted=(purchaseInvoicesMap[P.amendOf]||{}).lines||[],costChanges=purchaseCostChanges(P.lines.filter(function(ln,i){var o=posted[ln.origIndex],c=purchCalc(ln);return ln.mode==='existing'&&!(o&&c&&o.itemId===ln.ing&&Math.abs(c.lineTotal-(Number(o.total)||0))<0.005&&Math.abs(c.stockAdd-(Number(o.qty)||0))<0.001);}));
+  F().run({title:'Save amendment · '+P.amendRef,subtitle:(costChanges.length?purchaseCostWarning(costChanges)+'\n\n':'')+(P.supplier||'Supplier')+' · total '+peso(P.amendTotal)+' → '+peso(newTotal)+'. The purchase keeps its number. Stock, the supplier bill or bank payment and Finance Books are updated for the difference, dated '+(P.date||'on the purchase date')+'.',submitLabel:'Save amendment',busyLabel:'Saving amendment…',fields:[{name:'reason',label:'Reason for the amendment',type:'textarea',required:true,maxLength:300}]},function(v){
     window.__purchPosting=true;
     return a.managePurchaseCorrection({action:'amend',invoiceId:P.amendOf,expectedRevision:P.amendRevision,expectedTotal:P.amendTotal,lines:built.rows,inputVat:vat,description:(P.description||'').trim(),reason:v.reason});
   }).then(function(res){
@@ -1762,7 +1748,7 @@ function tillOpen(item,sel){
 }
 /* The set-up panel loads only on the Recipes screen, so the till never carries it. */
 function drawTillDefaults(item){
-  import('./till-defaults.mjs?v=810').then(function(m){m.drawTillDefaults(item,{A:A,esc:esc,sizes:tillSizes,groups:tillGroups,free:tillFree,from:tillDefaultsFrom,ask:tillAsk,size:recSize||'M'});}).catch(function(){var box=document.getElementById('tillDefaults');if(box)box.textContent='Till default panel did not load. Reopen this recipe to retry.';});
+  import('./till-defaults.mjs?v=811').then(function(m){m.drawTillDefaults(item,{A:A,esc:esc,sizes:tillSizes,groups:tillGroups,free:tillFree,from:tillDefaultsFrom,ask:tillAsk,size:recSize||'M'});}).catch(function(){var box=document.getElementById('tillDefaults');if(box)box.textContent='Till default panel did not load. Reopen this recipe to retry.';});
 }
 /* Runs when the till opens an item. Goes through toggleOpt, so price and cart behave exactly as if the cashier had tapped. */
 function applyTillDefaults(item){
@@ -2779,6 +2765,9 @@ function renderUsage(){
   root.querySelectorAll('[data-uprint]').forEach(function(b){b.onclick=function(){printUsageRecipe(b.getAttribute('data-uprint'));};});
   var exb=document.getElementById('usageExport'); if(exb)exb.onclick=exportUsageXlsx;
 }
+/* The connection can drop after the database saved a record but before it answered. The database accepts the
+   record once, so a refused write is checked against what is stored before it is reported as a failure. */
+function usageWrite(write,id,done){return write.catch(function(e){var a=A();return a.get(a.ref(a.db,'internalUsage/'+id)).then(function(s){if(done(s.val()))return null;throw e;},function(){throw e;});});}
 function recordUsage(){
   var kind=usageKind; var a=A();
   var recipient=((document.getElementById('usageRecipient')||{}).value||'').trim();
@@ -2807,23 +2796,28 @@ function recordUsage(){
   }
   var cost=usageCost(usage);
   var acct=(window.__posShift&&window.__posShift.staff)||'Admin';
-  var id=window.__usagePendingId||(window.__usagePendingId=uid('use_'));
+  /* The entry number is kept only for a retry of the SAME entry, which cannot deduct twice. Changed
+     content gets a new number: reusing it skipped shared ingredients as duplicates (20 Dec 2026). */
+  var content=JSON.stringify([kind,itemKey,size,qty,label,usage]);
+  if(!window.__usagePendingId||window.__usagePendingContent!==content){window.__usagePendingId=uid('use_');window.__usagePendingContent=content;}
+  var id=window.__usagePendingId;
   var expenseAccount=usageTypeAccount(kind);if(!expenseAccount){alert('This usage type has no Finance account. Open Manage types and map it before recording.');return;}
   var movementType=expenseAccount==='5900'?'waste':(kind==='rnd'?'rnd_testing':'staff_use');
   var movementIds=usageMovements(usage,-1,movementType,id,label,expenseAccount,kind);
   var movementByItem={};movementIds.forEach(function(row){movementByItem[row.itemId]=row.movementId;});
-  postMovements(movementIds).then(function(){return a.set(a.ref(a.db,'internalUsage/'+id),{kind:kind,kindName:usageTypeName(kind),expenseAccount:expenseAccount,category:category,itemKey:itemKey,size:size,qty:qty,addonLines:addonLines,recipeName:recipeName,sections:sections,adhoc:!!usageAdhoc,label:label,recipient:recipient,reason:reason,note:note,recordingAccount:acct,ts:Date.now(),usage:usage,cost:cost,movementIds:movementIds.map(function(x){return x.movementId;}),movementByItem:movementByItem,reversed:false});}).then(function(){
+  postMovements(movementIds).then(function(){return usageWrite(a.set(a.ref(a.db,'internalUsage/'+id),{kind:kind,kindName:usageTypeName(kind),expenseAccount:expenseAccount,category:category,itemKey:itemKey,size:size,qty:qty,addonLines:addonLines,recipeName:recipeName,sections:sections,adhoc:!!usageAdhoc,label:label,recipient:recipient,reason:reason,note:note,recordingAccount:acct,ts:Date.now(),usage:usage,cost:cost,movementIds:movementIds.map(function(x){return x.movementId;}),movementByItem:movementByItem,reversed:false}),id,function(u){return !!u;});}).then(function(){
+  window.__usagePendingId='';
   if(window.__posLog)window.__posLog('usage:'+kind,label,peso(cost));
-  window.__usagePendingId=''; usageRows={menuaddon:[],base:[],addon:[],cons:[]}; usageRecipeName=''; renderUsage();
+  usageRows={menuaddon:[],base:[],addon:[],cons:[]}; usageRecipeName=''; renderUsage();
   alert('Recorded. Stock deducted; '+peso(cost)+' logged to '+usageTypeName(kind)+'.');
-  }).catch(function(e){alert('Internal usage FAILED — stock was not changed: '+((e&&e.message)||e));});
+  }).catch(function(e){var why=(e&&e.message)||e;alert(stockUntouched(e)?'Internal usage was NOT recorded. Stock was not changed by this attempt: '+why:'Internal usage could not be confirmed: '+why+'\n\nSome stock may already be deducted. Press Record again without changing anything. It finishes the same entry and cannot deduct twice.');});
 }
 function reverseUsage(id){
   var u=usageMap[id]; if(!u||u.reversed)return;
   if(!confirm('Reverse this entry? Ingredients will be returned to stock.'))return;
   var rows=usageMovements(u.usage||{},+1,'usage_reversal',id,u.label||id);
   rows.forEach(function(row,ix){var suffix='_'+String(row.itemId||'').replace(/[^A-Za-z0-9_-]/g,'_');row.reversalOf=(u.movementByItem&&u.movementByItem[row.itemId])||((u.movementIds||[]).filter(function(mid){return String(mid).slice(-suffix.length)===suffix;})[0])||(u.movementIds&&u.movementIds[ix])||'';});
-  postMovements(rows).then(function(){var a=A();return a.update(a.ref(a.db,'internalUsage/'+id),{reversed:true,reversedAt:Date.now(),reversalMovementIds:rows.map(function(x){return x.movementId;})});}).then(function(){if(window.__posLog)window.__posLog('usage-reverse',u.label||id,peso(u.cost));}).catch(function(e){alert('Reverse FAILED — stock was not changed: '+((e&&e.message)||e));});
+  postMovements(rows).then(function(){var a=A();return usageWrite(a.update(a.ref(a.db,'internalUsage/'+id),{reversed:true,reversedAt:Date.now(),reversalMovementIds:rows.map(function(x){return x.movementId;})}),id,function(u){return !!(u&&u.reversed);});}).then(function(){if(window.__posLog)window.__posLog('usage-reverse',u.label||id,peso(u.cost));}).catch(function(e){var why=(e&&e.message)||e;alert(stockUntouched(e)?'Reverse was NOT recorded. Stock was not changed by this attempt: '+why:'The reversal could not be confirmed: '+why+'\n\nPress Reverse again. It finishes the same reversal and cannot return stock twice.');});
 }
 function exportUsageXlsx(){
   if(!window.XLSX){alert('Excel library is still loading — try again in a moment.');return;}

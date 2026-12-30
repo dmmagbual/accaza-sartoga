@@ -4,13 +4,30 @@ function purchaseLinePreview(ln,c){
   if(!c)return '';
   if(ln.mode==='asset')return 'Fixed asset · '+peso(c.lineTotal)+' · '+num(Number(ln.qty)||0)+' card(s) created after posting';
   if(ln.mode==='expense')return 'Expense · '+peso(c.lineTotal)+(ln.expenseAccount?' · charged to '+ln.expenseAccount:'')+' · no inventory created';
-  return '+'+num(c.stockAdd)+' '+c.stockUnit+' · new avg '+peso(c.newCost)+'/'+c.stockUnit+' · line '+peso(c.lineTotal);
+  var change=purchaseCostChange(ln,c);
+  return (change?'⚠ Check cost: '+purchaseCostChangeText(change)+' · ':'')+'+'+num(c.stockAdd)+' '+c.stockUnit+' · new avg '+peso(c.newCost)+'/'+c.stockUnit+' · line '+peso(c.lineTotal);
 }
+/* Unit cost check (Danilo, 31 Dec 2026): a wrong pack size or unit once booked tissue at 591 times its
+   cost and straws at 6 times. A stock line whose cost per unit is more than 50% above or below the
+   item's current cost shows a warning sign and asks for a reason before posting. It never blocks. */
+function unitCostText(n){return '₱'+(Number(n)||0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:n<1?4:2});}
+function purchaseCostChange(ln,c){
+  if(!c||!c.inv||ln.mode==='new'||!(c.stockAdd>0)||!(c.lineTotal>0)||!(c.oldCost>0))return null;
+  var cost=c.lineTotal/c.stockAdd,ratio=cost/c.oldCost;if(ratio>=0.5&&ratio<=1.5)return null;
+  return {itemId:ln.ing,itemName:c.inv.name||'',unit:c.stockUnit,before:c.oldCost,entered:Math.round(cost*1000000)/1000000,ratio:ratio};
+}
+function purchaseCostChangeText(x){return unitCostText(x.entered)+' per '+(x.unit||'unit')+', current cost '+unitCostText(x.before)+' ('+(x.ratio>=2?num(Math.round(x.ratio*10)/10)+' times higher':Math.round(Math.abs(x.ratio-1)*100)+'% '+(x.ratio>1?'higher':'lower'))+')';}
+function purchaseCostChanges(lines){return lines.map(function(ln){return purchaseCostChange(ln,purchCalc(ln));}).filter(Boolean);}
+function purchaseCostWarning(changes){return '⚠ Check the quantity, unit and amount:\n'+changes.map(function(x){return '• '+x.itemName+': '+purchaseCostChangeText(x);}).join('\n');}
 function purchUpdatePrev(){
   var P=window.__purch; if(!P)return; var tot=0;
-  P.lines.forEach(function(ln,i){var c=purchCalc(ln);if(c)tot+=c.lineTotal;var el=document.querySelector('[data-pprev="'+i+'"]');if(el)el.textContent=purchaseLinePreview(ln,c);});
+  P.lines.forEach(function(ln,i){var c=purchCalc(ln);if(c)tot+=c.lineTotal;var el=document.querySelector('[data-pprev="'+i+'"]');if(el){el.textContent=purchaseLinePreview(ln,c);el.style.color=purchaseCostChange(ln,c)?'#a8321e':'';}});
   var t=document.getElementById('purTotal');if(t)t.textContent=peso(Math.round((tot+Math.max(0,Number(P.inputVat)||0))*100)/100);
 }
+/* A retry must be the same purchase: stock lines post under fixed numbers, so changed lines would move stock
+   that the saved purchase does not show. Once a payment or bill is linked, the settlement must match too. */
+function purchaseLinked(p){return !!(p&&(p.payableId||p.paymentMovementId||p.fundingMovementId));}
+function purchaseContent(p,settled){return JSON.stringify([(Number(p.total)||0).toFixed(2),Object.values(p.lines||[]).map(function(l){return [l.itemId||l.itemName||'',(Number(l.qty)||0).toFixed(5),(Number(l.total)||0).toFixed(2)];}),settled?[p.payMode||'',p.accountId||'',p.purchaseAdvanceId||'']:'']);}
 function postPurchases(){
   if(window.__purchPosting)return; var P=window.__purch; if(!P)return;
   /* No payment option is preselected and "Invoice pending" (2090 GRNI) is retired for new purchases (5 Nov 2026):
@@ -44,10 +61,15 @@ function postPurchases(){
   if(P.pay==='owner_funded'&&!(P.ownerName||'').trim()){alert('Enter the owner or partner who paid personally.');return;}
   if(P.pay==='owner_funded'&&!(A()&&A().postFinancialCommand)){alert('Owner/partner funding service is not ready. Refresh the portal and try again.');return;}
   if(P.pay==='account'&&!(A()&&A().reconcilePurchasePayable)){ alert('Purchase liability service is not ready. Refresh the portal and try again.'); return; }
+  /* Confirmed once per content: a retry after stock posted (which moves the average cost) keeps the first answer. */
+  var costKey=JSON.stringify(lines.map(function(ln){var c=purchCalc(ln);return [ln.mode,ln.ing,c&&c.stockAdd,c&&c.lineTotal];})),costChecked=P.costCheck&&P.costCheck.key===costKey?P.costCheck:null,costChanges=costChecked?[]:purchaseCostChanges(lines);
+  if(costChanges.length){
+    F().run({title:'⚠ Unit cost changed',subtitle:purchaseCostWarning(costChanges),submitLabel:'Cost is correct, post',fields:[{name:'reason',label:'Why is the cost different?',required:true,maxLength:200,placeholder:'For example: supplier raised the price'}]}).then(function(v){P.costCheck={key:costKey,reason:v.reason,items:costChanges.map(function(x){return {itemId:x.itemId,itemName:x.itemName,before:x.before,entered:x.entered};})};postPurchases();}).catch(function(){});return;
+  }
   /* a "new" line whose name already exists (or repeats within this invoice) blends into that item — no duplicate SKU */
   var byName={}; ings().forEach(function(x){byName[invNameKey(x.name)]=x.id;});
   window.__purchPosting=true;
-  var a=A(); var invoiceId=P.invoiceId||(P.invoiceId=uid('pinv_')); var date=P.date||window.AccazaDate.key(), effectiveRef=(P.ref||'').trim(); /* blank = no supplier reference; the server gives the purchase its PUR number when it is entered */
+  var a=A(),retry=!!P.invoiceId,linked=false; var invoiceId=P.invoiceId||(P.invoiceId=uid('pinv_')); var date=P.date||window.AccazaDate.key(), effectiveRef=(P.ref||'').trim(); /* blank = no supplier reference; the server gives the purchase its PUR number when it is entered */
   var updates={}, seedUpdates={}, invTotal=0, receiptIds=[], invoiceLines=[], agg={}, newByName={}, newSkuByKey={};
   lines.forEach(function(ln,lineIndex){
     if(ln.mode==='asset'){var ac=purchCalc(ln),assetQty=Number(ln.qty)||0;invTotal+=ac.lineTotal;invoiceLines.push({lineType:'fixed_asset',itemName:(ln.assetName||'').trim(),assetCategory:ln.assetCategory==='furniture'?'furniture':'equipment',qty:assetQty,unit:'asset',unitCost:Math.round((ac.lineTotal/assetQty)*100)/100,total:ac.lineTotal,usefulLifeMonths:Math.round(Number(ln.assetLifeMonths)||0),depreciationMethod:'straight-line',salvagePerUnit:Math.round((Number(ln.assetSalvage)||0)*100)/100,inServiceDate:ln.assetInServiceDate||date,location:(ln.assetLocation||'').trim(),custodian:(ln.assetCustodian||'').trim()});return;}
@@ -88,7 +110,12 @@ function postPurchases(){
   if(P.pay==='paid'){var selectedCash=((window.__cf&&window.__cf.accounts&&window.__cf.accounts())||[]).find(function(x){return x.id===P.acct;});if(!selectedCash||selectedCash.disabled){window.__purchPosting=false;alert('Choose an available cash account. Register Cash Float cannot be used for purchases.');return;}if(invTotal>(Number(selectedCash.balance)||0)+0.009){window.__purchPosting=false;alert('Purchase total '+peso(invTotal)+' exceeds available '+selectedCash.name+' of '+peso(selectedCash.balance)+'. The protected cash float cannot cover the difference.');return;}}
   updates['purchaseInvoices/'+invoiceId]={supplierId:P.supplierId,supplier:(P.supplier||'').trim(),ref:effectiveRef,date:date,due:(P.pay==='account'?(P.due||''):''),by:(P.by||'').trim(),description:(P.description||'').trim(),payMode:P.pay,ownerName:(P.pay==='owner_funded'?(P.ownerName||'').trim():''),ownerTreatment:(P.pay==='owner_funded'?(P.ownerTreatment==='reimburse'?'reimburse':'capital'):''),accountId:(P.pay==='paid'?P.acct:''),purchaseAdvanceId:(P.pay==='advance'?P.advanceId:''),payableId:'',total:invTotal,inputVat:inputVat,lineCount:lines.length,expenseLineCount:invoiceLines.filter(function(x){return x.lineType==='expense';}).length,lines:invoiceLines,receiptIds:receiptIds,movementIds:movementRows.map(function(x){return x.movementId;}),ts:Date.now(),schemaVersion:2};
   /* New item shells must exist before the server can post their first movement. Movement IDs make retries safe. */
-  a.manageSupplier({action:'validate',supplierId:P.supplierId,name:P.supplier}).then(function(){return Object.keys(seedUpdates).length?a.update(a.ref(a.db),seedUpdates):null;}).then(function(){return postMovements(movementRows);}).then(function(){return a.update(a.ref(a.db),updates);}).then(function(){
+  if(costChecked)updates['purchaseInvoices/'+invoiceId].costCheck={reason:costChecked.reason,items:costChecked.items};
+  (retry?a.get(a.ref(a.db,'purchaseInvoices/'+invoiceId)).then(function(s){return s.val();}):Promise.resolve(null)).then(function(saved){
+    linked=purchaseLinked(saved);
+    if(saved&&purchaseContent(saved,linked)!==purchaseContent(updates['purchaseInvoices/'+invoiceId],linked))throw new Error('this purchase is already saved with different details. '+(linked?'It is in the purchase list: clear this entry and use Amend to change it.':'Put back the original items, quantities and amounts and post again, then use Amend to change it.')+' Nothing was added by this attempt');
+    return a.manageSupplier({action:'validate',supplierId:P.supplierId,name:P.supplier});
+  }).then(function(){return Object.keys(seedUpdates).length?a.update(a.ref(a.db),seedUpdates):null;}).then(function(){return postMovements(movementRows);}).then(function(){/* once the payment or bill is linked, the saved record and its links stay as they are */return linked?null:a.update(a.ref(a.db),updates);}).then(function(){
     if(P.pay==='paid'&&window.__cf&&window.__cf.postOut)return window.__cf.postOut({commandId:'purchase_cash_'+invoiceId,date:date,accountId:P.acct,amount:invTotal,party:(P.supplier||'').trim()||'Supplier',ref:effectiveRef,category:'Purchases',source:'purchase',linkId:invoiceId,note:lines.length+' item(s) received'});
     if(P.pay==='owner_funded'&&a.postFinancialCommand)return a.postFinancialCommand({action:'purchase_owner_funded',commandId:'purchase_owner_'+invoiceId,invoiceId:invoiceId,date:date,ownerName:(P.ownerName||'').trim(),ownerTreatment:P.ownerTreatment==='reimburse'?'reimburse':'capital'});
     if(P.pay==='advance'&&window.__cf&&window.__cf.postOut)return window.__cf.postOut({commandId:'purchase_cash_'+invoiceId,date:date,accountId:'',advanceId:P.advanceId,amount:invTotal,party:(P.supplier||'').trim()||'Supplier',ref:effectiveRef,category:'Purchases',source:'purchase',linkId:invoiceId,note:lines.length+' item(s) received from purchase cash advance'});
