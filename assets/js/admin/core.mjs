@@ -1,12 +1,12 @@
 import{app,db,auth,callables,ref,set,get,push,update,remove,onValue,onChildAdded,onChildChanged,onChildRemoved,runTransaction,query,orderByChild,equalTo,limitToLast,startAt,endAt,endBefore,loadFirebaseMessaging,sendPasswordResetEmail,updatePassword,reauthenticateWithCredential,EmailAuthProvider}from"./firebase-client.mjs";
-import{createSubscriptionHub}from"./realtime-hub.mjs?v=810";
+import{createSubscriptionHub}from"./realtime-hub.mjs?v=811";
 import{createHistoryPager}from"./history-pager.mjs";
-import{requestManagerApproval}from"./manager-approval.mjs?v=810";
+import{requestManagerApproval}from"./manager-approval.mjs?v=811";
 import{installPortalAuth}from"./portal-auth.mjs";
-import{createOrderAdmin,shouldAlertOrder}from"./admin-orders.mjs?v=810";
+import{createOrderAdmin,shouldAlertOrder}from"./admin-orders.mjs?v=811";
 import{archiveOutcome}from"./order-display.mjs";
-import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=810";
-import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=810";
+import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=811";
+import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=811";
 import{createCustomerRegistry}from"./customer-registry.mjs";
 import{createReservationManager}from"./reservations.mjs";
 import{createAppCustomerSession}from"./app-customer-session.mjs";
@@ -782,7 +782,6 @@ window.notifyCustomer=function(oid){
   else if(intl){go('https://wa.me/'+intl+'?text='+enc,true);t('Opening WhatsApp \u2014 message copied','ok');}
   else{t('Message copied to clipboard','ok');}
 };
-function _hashSig(s){var h=0,i;for(i=0;i<s.length;i++){h=((h<<5)-h+s.charCodeAt(i))|0;}return (h>>>0).toString(36);}
 // Audit A-14 (4 Nov 2026): Admin no longer has its own checkout. The old copy priced the order in
 // the browser and wrote /orders directly; orders are now server-only, and customers order on the
 // website, which uses the server's createOnlineOrder (server pricing, proof, invoice, projections).
@@ -989,6 +988,7 @@ let orderArchivePanel=null;
 const ARCHIVE_PANEL_DEPS={getArchivedOrders:()=>archivedOrdersMap,archiveOutcome,hub:subscriptionHub,isAdmin:()=>adminLoggedIn,showDeletePopup:(label,fn)=>showDeletePopup(label,fn),requestManagerApproval,manageOrderArchive:command=>manageOrderArchiveCall(command)};
 function withArchivePanel(fn){if(orderArchivePanel){fn(orderArchivePanel);return;}import('./order-archive-panel.mjs').then(function(m){if(!orderArchivePanel)orderArchivePanel=m.createOrderArchivePanel(ARCHIVE_PANEL_DEPS);fn(orderArchivePanel);}).catch(function(){});}
 function renderArchive(){withArchivePanel(function(p){p.render();});}
+window.renderArchive=renderArchive;
 
 function showDeletePopup(label,onConfirm){
   document.getElementById('deleteLabel').textContent=label;

@@ -19,7 +19,7 @@ export const BUDGET_WARN_ROOM=0.025;
 // Any tracked runtime script at or above this size must have a ceiling below.
 export const BUDGET_COVERAGE_MIN_BYTES=10000;
 // Modules carved out of a guarded bundle keep a ceiling whatever their size.
-export const SPLIT_MODULES=Object.freeze(['assets/js/admin/till-defaults.mjs','assets/js/customer/feedback.mjs','assets/js/admin/audit-registers.mjs','assets/js/admin/report-coverage.mjs','assets/js/customer/public-reviews.mjs','assets/js/admin/order-rejection-dialog.mjs','assets/js/admin/chart-axes.mjs','assets/js/admin/daily-report-output.mjs','assets/js/admin/payout-audit.mjs','assets/js/admin/platform-item-picker.mjs','assets/js/admin/platform-order-entry.mjs','assets/js/admin/pnl-export.mjs','assets/js/admin/order-archive-panel.mjs','assets/js/admin/order-archive-eligibility.mjs','assets/js/admin/order-display.mjs','assets/js/admin/order-card-parts.mjs','assets/js/admin/payment-account-links.mjs','assets/js/admin/baking.js','assets/js/admin/baking-print.js','assets/js/admin/accaza-ai-manager.js','assets/js/customer/chatbot.mjs','assets/js/books/subledgers.js','assets/js/books/controlled-transactions.js']);
+export const SPLIT_MODULES=Object.freeze(['assets/js/admin/till-defaults.mjs','assets/js/admin/expiry-batches.mjs','assets/js/customer/feedback.mjs','assets/js/admin/audit-registers.mjs','assets/js/admin/report-coverage.mjs','assets/js/customer/public-reviews.mjs','assets/js/admin/order-rejection-dialog.mjs','assets/js/admin/chart-axes.mjs','assets/js/admin/daily-report-output.mjs','assets/js/admin/payout-audit.mjs','assets/js/admin/platform-item-picker.mjs','assets/js/admin/platform-order-entry.mjs','assets/js/admin/pnl-export.mjs','assets/js/admin/order-archive-panel.mjs','assets/js/admin/order-archive-eligibility.mjs','assets/js/admin/order-display.mjs','assets/js/admin/order-card-parts.mjs','assets/js/admin/payment-account-links.mjs','assets/js/admin/baking.js','assets/js/admin/baking-print.js','assets/js/admin/accaza-ai-manager.js','assets/js/customer/chatbot.mjs','assets/js/books/subledgers.js','assets/js/books/controlled-transactions.js']);
 export const usableBudget=(maximum,reserve=0)=>maximum-reserve;
 export const budgetState=(bytes,maximum,reserve=0)=>{
   const usable=usableBudget(maximum,reserve);
@@ -184,6 +184,7 @@ export const BUNDLE_BUDGETS=Object.freeze({
   'assets/js/admin/daily-report-output.mjs':11600, // reviewed 11,033
   'assets/js/admin/payout-audit.mjs':9100, // reviewed 7,833; settled payout audit view and print (29 Oct 2026)
   'assets/js/admin/platform-item-picker.mjs':14500, // menu picker for platform orders keyed from Payouts (29 Dec 2026); 30 Dec 2026: order entry split out, now 11,691
+  'assets/js/admin/expiry-batches.mjs':8000, // 31 Dec 2026 expiry view, kept out of pos.js
   'assets/js/admin/till-defaults.mjs':7000, // 30 Dec 2026 Recipes-only till default panel, kept out of pos.js
   'assets/js/admin/platform-order-entry.mjs':4600, // 30 Dec 2026 split from platform-item-picker.mjs (missed-order number, date and discounts); reviewed 4,316
   'assets/js/admin/pnl-export.mjs':5000, // reviewed 4,290; P&L CSV export (29 Oct 2026)

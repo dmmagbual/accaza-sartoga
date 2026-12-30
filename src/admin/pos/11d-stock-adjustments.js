@@ -83,7 +83,7 @@ function finalizeRevaluation(id,onHand,newCost,reason,offsetAccount){
   postMovements([{movementId:mid,itemId:id,type:'revaluation',qty:0,unitCost:newCost,setCost:true,offsetAccount:offsetAccount,adjustmentNature:reason,sourceType:'inventory-revaluation',sourceId:revId,note:reason,occurredAt:now}]).then(function(){
     if(window.__posLog)window.__posLog('inv-revalue',i.name,peso(oldCost)+' → '+peso(newCost)+' · '+num(onHand)+' '+(i.unit||'')+' on hand · offset '+offsetAccount+' · '+peso(Math.abs(valueDelta)));
     alert('Restated '+i.name+' to '+peso(newCost)+' per '+(i.unit||'unit')+'.\nFinance offset: '+offsetAccount+' · '+peso(Math.abs(valueDelta))+'.\nCompleted orders are unchanged; future orders consume at the new cost.');
-  }).catch(function(e){alert('Revaluation was NOT applied — the cost is unchanged: '+((e&&e.message)||e)+'\n\nCheck the item cost before retrying.');});
+  }).catch(function(e){alert((stockUntouched(e)?'Revaluation was NOT applied. The cost is unchanged: ':'The revaluation could not be confirmed: ')+((e&&e.message)||e)+'\n\nCheck the item cost before retrying.');});
 }
 function finalizeAdjust(id,before,delta,reason,offsetAccount){
   var i=inventoryMap[id]; if(!i)return;
@@ -98,5 +98,5 @@ function finalizeAdjust(id,before,delta,reason,offsetAccount){
      posted. The adjustment's reason and Finance offset ARE the treatment. */
   if(window.__posLog)window.__posLog('inv-adjust',i.name,(delta>0?'+':'')+num(delta)+' '+(i.unit||'')+' · '+reason+' · offset '+offsetAccount+' · '+peso(Math.abs(varianceValue)));
   alert('Adjusted '+i.name+' to '+num(after)+' '+(i.unit||'')+'.\nFinance offset: '+offsetAccount+' · '+peso(Math.abs(varianceValue))+' ('+reason+').');
-  }).catch(function(e){alert('Adjustment FAILED — stock was not changed: '+((e&&e.message)||e));});
+  }).catch(function(e){var why=(e&&e.message)||e;alert(stockUntouched(e)?'Adjustment was NOT recorded. Stock was not changed: '+why:'The adjustment could not be confirmed: '+why+'\n\nStock may already have changed. Check the quantity of '+i.name+' before trying again.');});
 }

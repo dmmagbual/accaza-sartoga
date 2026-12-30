@@ -25,11 +25,15 @@ function accountRules(configured) {
   return result;
 }
 
+// Business dates are Manila dates (UTC+8). These fallbacks used UTC+10, so a record without a date
+// written after 10 PM in Manila was reported on the next day (31 Dec 2026).
+function manilaDay(at) { return new Date(at + 8 * 60 * 60 * 1000).toISOString().slice(0, 10); }
+
 function entryDate(entry) {
   const raw = String(entry && entry.date || "").slice(0, 10);
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
   const at = Number(entry && (entry.occurredAt || entry.postedAt || entry.createdAt));
-  return at > 0 ? new Date(at + 10 * 60 * 60 * 1000).toISOString().slice(0, 10) : "";
+  return at > 0 ? manilaDay(at) : "";
 }
 
 function lineBalance(entry, code) {
@@ -76,7 +80,7 @@ function discrepancyDate(row) {
   const raw = String(row && row.date || "").slice(0, 10);
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
   const at = Number(row && (row.closedAt || row.ts || row.createdAt));
-  return at > 0 ? new Date(at + 10 * 60 * 60 * 1000).toISOString().slice(0, 10) : "";
+  return at > 0 ? manilaDay(at) : "";
 }
 
 function retainedLegacyDiscrepancy(row) {

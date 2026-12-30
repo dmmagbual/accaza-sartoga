@@ -363,6 +363,47 @@ try{
   await assertSucceeds(set(ref(owner,'inventoryAdjustments/rule_adj_ok'),{ing:'inv_milk',delta:-2,unitCost:5,ts:{'.sv':'timestamp'},clientTs:nowTs}));
   await assertFails(set(ref(owner,'inventoryAdjustments/rule_adj_ok'),null));
   await assertFails(set(ref(owner,'stockReceipts/rule_sr'),{ing:'inv_milk',qty:-3,ts:nowTs}));
+  // Source records (31 Dec 2026): a delete skips .validate, so each list is written record by record only.
+  await env.withSecurityRulesDisabled(async(context)=>{
+    await update(ref(context.database()),{
+      'admins/buyer':{role:'staff',active:true},'adminPerms/buyer':{purchases:true,usage:true},
+      'purchaseInvoices/paid':{total:500,payableId:'',paymentMovementId:'mv1',supplier:'X',date:'2026-10-01'},
+      'purchaseInvoices/billed':{total:900,payableId:'ap1',supplier:'Y',date:'2026-10-01'},
+      'purchaseInvoices/unfinished':{total:70,payableId:'',supplier:'Z',date:'2026-10-01'},
+      'stockReceipts/r1':{ing:'milk',qty:10,ts:1,unitCost:5,total:50,invoiceId:'paid'},
+      'inventoryBatch/b1':{masterId:'milk',qtyRecv:10,qtyRemaining:10,unitCost:5,invoiceId:'paid',expiry:''},
+      'internalUsage/u1':{kind:'staff',itemKey:'latte',qty:1,label:'Latte',cost:20,ts:1,expenseAccount:'6077',usage:{milk:200},reversed:false},
+      'recipes/latte':{base:[{ing:'milk',qty:200}]},'categories/coffee':{name:'Coffee'},'inventorySku/s1':{masterId:'milk'},'payment/gcashNum':'0900','posSettings/fixedFloat':4000,
+    });
+  });
+  const buyer=env.authenticatedContext('buyer',{auth_time:Math.floor(Date.now()/1000)}).database();
+  for(const db of [buyer,owner]){
+    for(const list of ['purchaseInvoices','stockReceipts','inventoryBatch','internalUsage'])await assertFails(set(ref(db,list),null));
+    for(const record of ['purchaseInvoices/paid','purchaseInvoices/billed','purchaseInvoices/unfinished','stockReceipts/r1','inventoryBatch/b1','internalUsage/u1'])await assertFails(set(ref(db,record),null));
+    await assertFails(update(ref(db,'purchaseInvoices/paid'),{supplier:'Changed'}));
+    await assertFails(update(ref(db,'purchaseInvoices/billed'),{date:'2026-12-01'}));
+    await assertFails(update(ref(db,'purchaseInvoices/unfinished'),{total:71}));
+    await assertFails(update(ref(db,'stockReceipts/r1'),{unitCost:1}));
+    await assertFails(update(ref(db,'inventoryBatch/b1'),{qtyRecv:1}));
+    await assertFails(update(ref(db,'internalUsage/u1'),{cost:1}));
+  }
+  for(const list of ['menuItems','categories','recipes','payment','posSettings','cfAccounts','inventorySku'])await assertFails(set(ref(owner,list),null));
+  // What the screens do must still work: one multi-path save, its own retry, an expiry edit, a discard, a reversal.
+  const saved={'purchaseInvoices/new1':{total:50,payableId:'',supplier:'X',date:'2026-12-31',ts:nowTs},'stockReceipts/rcpt_new1_0':{ing:'milk',qty:10,unitCost:5,total:50,invoiceId:'new1',ts:nowTs},'inventoryBatch/bat_new1_0':{masterId:'milk',qtyRecv:10,qtyRemaining:10,unitCost:5,invoiceId:'new1',expiry:''}};
+  await assertSucceeds(update(ref(buyer),saved));
+  await assertSucceeds(update(ref(buyer),saved));
+  await assertSucceeds(update(ref(buyer,'inventoryBatch/b1'),{expiry:'2027-01-31',updatedAt:nowTs}));
+  await assertSucceeds(update(ref(buyer,'inventoryBatch/b1'),{closed:true,qtyRemaining:0,closedAt:nowTs,closedReason:'wastage'}));
+  await assertFails(update(ref(buyer,'inventoryBatch/b1'),{closed:false}));
+  await assertSucceeds(set(ref(buyer,'internalUsage/u2'),{kind:'staff',label:'Latte',cost:20,ts:nowTs,expenseAccount:'6077',usage:{milk:200},reversed:false}));
+  await assertFails(set(ref(buyer,'internalUsage/u2'),{kind:'staff',label:'Latte',cost:20,ts:nowTs,expenseAccount:'6077',usage:{milk:200},reversed:false}));
+  await assertSucceeds(get(ref(buyer,'internalUsage/u2')));await assertSucceeds(get(ref(buyer,'purchaseInvoices/new1')));await assertSucceeds(get(ref(buyer,'purchaseInvoices/not_saved')));
+  await assertSucceeds(update(ref(buyer,'internalUsage/u1'),{reversed:true,reversedAt:nowTs,reversalMovementIds:['m1']}));
+  await assertFails(update(ref(buyer,'internalUsage/u1'),{reversed:false}));
+  await assertSucceeds(set(ref(owner,'categories/tea'),{name:'Tea'}));await assertSucceeds(set(ref(owner,'categories/tea'),null));
+  await assertSucceeds(set(ref(owner,'recipes/tea'),{base:[{ing:'milk',qty:1}]}));await assertSucceeds(set(ref(owner,'recipes/tea'),null));
+  await assertSucceeds(update(ref(owner,'cfAccounts/bank'),{name:'BDO'}));
+  await assertSucceeds(set(ref(owner,'payment'),{gcashNum:'0911'}));
   await assertFails(update(ref(a,'orders/own'),{status:'Received',receivedByCustomer:true}));
   await assertFails(update(ref(owner,'orders/own'),{status:'Confirmed'}));
 

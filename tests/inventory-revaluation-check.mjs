@@ -60,7 +60,8 @@ for (const file of ['assets/js/admin/pos.js', 'src/admin/pos/11d-stock-adjustmen
   /* A write to a path with no database rule is denied, and a catch after a SUCCEEDED server call
      reported "cost was not changed" when it had been — inviting a duplicate restatement. */
   check(!s.includes('inventoryRevaluations'), `${file}: the revaluation must not write a second node — the movement is the audit record, and an unruled path is denied.`);
-  must(s, 'Revaluation was NOT applied — the cost is unchanged', `${file}: a failure message must not claim more than it knows.`);
+  // 31 Dec 2026: 'unchanged' only when the server refused before posting; otherwise the result is unconfirmed.
+  must(s, "stockUntouched(e)?'Revaluation was NOT applied. The cost is unchanged: ':'The revaluation could not be confirmed: '", `${file}: a failure message must not claim more than it knows.`);
 }
 
 if (failures.length) { console.error('Inventory revaluation check failed:\n- ' + failures.join('\n- ')); process.exit(1); }

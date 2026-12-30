@@ -84,6 +84,9 @@ function renderUsage(){
   root.querySelectorAll('[data-uprint]').forEach(function(b){b.onclick=function(){printUsageRecipe(b.getAttribute('data-uprint'));};});
   var exb=document.getElementById('usageExport'); if(exb)exb.onclick=exportUsageXlsx;
 }
+/* The connection can drop after the database saved a record but before it answered. The database accepts the
+   record once, so a refused write is checked against what is stored before it is reported as a failure. */
+function usageWrite(write,id,done){return write.catch(function(e){var a=A();return a.get(a.ref(a.db,'internalUsage/'+id)).then(function(s){if(done(s.val()))return null;throw e;},function(){throw e;});});}
 function recordUsage(){
   var kind=usageKind; var a=A();
   var recipient=((document.getElementById('usageRecipient')||{}).value||'').trim();
@@ -112,23 +115,28 @@ function recordUsage(){
   }
   var cost=usageCost(usage);
   var acct=(window.__posShift&&window.__posShift.staff)||'Admin';
-  var id=window.__usagePendingId||(window.__usagePendingId=uid('use_'));
+  /* The entry number is kept only for a retry of the SAME entry, which cannot deduct twice. Changed
+     content gets a new number: reusing it skipped shared ingredients as duplicates (20 Dec 2026). */
+  var content=JSON.stringify([kind,itemKey,size,qty,label,usage]);
+  if(!window.__usagePendingId||window.__usagePendingContent!==content){window.__usagePendingId=uid('use_');window.__usagePendingContent=content;}
+  var id=window.__usagePendingId;
   var expenseAccount=usageTypeAccount(kind);if(!expenseAccount){alert('This usage type has no Finance account. Open Manage types and map it before recording.');return;}
   var movementType=expenseAccount==='5900'?'waste':(kind==='rnd'?'rnd_testing':'staff_use');
   var movementIds=usageMovements(usage,-1,movementType,id,label,expenseAccount,kind);
   var movementByItem={};movementIds.forEach(function(row){movementByItem[row.itemId]=row.movementId;});
-  postMovements(movementIds).then(function(){return a.set(a.ref(a.db,'internalUsage/'+id),{kind:kind,kindName:usageTypeName(kind),expenseAccount:expenseAccount,category:category,itemKey:itemKey,size:size,qty:qty,addonLines:addonLines,recipeName:recipeName,sections:sections,adhoc:!!usageAdhoc,label:label,recipient:recipient,reason:reason,note:note,recordingAccount:acct,ts:Date.now(),usage:usage,cost:cost,movementIds:movementIds.map(function(x){return x.movementId;}),movementByItem:movementByItem,reversed:false});}).then(function(){
+  postMovements(movementIds).then(function(){return usageWrite(a.set(a.ref(a.db,'internalUsage/'+id),{kind:kind,kindName:usageTypeName(kind),expenseAccount:expenseAccount,category:category,itemKey:itemKey,size:size,qty:qty,addonLines:addonLines,recipeName:recipeName,sections:sections,adhoc:!!usageAdhoc,label:label,recipient:recipient,reason:reason,note:note,recordingAccount:acct,ts:Date.now(),usage:usage,cost:cost,movementIds:movementIds.map(function(x){return x.movementId;}),movementByItem:movementByItem,reversed:false}),id,function(u){return !!u;});}).then(function(){
+  window.__usagePendingId='';
   if(window.__posLog)window.__posLog('usage:'+kind,label,peso(cost));
-  window.__usagePendingId=''; usageRows={menuaddon:[],base:[],addon:[],cons:[]}; usageRecipeName=''; renderUsage();
+  usageRows={menuaddon:[],base:[],addon:[],cons:[]}; usageRecipeName=''; renderUsage();
   alert('Recorded. Stock deducted; '+peso(cost)+' logged to '+usageTypeName(kind)+'.');
-  }).catch(function(e){alert('Internal usage FAILED — stock was not changed: '+((e&&e.message)||e));});
+  }).catch(function(e){var why=(e&&e.message)||e;alert(stockUntouched(e)?'Internal usage was NOT recorded. Stock was not changed by this attempt: '+why:'Internal usage could not be confirmed: '+why+'\n\nSome stock may already be deducted. Press Record again without changing anything. It finishes the same entry and cannot deduct twice.');});
 }
 function reverseUsage(id){
   var u=usageMap[id]; if(!u||u.reversed)return;
   if(!confirm('Reverse this entry? Ingredients will be returned to stock.'))return;
   var rows=usageMovements(u.usage||{},+1,'usage_reversal',id,u.label||id);
   rows.forEach(function(row,ix){var suffix='_'+String(row.itemId||'').replace(/[^A-Za-z0-9_-]/g,'_');row.reversalOf=(u.movementByItem&&u.movementByItem[row.itemId])||((u.movementIds||[]).filter(function(mid){return String(mid).slice(-suffix.length)===suffix;})[0])||(u.movementIds&&u.movementIds[ix])||'';});
-  postMovements(rows).then(function(){var a=A();return a.update(a.ref(a.db,'internalUsage/'+id),{reversed:true,reversedAt:Date.now(),reversalMovementIds:rows.map(function(x){return x.movementId;})});}).then(function(){if(window.__posLog)window.__posLog('usage-reverse',u.label||id,peso(u.cost));}).catch(function(e){alert('Reverse FAILED — stock was not changed: '+((e&&e.message)||e));});
+  postMovements(rows).then(function(){var a=A();return usageWrite(a.update(a.ref(a.db,'internalUsage/'+id),{reversed:true,reversedAt:Date.now(),reversalMovementIds:rows.map(function(x){return x.movementId;})}),id,function(u){return !!(u&&u.reversed);});}).then(function(){if(window.__posLog)window.__posLog('usage-reverse',u.label||id,peso(u.cost));}).catch(function(e){var why=(e&&e.message)||e;alert(stockUntouched(e)?'Reverse was NOT recorded. Stock was not changed by this attempt: '+why:'The reversal could not be confirmed: '+why+'\n\nPress Reverse again. It finishes the same reversal and cannot return stock twice.');});
 }
 function exportUsageXlsx(){
   if(!window.XLSX){alert('Excel library is still loading — try again in a moment.');return;}

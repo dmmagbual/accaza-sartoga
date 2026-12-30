@@ -42,7 +42,15 @@ else {
       if (validate.includes('newData.exists() ||')) failures.push('the rule must not allow a write that deletes the record.');
     }
   }
-  if (!node['.write']) failures.push('the write permission must stay on the node, or the Purchases screen loses the ability to record a delivery.');
+  // 31 Dec 2026: a delete skips .validate, so a permission on the whole list let any Purchases login remove
+  // every purchase. The permission now sits on each record and must refuse a delete itself.
+  const write = node['$id'] && node['$id']['.write'];
+  if (node['.write']) failures.push('no client may write the whole purchase list; a delete skips .validate.');
+  if (!write || !write.includes("child('purchases').val() === true")) failures.push('the Purchases permission must stay on each record, or the screen cannot record a delivery.');
+  else {
+    if (!write.includes('&& newData.exists() &&')) failures.push('a client must not be able to delete a purchase.');
+    for (const link of ['payableId', 'paymentMovementId', 'fundingMovementId']) if (!write.includes(`data.child('${link}').val() === ''`)) failures.push(`a purchase already linked by ${link} must be closed to client writes.`);
+  }
   if (!Array.isArray(node['.indexOn']) || !node['.indexOn'].includes('supplierId')) failures.push('the purchaseInvoices indexes must be preserved.');
 }
 

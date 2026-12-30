@@ -6,10 +6,11 @@
 import fs from 'node:fs';
 const source = fs.readFileSync('src/functions/50-inventory.js', 'utf8'), bundle = fs.readFileSync('functions/index.js', 'utf8');
 const failures = [];
-const start = source.indexOf('async function applyInventoryMovement('), body = source.slice(start);
+const start = source.indexOf('async function prepareInventoryMovement('), body = source.slice(start);
 const precheck = body.indexOf('if (INVENTORY_BOOK_POSTING_TYPES.has(type)) {\n    inventoryAdjustmentOffset(type, {offsetAccount: String(raw.offsetAccount || "").slice(0, 4)');
 const period = body.indexOf('await assertAccountingPeriodOpen(db, Number(raw.occurredAt || now)');
 const transaction = body.indexOf('await accountingRef.transaction(');
+if (!/async function applyInventoryMovement\(db, movementInput, actor, prepared\) \{\n  const \{[^}]+\} = prepared \|\| await prepareInventoryMovement\(db, movementInput\);/.test(body)) failures.push('applyInventoryMovement must run every pre-check before it moves stock.');
 if (start < 0 || precheck < 0) failures.push('applyInventoryMovement must validate the Finance offset account before stock moves.');
 if (period < 0) failures.push('applyInventoryMovement must refuse a closed month before stock moves.');
 if (!(precheck < transaction && period < transaction)) failures.push('Both pre-checks must run before the inventory transaction.');
