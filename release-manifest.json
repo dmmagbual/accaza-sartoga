@@ -200,6 +200,7 @@
     "functions/lib/dragon-quest.js",
     "functions/lib/write-safety.js",
     "functions/lib/recovery-validation.js",
+    "functions/lib/firebase-backup.js",
     "functions/lib/production-health.js",
     "functions/lib/incident-controls.js",
     "functions/lib/release-certification.js",

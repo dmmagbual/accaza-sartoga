@@ -90,6 +90,7 @@ const ReconciliationControls = require("./lib/reconciliation-controls");
 const SupplierAdvancePosting = require("./lib/supplier-advance-posting");
 const ApIntegrity = require("./lib/ap-integrity");
 const RecoveryValidation = require("./lib/recovery-validation");
+const FirebaseBackup = require("./lib/firebase-backup");
 const BackupDelta = require("./lib/backup-delta");
 const ProductionHealth = require("./lib/production-health");
 const IncidentControls = require("./lib/incident-controls");
@@ -14046,6 +14047,43 @@ exports.backupDatabaseDaily = onSchedule(
 exports.runDatabaseBackupNow = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 300, memory: "4GiB", cpu: 1},
   async (request) => {const db=getDatabase(),actor=await requirePortalUser(db,request);if(!["owner","superadmin","admin","manager"].includes(actor.role))throw new HttpsError("permission-denied","Database backup is restricted to management accounts.");return createVerifiedDatabaseBackup();},
+);
+
+// Firebase makes its own backup at about 10:00 Manila without using the download allowance (30 Dec
+// 2026). This checks that file from storage. While the 03:00 backup still runs it only records the
+// result. If there is no verified backup of ours from today, a good Firebase file becomes the
+// recorded recovery point, and a missing or bad one makes this run our own full backup instead.
+async function checkFirebaseBackup(now = Date.now()) {
+  const db = getDatabase(), [stateSnap, latestSnap] = await Promise.all([db.ref("/systemHealth/backups/firebase").get(), db.ref("/systemHealth/backups/latest").get()]);
+  const previous = stateSnap.val() || {}, oursIsCurrent = FirebaseBackup.isCurrent(latestSnap.val(), now);
+  let good = null, issues = [];
+  try {
+    const bucket = getStorage().bucket(FirebaseBackup.BUCKET), listed = await Promise.all(FirebaseBackup.prefixes(now).map((prefix) => bucket.getFiles({prefix})));
+    const newest = FirebaseBackup.pickNewest(listed.flatMap(([files]) => files.map((file) => file.name)), now);
+    if (!newest) throw new Error("no Firebase backup file from today");
+    const [buffer] = await bucket.file(newest.name).download({decompress: false});
+    const file = FirebaseBackup.parseFile(buffer), result = FirebaseBackup.inspect(file.data, previous.counts);
+    if (!result.ok) issues = result.issues;
+    else good = {takenAt: newest.takenAt, objectName: `gs://${FirebaseBackup.BUCKET}/${newest.name}`, bytes: file.bytes, fileBytes: file.fileBytes, nodes: Object.keys(file.data).length, version: FirebaseBackup.VERSION, dataSha256: file.fileSha256, validation: "passed", mode: "firebase"};
+    if (good) good.counts = result.counts;
+  } catch (error) { issues = [String((error && error.message) || error).slice(0, 300)]; }
+  if (good) {
+    const writes = {"systemHealth/backups/firebase": Object.assign({}, good, {checkedAt: now, cleanDays: FirebaseBackup.cleanDays(previous, good.takenAt)})};
+    if (!oursIsCurrent) writes["systemHealth/backups/latest"] = good;
+    await db.ref().update(writes);
+    logger.info("Firebase backup verified", {objectName: good.objectName, bytes: good.bytes, nodes: good.nodes, counts: good.counts, cleanDays: writes["systemHealth/backups/firebase"].cleanDays});
+    return {ok: true, usedFallback: false};
+  }
+  // The last good counts stay, so a shrunken file cannot become the next day's baseline.
+  await db.ref("/systemHealth/backups/firebase").update({checkedAt: now, validation: "failed", cleanDays: 0, issueCount: issues.length, issues: issues.slice(0, 5).map((text) => String(text).slice(0, 300))});
+  logger.error("Firebase backup check failed", {issues: issues.slice(0, 5), fallback: !oursIsCurrent});
+  if (!oursIsCurrent) await createVerifiedDatabaseBackup(now);
+  return {ok: false, usedFallback: !oursIsCurrent};
+}
+
+exports.verifyFirebaseBackupDaily = onSchedule(
+  {schedule: "every day 12:00", timeZone: "Asia/Manila", region: ORDER_REGION, timeoutSeconds: 540, memory: "4GiB", cpu: 1},
+  async () => {await checkFirebaseBackup();return null;},
 );
 
 async function evaluateProductionHealthNow(db=getDatabase(),now=Date.now()) {

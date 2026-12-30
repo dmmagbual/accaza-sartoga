@@ -27,7 +27,7 @@ assert.ok(built.includes('logError: (message, context) => logger.error(message, 
 
 // Backup: the alert matches by service name, which Firebase derives from the export name.
 const backup = byName['Accaza CRITICAL - Daily backup failed'].filter;
-for (const [service, exportName] of [['backupdatabasedaily', 'backupDatabaseDaily'], ['rundatabasebackupnow', 'runDatabaseBackupNow']]) {
+for (const [service, exportName] of [['backupdatabasedaily', 'backupDatabaseDaily'], ['rundatabasebackupnow', 'runDatabaseBackupNow'], ['verifyfirebasebackupdaily', 'verifyFirebaseBackupDaily']]) {
   assert.ok(backup.includes(`"${service}"`), `backup alert must watch ${service}`);
   assert.ok(built.includes(`exports.${exportName} = `), `${exportName} was renamed; update the backup alert service name`);
 }
@@ -36,7 +36,7 @@ for (const [service, exportName] of [['backupdatabasedaily', 'backupDatabaseDail
 const backupMemory = byName['Accaza CRITICAL - Backup memory nearly full'];
 assert.equal(backupMemory.kind, 'metricThreshold');
 assert.match(backupMemory.filter, /run\.googleapis\.com\/container\/memory\/utilizations/);
-for (const service of ['backupdatabasedaily', 'rundatabasebackupnow']) assert.ok(backupMemory.filter.includes(`"${service}"`), `backup memory alert must watch ${service}`);
+for (const service of ['backupdatabasedaily', 'rundatabasebackupnow', 'verifyfirebasebackupdaily']) assert.ok(backupMemory.filter.includes(`"${service}"`), `backup memory alert must watch ${service}`);
 assert.ok(backupMemory.threshold > 0.5 && backupMemory.threshold <= 0.8, 'the warning must leave weeks of growth before the limit');
 assert.ok(backupMemory.aligner === 'ALIGN_PERCENTILE_99' && backupMemory.reducer === 'REDUCE_MAX' && backupMemory.duration === '0s', 'the job runs for about a minute, so its peak must alert at once');
 
