@@ -25,6 +25,21 @@
       "doc": "Tonight's database backup did not finish (6-12 Oct 2026 it ran out of memory seven nights in a row unnoticed).\n\n**Do now:** in Admin run a manual backup (Run database backup now). If it fails again, the backup function needs a fix before the next night. Live data is unaffected."
     },
     {
+      "displayName": "Accaza CRITICAL - Backup memory nearly full",
+      "severity": "WARNING",
+      "kind": "metricThreshold",
+      "conditionName": "Backup memory above 75%",
+      "filter": "resource.type=\"cloud_run_revision\" AND metric.type=\"run.googleapis.com/container/memory/utilizations\" AND resource.labels.service_name=one_of(\"backupdatabasedaily\", \"rundatabasebackupnow\")",
+      "aligner": "ALIGN_PERCENTILE_99",
+      "reducer": "REDUCE_MAX",
+      "alignmentPeriod": "300s",
+      "threshold": 0.75,
+      "duration": "0s",
+      "rateLimit": "3600s",
+      "subject": "Accaza: backup memory nearly full",
+      "doc": "The database backup used more than 75% of its memory. This is an early warning; a failed backup sends its own alert. On 2 Dec 2026 it ran out of memory and that night has no backup.\n\n**Do now:** ask Claude/Codex to give the backup more room within the next few weeks. Do not delete any data to make space."
+    },
+    {
       "displayName": "Accaza CRITICAL - Server function out of memory",
       "severity": "CRITICAL",
       "filter": "resource.type=\"cloud_run_revision\" AND severity>=ERROR AND textPayload:\"Memory limit of\" AND -resource.labels.service_name=\"backupdatabasedaily\" AND -resource.labels.service_name=\"rundatabasebackupnow\"",

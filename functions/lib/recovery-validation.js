@@ -9,7 +9,30 @@ function stable(value) {
 }
 
 function canonicalJson(value) { return JSON.stringify(stable(value)); }
-function fingerprint(value) { return crypto.createHash("sha256").update(canonicalJson(value)).digest("hex"); }
+
+// Feeds the hash exactly the text canonicalJson(value) would produce, one record at a time.
+// Hashing the whole text at once needed a second sorted copy of the database plus one string of
+// the same size, on top of the database already in memory (backup lost 2 Dec 2026). The result is
+// identical, so every existing backup still verifies.
+function hashCanonical(hash, value, depth) {
+  if (!depth || !value || typeof value !== "object" || Array.isArray(value)) { hash.update(canonicalJson(value)); return; }
+  // Same key order as stable(): sorted, with whole-number keys first as JavaScript stores them.
+  const ordered = Object.keys(value).sort().reduce((out, key) => { out[key] = 0; return out; }, {});
+  let separator = "{";
+  Object.keys(ordered).forEach((key) => {
+    if (value[key] === undefined) return;
+    hash.update(`${separator}${JSON.stringify(key)}:`);
+    hashCanonical(hash, value[key], depth - 1);
+    separator = ",";
+  });
+  hash.update(separator === "{" ? "{}" : "}");
+}
+
+function fingerprint(value) {
+  const hash = crypto.createHash("sha256");
+  hashCanonical(hash, value, 2);
+  return hash.digest("hex");
+}
 function cents(value) { return Math.round((Number(value) || 0) * 100); }
 
 function validateFinancialRows(rows, label, lineKey) {

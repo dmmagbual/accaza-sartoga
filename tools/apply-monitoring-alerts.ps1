@@ -28,10 +28,13 @@ do {
 foreach ($def in $spec.policies) {
   $extract = @{}; if ($def.labelExtractors) { $def.labelExtractors.PSObject.Properties | ForEach-Object { $extract[$_.Name] = $_.Value } }
   if ($def.kind -eq "metricThreshold") {
-    # Rate alert: catches failures that never reach our code (no log text to match).
-    $condition = @{displayName = "Error rate above threshold"; conditionThreshold = @{
+    # Metric alert: catches what never reaches our code (no log text to match). Counts are summed;
+    # a policy may name another aligner/reducer, such as the peak of a usage percentage.
+    $aligner = if ($def.aligner) { $def.aligner } else { "ALIGN_SUM" }
+    $reducer = if ($def.reducer) { $def.reducer } else { "REDUCE_SUM" }
+    $condition = @{displayName = $(if ($def.conditionName) { $def.conditionName } else { "Error rate above threshold" }); conditionThreshold = @{
       filter = $def.filter; comparison = "COMPARISON_GT"; thresholdValue = $def.threshold; duration = $def.duration
-      aggregations = @(@{alignmentPeriod = $def.alignmentPeriod; perSeriesAligner = "ALIGN_SUM"; crossSeriesReducer = "REDUCE_SUM"})
+      aggregations = @(@{alignmentPeriod = $def.alignmentPeriod; perSeriesAligner = $aligner; crossSeriesReducer = $reducer})
       trigger = @{count = 1}}}
     $strategy = @{autoClose = "1800s"; notificationPrompts = @("OPENED", "CLOSED")}
   } else {
