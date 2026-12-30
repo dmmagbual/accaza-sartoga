@@ -114,6 +114,7 @@ test('event results read as a profit statement and expenses are added by referen
 
 test('a booth item offers only the add-ons frozen at opening',async({page})=>{
   await page.setContent('<div id="pzItemMask"></div><div id="pzItemBody"></div><h2 id="pzItemTitle"></h2><span id="pzItemTotal"></span>');
+  await page.addScriptTag({path:'src/admin/pos/29b-till-defaults.js'});
   await page.addScriptTag({path:'src/admin/pos/50b-item-customization.js'});
   const labels=await page.evaluate(()=>{
     window.posRegisterId='R123456789abc';window.eventProduct=()=>({extras:{Oat:30}});
