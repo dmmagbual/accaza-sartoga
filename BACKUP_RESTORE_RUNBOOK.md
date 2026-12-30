@@ -16,6 +16,7 @@
 
 - `backupDatabaseDaily` runs **03:00 Asia/Manila**, writes the whole Realtime Database (minus transient nodes) as an integrity envelope to Cloud Storage.
 - **Every run is a full read** of the database (one download of about the database size, 29.3 MB on 14 Oct 2026). The Sep 2026 incremental mode and its 34 `markBackupDirty*` marker triggers were retired on 17 Oct 2026 because the markers cost far more Cloud Functions time than the download they saved. A restore is unaffected: the envelope format is the same.
+- **Memory (30 Dec 2026):** 4 GiB for the nightly and manual backups. The 2 Dec 2026 run (3 Dec, 03:00 Manila) outgrew 2 GiB, so that night has no file here or in the vault. The "Backup memory nearly full" alert warns at 75%.
 - **Bucket / path:** `gs://accaza-sartoga.firebasestorage.app/db-backups/accaza-<YYYY-MM-DD-HH-MM-SS>.json`
 - **Health record:** `/systemHealth/backups/latest` in RTDB (`takenAt`, `objectName`, `bytes`, `nodes`, `dataSha256`, `validation:"passed"`).
 - **Retention:** 30 days (older snapshots auto-deleted).

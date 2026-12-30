@@ -11,7 +11,7 @@ const built = read('functions/index.js'), retryGuard = read('functions/lib/retry
 const assurance = read('src/functions/05-production-assurance.js'), orders = read('src/functions/30-orders.js');
 const byName = Object.fromEntries(spec.policies.map((p) => [p.displayName, p]));
 
-assert.equal(spec.policies.length, 7, 'seven owner alerts');
+assert.equal(spec.policies.length, 8, 'eight owner alerts');
 for (const p of spec.policies) {
   assert.match(p.displayName, /^Accaza CRITICAL - /);
   assert.ok(p.filter && p.doc && p.subject, `${p.displayName} needs a filter, instructions and an SMS subject`);
@@ -32,6 +32,14 @@ for (const [service, exportName] of [['backupdatabasedaily', 'backupDatabaseDail
   assert.ok(built.includes(`exports.${exportName} = `), `${exportName} was renamed; update the backup alert service name`);
 }
 
+// Backup memory (30 Dec 2026): the 2 Dec backup was lost because usage climbed for weeks unseen.
+const backupMemory = byName['Accaza CRITICAL - Backup memory nearly full'];
+assert.equal(backupMemory.kind, 'metricThreshold');
+assert.match(backupMemory.filter, /run\.googleapis\.com\/container\/memory\/utilizations/);
+for (const service of ['backupdatabasedaily', 'rundatabasebackupnow']) assert.ok(backupMemory.filter.includes(`"${service}"`), `backup memory alert must watch ${service}`);
+assert.ok(backupMemory.threshold > 0.5 && backupMemory.threshold <= 0.8, 'the warning must leave weeks of growth before the limit');
+assert.ok(backupMemory.aligner === 'ALIGN_PERCENTILE_99' && backupMemory.reducer === 'REDUCE_MAX' && backupMemory.duration === '0s', 'the job runs for about a minute, so its peak must alert at once');
+
 // Finance safety guard.
 const finance = byName['Accaza CRITICAL - Finance safety guard tripped'].filter;
 assert.ok(assurance.includes('logger.error("Unsafe atomic update blocked"') && finance.includes('"Unsafe atomic update blocked"'));
@@ -51,6 +59,8 @@ assert.match(down.filter, /run\.googleapis\.com\/request_count/);
 assert.match(down.filter, /response_code_class="5xx"/);
 assert.ok(down.threshold >= 10 && down.alignmentPeriod === '300s' && down.duration === '600s', 'one-off blips (max 20 in a 5-minute window over 14 days) must not text the owner');
 const applier = read('tools/apply-monitoring-alerts.ps1');
+assert.ok(applier.includes('else { "ALIGN_SUM" }') && applier.includes('else { "REDUCE_SUM" }') && applier.includes('perSeriesAligner = $aligner; crossSeriesReducer = $reducer'), 'rate alerts stay summed; a policy may choose its own peak aggregation');
+assert.ok(!down.aligner && !down.reducer, 'the failure-rate alert must keep counting errors');
 assert.ok(applier.includes('$def.kind -eq "metricThreshold"') && applier.includes('conditionThreshold') && applier.includes('notificationPrompts = @("OPENED", "CLOSED")'), 'the apply script must build a rate condition and announce recovery');
 for (const p of spec.policies.filter((x) => x.kind !== 'metricThreshold')) assert.ok(p.labelExtractors, `${p.displayName} is a log alert and needs label extractors`);
 
