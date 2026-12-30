@@ -1738,6 +1738,41 @@ function recipeItemNeedsBuilding(it,rec){return String((it&&it.cat)||'')==='past
 function recipePackagingGap(it){if(!recipeItemNeedsCosting(it))return null;var groups=(A().getItemOptionGroups?A().getItemOptionGroups(it):[])||[],assignments=(window.__posSettings&&window.__posSettings.packagingAssignments)||{},assignment=assignments[it.cat]||{},paths=[],mappedGroups=assignment.choices||{},usedMapped=false;groups.forEach(function(g){if(!mappedGroups[g.id])return;usedMapped=true;(g.choices||[]).forEach(function(c){paths.push({label:c.label||g.name||'choice',style:Costing().serveStyleFor(it,[c.label],costingContext())});});});if(!usedMapped)paths.push({label:'item',style:Costing().serveStyleFor(it,[],costingContext())});var missing=paths.filter(function(p){return !p.style;});if(missing.length)return 'No effective serve style'+(missing[0].label==='item'?'':' for '+missing[0].label);var uncovered=paths.filter(function(p){var rule=packagingRulesMap[p.style];return !(rule&&Array.isArray(rule.rows)&&rule.rows.some(function(r){return r&&r.ing;}));});return uncovered.length?'No packaging set for '+uncovered[0].style:null;}
 function menuCostGaps(){var out=[];menuList().forEach(function(it){if(!recipeItemNeedsCosting(it)||(it.noRecipe&&String(it.cat||'')!=='pastry'))return;var rec=recipesMap[it.key],needsIngredients=recipeItemIsDrink(it)||recipeItemNeedsBuilding(it,rec);if(needsIngredients&&!recipeHasIngredientRows(rec)){out.push({key:it.key,name:it.name,cat:it.cat,reason:'No recipe yet'});return;}if(needsIngredients&&(rec.base||[]).some(function(b){return b.ing&&!inventoryMap[b.ing];})){out.push({key:it.key,name:it.name,cat:it.cat,reason:'An ingredient was deleted (broken link)'});return;}var packagingGap=!needsIngredients&&recipePackagingGap(it);if(packagingGap){out.push({key:it.key,name:it.name,cat:it.cat,reason:packagingGap});return;}var failedPath=null;recipeRequiredPaths(it).some(function(path){var result=Costing().costRecipe(Object.assign({itemKey:it.key,recipe:rec,item:it,size:recipeItemIsSingleServing(it)?'S':'M',optLabels:path.map(function(x){return x.label;})},costingContext())),missing=(result.warnings||[]).filter(function(w){return w.code==='MISSING_COST';})[0];if(missing||!(result.totalCost>0)){failedPath={path:path,missing:missing};return true;}return false;});if(failedPath){var suffix=failedPath.path.length?' for '+recipePathLabel(failedPath.path):'';if(failedPath.missing){var missingItem=inventoryMap[failedPath.missing.itemId]||{};out.push({key:it.key,name:it.name,cat:it.cat,reason:(missingItem.name||failedPath.missing.itemId||'An ingredient')+' has no unit cost'+suffix});}else out.push({key:it.key,name:it.name,cat:it.cat,reason:'Recipe cost is ₱0'+suffix});return;}packagingGap=recipePackagingGap(it);if(packagingGap)out.push({key:it.key,name:it.name,cat:it.cat,reason:packagingGap});});return out;}
 function updateCostBadge(){var n=menuCostGaps().length,b=document.getElementById('costGapBadge');if(!b)return;if(n>0){b.textContent=n;b.style.display='inline-block';}else b.style.display='none';}
+/* Till defaults (Danilo, 30 Dec 2026): /menuItems/{key}/tillDefaults = {size, options:{groupId:label}} pre-ticks the POS item
+   window. Till only: the website never reads it. A group left out means the cashier must choose. Only free, single choices
+   qualify, and a default that no longer matches the menu is ignored, so the till simply asks again. */
+var tillAsk={};
+function tillSizes(it){return it.labelS&&it.labelL&&it.priceL?{S:it.labelS,L:it.labelL}:(it.priceM&&it.priceL?{S:'Small',M:'Medium',L:'Large'}:{});}
+function tillGroups(it){return ((A().getItemOptionGroups&&A().getItemOptionGroups(it))||[]).filter(function(g){return g.type!=='multi'&&g.required!==false;});}
+function tillFree(g,label){return !!label&&(g.choices||[]).some(function(c){return c&&c.label===label&&!Number(c.price);});}
+function tillDefaultsFrom(it,raw){
+  var out={},opts={},saved=(raw&&raw.options)||{};
+  if(raw&&tillSizes(it)[raw.size])out.size=raw.size;
+  tillGroups(it).forEach(function(g){if(tillFree(g,saved[g.id]))opts[g.id]=saved[g.id];});
+  if(Object.keys(opts).length)out.options=opts;
+  return Object.keys(out).length?out:null;
+}
+/* Opening an item previews its saved default. With none saved yet, a real Hot/Iced choice starts on "Always ask". */
+function tillOpen(item,sel){
+  var raw=item.tillDefaults,d=tillDefaultsFrom(item,raw)||{},opts=d.options||{};
+  tillAsk={size:!!raw&&!d.size};if(d.size)recSize=d.size;
+  tillGroups(item).forEach(function(g){tillAsk[g.id]=raw?!opts[g.id]:/^temperature$/i.test(g.name||'')&&(g.choices||[]).length>1;if(opts[g.id])sel[g.id]=opts[g.id];});
+}
+/* The set-up panel loads only on the Recipes screen, so the till never carries it. */
+function drawTillDefaults(item){
+  import('./till-defaults.mjs?v=809').then(function(m){m.drawTillDefaults(item,{A:A,esc:esc,sizes:tillSizes,groups:tillGroups,free:tillFree,from:tillDefaultsFrom,ask:tillAsk,size:recSize||'M'});}).catch(function(){var box=document.getElementById('tillDefaults');if(box)box.textContent='Till default panel did not load. Reopen this recipe to retry.';});
+}
+/* Runs when the till opens an item. Goes through toggleOpt, so price and cart behave exactly as if the cashier had tapped. */
+function applyTillDefaults(item){
+  try{
+    var d=tillDefaultsFrom(item,item.tillDefaults);if(!d)return;
+    document.querySelectorAll('#pzItemBody .pz-opt').forEach(function(o){
+      var size=o.getAttribute('data-size'),price=Number(o.getAttribute('data-price'))||0;
+      if(size?!(size===d.size&&price>0):!(price===0&&d.options&&d.options[o.getAttribute('data-g')]===o.getAttribute('data-label')))return;
+      toggleOpt(o);o.firstChild.insertAdjacentHTML('beforeend',' <small>· default</small>');
+    });
+  }catch(e){console.warn('till defaults skipped',e);}
+}
 function menuList(){ return (A().getMenuItems?A().getMenuItems():[]).slice().sort(function(a,b){return (a.cat||'').localeCompare(b.cat||'')||(a.name||'').localeCompare(b.name||'');}); }
 function recipeCostResult(rec,size,item){item=item||{name:'Recipe'};var key=item.key||'preview';return Costing().costRecipe(Object.assign({itemKey:key,recipe:rec,item:item,size:size},costingContext()));}
 function recipeCost(rec,size,item){return recipeCostResult(rec,size,item).totalCost;}
@@ -1850,7 +1885,7 @@ function openRecipe(key){
     var choices=g.choices||[],name=String(g.name||'').toLowerCase();
     if(g.required&&g.type!=='multi'&&choices.length&&!/(sweet|milk)/.test(name))_sel[g.id]=choices[0].label;
   });
-  window.__recCostSel=_sel;
+  tillOpen(item,_sel);window.__recCostSel=_sel;
   drawRecipeEditor(item);
 }
 function drawRecipeEditor(item){
@@ -1952,7 +1987,7 @@ function drawRecipeEditor(item){
   var drinkCard='<div class="pz-card" style="margin-bottom:1rem;border:2px solid var(--bd);">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.4rem;margin-bottom:0.4rem;"><span style="font-weight:700;color:var(--bd);">'+(single?'Effective Price &amp; Cost':'Effective Recipe')+' · '+esc(item.name)+'</span>'+(single?'<span class="pz-lbl">Effective selling price · '+peso(effectivePrice)+'</span>':'<span><span class="pz-lbl" style="display:inline;margin-right:0.4rem;">Preview size</span>'+sizeBtns+'</span>')+'</div>'
     +'<p class="pz-sub" style="margin-top:0;">Required choices show the complete recipe for that selection. Optional add-ons are included only when selected and remain outside the normal base total.</p>'
-    +calcGroups
+    +calcGroups+'<div id="tillDefaults"></div>'
     +effectiveTable
     +'<div style="border-top:1px solid var(--cd);margin-top:0.4rem;padding-top:0.4rem;font-size:0.8rem;">'+costBreakdown+'</div>'
     +'<div style="border-top:2px solid var(--bd);margin-top:0.4rem;padding-top:0.5rem;display:flex;justify-content:space-between;align-items:center;"><span style="font-weight:700;color:var(--bd);">COST PER '+(single?'SERVING':'DRINK / '+size)+'</span><span style="font-weight:700;font-size:1.2rem;color:var(--bd);">'+peso(drinkTotal)+'</span></div>'+(single?'<div style="display:flex;justify-content:space-between;margin-top:.3rem"><span>Gross profit · '+num(effectivePrice?Math.round(((effectivePrice-drinkTotal)/effectivePrice)*1000)/10:0)+'%</span><b>'+peso(effectivePrice-drinkTotal)+'</b></div>':'')
@@ -1978,6 +2013,7 @@ function drawRecipeEditor(item){
         +(recipesMap[item.key]?'<button class="pz-btn warn" id="recDel" style="margin-left:auto;">Delete recipe</button>':'')
       +'</div>'
     +'</div>';
+  drawTillDefaults(item);
   // sync DOM into draft
   function syncDraft(){
     var base=[]; d.base.forEach(function(_,ix){ var ing=ed.querySelector('[data-brow="'+ix+'"][data-bfield="ing"]'); if(!ing)return; var tr=ing.closest('[data-base-row]'),uEl=ed.querySelector('[data-brow="'+ix+'"][data-bfield="unit"]'); var inv=inventoryMap[ing.value]||{}; var u=uEl?uEl.value:(inv.unit||''); if(compatUnits(inv).map(uNorm).indexOf(uNorm(u))<0)u=inv.unit||u; var row={ing:ing.value,unit:u},when=recipeBaseScopeFromRow(tr,tempGroup);if(Object.keys(when).length)row.when=when; ['S','M','L'].forEach(function(sz){var q=ed.querySelector('[data-brow="'+ix+'"][data-bfield="d'+sz+'"]'); row['d'+sz]=q?(q.value===''?'':(Number(q.value)||0)):'';});if(single)row.dM=row.dL=row.dS;base[ix]=row;});
@@ -3066,7 +3102,7 @@ function openPosItem(key){
   body.querySelectorAll('.pz-opt').forEach(function(o){o.onclick=function(){toggleOpt(o);};});
   document.getElementById('pzQtyM').onclick=function(){mSel.qty=Math.max(1,mSel.qty-1);document.getElementById('pzQtyN').textContent=mSel.qty;updatePzTotal();};
   document.getElementById('pzQtyP').onclick=function(){mSel.qty++;document.getElementById('pzQtyN').textContent=mSel.qty;updatePzTotal();};
-  updatePzTotal();
+  updatePzTotal();applyTillDefaults(item);
   var _pzm=document.getElementById('pzItemMask'); _pzm.classList.remove('ch-grabfood','ch-foodpanda'); if(posChannel==='grabfood')_pzm.classList.add('ch-grabfood'); else if(posChannel==='foodpanda')_pzm.classList.add('ch-foodpanda'); _pzm.classList.add('show');
 }
 function sizeBlock(arr){ return '<div><span class="pz-lbl">Serving size (required)</span>'+arr.map(function(a){return '<div class="pz-opt" data-size="'+a[0]+'" data-price="'+a[2]+'"><span>'+esc(a[1])+'</span><span>₱'+a[2]+'</span></div>';}).join('')+'</div>'; }

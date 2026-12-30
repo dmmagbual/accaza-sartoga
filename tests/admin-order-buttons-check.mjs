@@ -10,7 +10,7 @@ import {loadFunctions} from './helpers/functions-sandbox.mjs';
 // 1. No silent button: `if(window.x)window.x()` where x exists only in a module loaded on demand.
 {
   const base = 'assets/js/admin/', read = (file) => fs.readFileSync(file, 'utf8'), loader = read(`${base}module-loader.js`);
-  const lazy = [...loader.slice(0, loader.indexOf('var routes')).matchAll(/'([^']+\.js)'/g)].map((m) => path.normalize(base + m[1]));
+  const lazy = [...loader.slice(0, loader.indexOf('var routes')).matchAll(/'([^']+\.js)'/g)].map((m) => path.posix.normalize(base + m[1]));
   const defined = (text) => [...text.matchAll(/window\.(\w+)\s*=(?!=)/g)].map((m) => m[1]);
   const lazyNames = new Set(lazy.flatMap((file) => defined(read(file)))), eager = fs.readdirSync(base).map((file) => base + file).filter((file) => /\.m?js$/.test(file) && !lazy.includes(file));
   eager.forEach((file) => defined(read(file)).forEach((name) => lazyNames.delete(name)));

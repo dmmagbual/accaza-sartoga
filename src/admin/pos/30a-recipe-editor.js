@@ -97,7 +97,7 @@ function drawRecipeEditor(item){
   var drinkCard='<div class="pz-card" style="margin-bottom:1rem;border:2px solid var(--bd);">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.4rem;margin-bottom:0.4rem;"><span style="font-weight:700;color:var(--bd);">'+(single?'Effective Price &amp; Cost':'Effective Recipe')+' · '+esc(item.name)+'</span>'+(single?'<span class="pz-lbl">Effective selling price · '+peso(effectivePrice)+'</span>':'<span><span class="pz-lbl" style="display:inline;margin-right:0.4rem;">Preview size</span>'+sizeBtns+'</span>')+'</div>'
     +'<p class="pz-sub" style="margin-top:0;">Required choices show the complete recipe for that selection. Optional add-ons are included only when selected and remain outside the normal base total.</p>'
-    +calcGroups
+    +calcGroups+'<div id="tillDefaults"></div>'
     +effectiveTable
     +'<div style="border-top:1px solid var(--cd);margin-top:0.4rem;padding-top:0.4rem;font-size:0.8rem;">'+costBreakdown+'</div>'
     +'<div style="border-top:2px solid var(--bd);margin-top:0.4rem;padding-top:0.5rem;display:flex;justify-content:space-between;align-items:center;"><span style="font-weight:700;color:var(--bd);">COST PER '+(single?'SERVING':'DRINK / '+size)+'</span><span style="font-weight:700;font-size:1.2rem;color:var(--bd);">'+peso(drinkTotal)+'</span></div>'+(single?'<div style="display:flex;justify-content:space-between;margin-top:.3rem"><span>Gross profit · '+num(effectivePrice?Math.round(((effectivePrice-drinkTotal)/effectivePrice)*1000)/10:0)+'%</span><b>'+peso(effectivePrice-drinkTotal)+'</b></div>':'')
@@ -123,6 +123,7 @@ function drawRecipeEditor(item){
         +(recipesMap[item.key]?'<button class="pz-btn warn" id="recDel" style="margin-left:auto;">Delete recipe</button>':'')
       +'</div>'
     +'</div>';
+  drawTillDefaults(item);
   // sync DOM into draft
   function syncDraft(){
     var base=[]; d.base.forEach(function(_,ix){ var ing=ed.querySelector('[data-brow="'+ix+'"][data-bfield="ing"]'); if(!ing)return; var tr=ing.closest('[data-base-row]'),uEl=ed.querySelector('[data-brow="'+ix+'"][data-bfield="unit"]'); var inv=inventoryMap[ing.value]||{}; var u=uEl?uEl.value:(inv.unit||''); if(compatUnits(inv).map(uNorm).indexOf(uNorm(u))<0)u=inv.unit||u; var row={ing:ing.value,unit:u},when=recipeBaseScopeFromRow(tr,tempGroup);if(Object.keys(when).length)row.when=when; ['S','M','L'].forEach(function(sz){var q=ed.querySelector('[data-brow="'+ix+'"][data-bfield="d'+sz+'"]'); row['d'+sz]=q?(q.value===''?'':(Number(q.value)||0)):'';});if(single)row.dM=row.dL=row.dS;base[ix]=row;});
