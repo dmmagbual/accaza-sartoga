@@ -110,6 +110,6 @@ function openRecipe(key){
     var choices=g.choices||[],name=String(g.name||'').toLowerCase();
     if(g.required&&g.type!=='multi'&&choices.length&&!/(sweet|milk)/.test(name))_sel[g.id]=choices[0].label;
   });
-  window.__recCostSel=_sel;
+  tillOpen(item,_sel);window.__recCostSel=_sel;
   drawRecipeEditor(item);
 }
