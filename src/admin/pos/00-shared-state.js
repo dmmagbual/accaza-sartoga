@@ -48,7 +48,9 @@ var posCart={},posCat='coffee',posSearch='', posBuilt=false, recipeEditing=false
 var posDraft={},posChargeBusy=false,posPaymentVerification=null,posCompletedCorrection=null;
 function telemetry(){return window.AccazaTelemetry||{start:function(){},end:function(){},metric:function(){},error:function(){}};}
 function capturePosDraft(root){if(!root)return;var active=document.activeElement,focusId=active&&root.contains(active)?active.id:'';root.querySelectorAll('input[id],textarea[id],select[id]').forEach(function(el){if(el.id==='posChannelSel')return;posDraft[el.id]={value:el.value,checked:!!el.checked,type:el.type};});posDraft.__focus=focusId;}
-function restorePosDraft(root){if(!root)return;Object.keys(posDraft).forEach(function(id){if(id==='__focus'||id==='posChannelSel')return;var el=document.getElementById(id),v=posDraft[id];if(!el||!root.contains(el))return;if(v.type==='checkbox'||v.type==='radio')el.checked=v.checked;else el.value=v.value;});var f=posDraft.__focus&&document.getElementById(posDraft.__focus);if(f&&root.contains(f))setTimeout(function(){try{f.focus();}catch(e){}},0);}
+// Records every typed entry as it happens: a category tap rebuilds the screen without a capture first.
+function trackPosDraft(e){var el=e.target;if(el&&el.id&&el.id!=='posChannelSel')posDraft[el.id]={value:el.value,checked:!!el.checked,type:el.type};}
+function restorePosDraft(root){if(!root)return;Object.keys(posDraft).forEach(function(id){if(id.indexOf('__')===0||id==='posChannelSel')return;var el=document.getElementById(id),v=posDraft[id];if(!el||!root.contains(el))return;if(v.type==='checkbox'||v.type==='radio')el.checked=v.checked;else el.value=v.value;});var f=posDraft.__focus&&document.getElementById(posDraft.__focus);if(f&&root.contains(f))setTimeout(function(){try{f.focus();}catch(e){}},0);}
 var DISC_TYPES={senior:{label:'Senior Citizen',rate:0.20},pwd:{label:'PWD',rate:0.20},athlete:{label:'National Athlete',rate:0.20},promo5:{label:'5% Drink Promo',rate:0.05}};
 /* Effective tax regime right now, mirroring Financial.effectiveTaxFor on the server.
    Returns null before the effective date so statutory discounts keep their old basis. */

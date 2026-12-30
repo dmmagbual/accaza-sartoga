@@ -48,7 +48,9 @@ var posCart={},posCat='coffee',posSearch='', posBuilt=false, recipeEditing=false
 var posDraft={},posChargeBusy=false,posPaymentVerification=null,posCompletedCorrection=null;
 function telemetry(){return window.AccazaTelemetry||{start:function(){},end:function(){},metric:function(){},error:function(){}};}
 function capturePosDraft(root){if(!root)return;var active=document.activeElement,focusId=active&&root.contains(active)?active.id:'';root.querySelectorAll('input[id],textarea[id],select[id]').forEach(function(el){if(el.id==='posChannelSel')return;posDraft[el.id]={value:el.value,checked:!!el.checked,type:el.type};});posDraft.__focus=focusId;}
-function restorePosDraft(root){if(!root)return;Object.keys(posDraft).forEach(function(id){if(id==='__focus'||id==='posChannelSel')return;var el=document.getElementById(id),v=posDraft[id];if(!el||!root.contains(el))return;if(v.type==='checkbox'||v.type==='radio')el.checked=v.checked;else el.value=v.value;});var f=posDraft.__focus&&document.getElementById(posDraft.__focus);if(f&&root.contains(f))setTimeout(function(){try{f.focus();}catch(e){}},0);}
+// Records every typed entry as it happens: a category tap rebuilds the screen without a capture first.
+function trackPosDraft(e){var el=e.target;if(el&&el.id&&el.id!=='posChannelSel')posDraft[el.id]={value:el.value,checked:!!el.checked,type:el.type};}
+function restorePosDraft(root){if(!root)return;Object.keys(posDraft).forEach(function(id){if(id.indexOf('__')===0||id==='posChannelSel')return;var el=document.getElementById(id),v=posDraft[id];if(!el||!root.contains(el))return;if(v.type==='checkbox'||v.type==='radio')el.checked=v.checked;else el.value=v.value;});var f=posDraft.__focus&&document.getElementById(posDraft.__focus);if(f&&root.contains(f))setTimeout(function(){try{f.focus();}catch(e){}},0);}
 var DISC_TYPES={senior:{label:'Senior Citizen',rate:0.20},pwd:{label:'PWD',rate:0.20},athlete:{label:'National Athlete',rate:0.20},promo5:{label:'5% Drink Promo',rate:0.05}};
 /* Effective tax regime right now, mirroring Financial.effectiveTaxFor on the server.
    Returns null before the effective date so statutory discounts keep their old basis. */
@@ -1760,7 +1762,7 @@ function tillOpen(item,sel){
 }
 /* The set-up panel loads only on the Recipes screen, so the till never carries it. */
 function drawTillDefaults(item){
-  import('./till-defaults.mjs?v=809').then(function(m){m.drawTillDefaults(item,{A:A,esc:esc,sizes:tillSizes,groups:tillGroups,free:tillFree,from:tillDefaultsFrom,ask:tillAsk,size:recSize||'M'});}).catch(function(){var box=document.getElementById('tillDefaults');if(box)box.textContent='Till default panel did not load. Reopen this recipe to retry.';});
+  import('./till-defaults.mjs?v=810').then(function(m){m.drawTillDefaults(item,{A:A,esc:esc,sizes:tillSizes,groups:tillGroups,free:tillFree,from:tillDefaultsFrom,ask:tillAsk,size:recSize||'M'});}).catch(function(){var box=document.getElementById('tillDefaults');if(box)box.textContent='Till default panel did not load. Reopen this recipe to retry.';});
 }
 /* Runs when the till opens an item. Goes through toggleOpt, so price and cart behave exactly as if the cashier had tapped. */
 function applyTillDefaults(item){
@@ -3149,7 +3151,7 @@ function posDenomLack(given,avail){return POS_DENOMS.filter(function(d){return (
 function posDenomPadHtml(){
   return '<span class="pz-lbl">Cash received — enter note/coin counts</span>'
     +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:0.3rem;margin-top:0.3rem;">'
-    +POS_DENOMS.map(function(d){return '<label style="font-size:0.68rem;color:var(--tm);display:flex;flex-direction:column;gap:0.1rem;">'+d.lbl+'<input class="pz-in" type="number" min="0" step="1" data-prd="'+d.k+'" data-prv="'+d.v+'" placeholder="0" style="padding:0.2rem 0.3rem;"/></label>';}).join('')
+    +POS_DENOMS.map(function(d){return '<label style="font-size:0.68rem;color:var(--tm);display:flex;flex-direction:column;gap:0.1rem;">'+d.lbl+'<input class="pz-in" type="number" min="0" step="1" id="posRcv_'+d.k+'" data-prd="'+d.k+'" data-prv="'+d.v+'" placeholder="0" style="padding:0.2rem 0.3rem;"/></label>';}).join('')
     +'</div><div id="posDenomInfo" style="font-size:0.8rem;font-weight:600;margin-top:0.45rem;"></div>';
 }
 /* ---------- scoped line-item discounts (Feature A) ---------- */
@@ -3284,11 +3286,14 @@ function renderPosCart(options){
       +(isPlat||correction||posQrTicket?'':'<button class="pz-btn sec" id="posHold" style="flex:1;"'+(keys.length?'':' disabled')+'>Hold</button>')
       +'<button class="pz-btn sec" id="posClear" style="flex:1;"'+(keys.length||correction?'':' disabled')+'>'+(correction?'Cancel correction':'Clear')+'</button>'
     +'</div>';
-  restorePosDraft(p);telemetry().metric('cart_render',performance.now()-_rt,true);if(window.__refreshWorkspaceStatus)window.__refreshWorkspaceStatus();
-  var _chsel=document.getElementById('posChannelSel'); if(_chsel)_chsel.value=posChannel; if(_chsel)_chsel.onchange=function(){ var v=this.value; if(v===posChannel)return; if(Object.keys(posCart).length&&!confirm('Switching channel clears the current sale — prices differ between in-store and platform. Continue?')){ this.value=posChannel; return; } posChannel=v; posCart={}; window.__posPkgs=[]; posScopedDisc=[]; setTimeout(buildPOS,0); };
-  p.querySelectorAll('[data-rm]').forEach(function(b){b.onclick=function(){delete posCart[b.getAttribute('data-rm')];renderPosCart();};});
+  restorePosDraft(p);p.oninput=p.onchange=trackPosDraft;telemetry().metric('cart_render',performance.now()-_rt,true);if(window.__refreshWorkspaceStatus)window.__refreshWorkspaceStatus();
+  var _chsel=document.getElementById('posChannelSel'); if(_chsel)_chsel.value=posChannel; if(_chsel)_chsel.onchange=function(){ var v=this.value; if(v===posChannel)return; if(Object.keys(posCart).length&&!confirm('Switching channel clears the current sale — prices differ between in-store and platform. Continue?')){ this.value=posChannel; return; } posChannel=v; posCart={}; window.__posPkgs=[]; posScopedDisc=[]; posPaymentVerification=null; posDraft=posDraft.posCust?{posCust:posDraft.posCust}:{}; setTimeout(buildPOS,0); };
+  p.querySelectorAll('[data-rm]').forEach(function(b){b.onclick=function(){delete posCart[b.getAttribute('data-rm')];
+    // Last item gone means this sale is gone: its money must not wait for the next customer.
+    if(!Object.keys(posCart).length&&!correction){capturePosDraft(p);posPaymentVerification=null;posDraft=posDraft.posCust?{posCust:posDraft.posCust}:{};renderPosCart({fresh:true});return;}renderPosCart();};});
   var disc=document.getElementById('posDisc');
-  var splitRows=[];
+  // Kept in the sale draft, not only on screen, so a redraw never wipes what the cashier entered.
+  var splitRows=posDraft.__splitRows||(posDraft.__splitRows=[]);
   var pay=null, splitChk=null;
   function grandTotal(){ var d=isPlat?0:((Number(disc&&disc.value)||0)+scopedDiscTotal()+posLoyaltyDiscount()); var tot=Math.max(0,sub-d);
     var tax=isPlat?null:posTaxNow(),row=document.getElementById('posTaxRow');
@@ -3347,14 +3352,14 @@ function renderPosCart(options){
   }
   if(isPlat){ var _plr=document.getElementById('posPlatRef'); if(_plr)_plr.oninput=refreshPlat; p.querySelectorAll('[data-plat-discount]').forEach(function(inp){inp.oninput=refreshPlat;}); refreshPlat(); }
   else if(!correction) {
-  var curChange=0;
-  function updateKeep(){ var w=document.getElementById('posKeepWrap'); if(!w)return; var isc=isCashMethod(pay?pay.value:'Cash'); var show=isc&&curChange>0.001; w.style.display=show?'block':'none'; var k=document.getElementById('posKeep'); var kw=document.getElementById('posKeepAmtWrap'); var amt=document.getElementById('posKeepAmt'); if(!show){ if(k)k.checked=false; if(kw)kw.style.display='none'; return; } if(amt){amt.max=curChange;amt.placeholder=String(curChange);} if(k&&k.checked){ if(kw)kw.style.display='block'; if(amt&&!amt.value)amt.value=curChange; } }
-  function refreshSingle(){ var tot=grandTotal(); var tender=document.getElementById('posTender'); var t=Number(tender&&tender.value)||0; curChange=t?Math.max(0,Math.round((t-tot)*100)/100):0; var ch=document.getElementById('posChange'); if(ch)ch.textContent=t?('Change: '+peso(curChange)):''; updateKeep(); }
+  var curChange=0,keptTip=posDraft.__keepTip;
+  function updateKeep(){ var w=document.getElementById('posKeepWrap'); if(!w)return; var isc=isCashMethod(pay?pay.value:'Cash'); var show=isc&&curChange>0.001; w.style.display=show?'block':'none'; var k=document.getElementById('posKeep'); var kw=document.getElementById('posKeepAmtWrap'); var amt=document.getElementById('posKeepAmt'); if(!show){ if(k)k.checked=false; if(kw)kw.style.display='none'; return; } if(amt){amt.max=curChange;amt.placeholder=String(curChange);} if(k&&k.checked){ if(kw)kw.style.display='block'; if(amt&&!amt.value)amt.value=curChange; } posDraft.__keepTip=k&&k.checked?curChange:0; }
+  function refreshSingle(){ if(denomTrackingOn())return refreshDenom(); var tot=grandTotal(); var tender=document.getElementById('posTender'); var t=Number(tender&&tender.value)||0; curChange=t?Math.max(0,Math.round((t-tot)*100)/100):0; var ch=document.getElementById('posChange'); if(ch)ch.textContent=t?('Change: '+peso(curChange)):''; updateKeep(); }
   pay=document.getElementById('posPay');
   function renderReceivingAccount(){var wrap=document.getElementById('posAccountWrap');if(!wrap)return;var opts=paymentAccountOptions(pay.value),saved=posDraft.posReceivingAccount&&posDraft.posReceivingAccount.value;if(!opts.length){wrap.innerHTML='<div style="color:#c0392b;font-weight:600;font-size:.75rem;">No receiving account is assigned in POS Settings. This method cannot be charged.</div>';return;}wrap.innerHTML='<span class="pz-lbl">Receiving account</span><select class="pz-in" id="posReceivingAccount">'+opts.map(function(a){return '<option value="'+esc(a.id)+'"'+(a.id===saved?' selected':'')+'>'+esc(a.name)+'</option>';}).join('')+'</select>'+(opts.length>1?'<div style="font-size:.7rem;color:var(--tl);margin-top:.15rem;">Select the account where this customer transfer was actually received.</div>':'');var sel=document.getElementById('posReceivingAccount');if(sel)sel.onchange=invalidatePaymentVerification;}
   function syncPayMethod(changed){var isc=isCashMethod(pay.value);document.getElementById('posCashWrap').style.display=isc?'block':'none';var rw=document.getElementById('posRefWrap');if(rw)rw.style.display=isc?'none':'block';if(!isc)renderReceivingAccount();updateKeep();if(changed)invalidatePaymentVerification();}pay.onchange=function(){syncPayMethod(true);};syncPayMethod(false);
   var tender0=document.getElementById('posTender'); if(tender0)tender0.oninput=refreshSingle;
-  var pk=document.getElementById('posKeep'); if(pk)pk.onchange=function(){var kw=document.getElementById('posKeepAmtWrap'); if(kw)kw.style.display=this.checked?'block':'none'; var amt=document.getElementById('posKeepAmt'); if(this.checked&&amt&&!amt.value)amt.value=curChange; if(denomTrackingOn())refreshDenom();};
+  var pk=document.getElementById('posKeep'); if(pk)pk.onchange=function(){var kw=document.getElementById('posKeepAmtWrap'); if(kw)kw.style.display=this.checked?'block':'none'; var amt=document.getElementById('posKeepAmt'); if(this.checked&&amt&&!amt.value)amt.value=curChange; refreshSingle();};
   // Change given (1 Nov 2026): the POS suggests change from its note/coin count. When the cashier
   // hands over different notes, "Edit change given" records what actually left the drawer so the
   // count stays true. When the count cannot make the change, the cashier can record the bill break
@@ -3370,6 +3375,7 @@ function renderPosCart(options){
     function ln(l,v,bold){return '<div style="display:flex;justify-content:space-between;'+(bold?'font-weight:700;':'')+'"><span>'+l+'</span><span>'+v+'</span></div>';}
     var key=JSON.stringify(r.counts)+'|'+tot;
     if(key!==chgEditKey){chgEditKey=key;if(chgEdit){chgEdit=null;var ob=document.getElementById('posChgEd');if(ob){ob.style.display='none';ob.innerHTML='';}}}
+    posDraft.__chgEdit=chgEdit?{key:key,counts:chgEdit}:null;
     if(r.total<tot-0.001){ el.innerHTML=ln('Amount tendered',peso(r.total))+'<div style="color:var(--tl);margin-top:0.15rem;">'+peso(tot-r.total)+' more needed for the '+peso(tot)+' sale.</div>'; window.__posChange=null; curChange=0; updateKeep(); return; }
     var change=Math.round((r.total-tot)*100)/100; curChange=change; updateKeep();
     var html=ln('Amount tendered',peso(r.total)); var balanced=true;
@@ -3392,29 +3398,32 @@ function renderPosCart(options){
     el.innerHTML=html;
     el.querySelectorAll('[data-chg]').forEach(function(b){b.onclick=function(){var k=b.getAttribute('data-chg');var pc=window.__posChange||{};if(k==='edit')chgEdOpen(pc.dueDenoms||{});else if(k==='swap')window.__posCashSwap(refreshDenom);else window.__posDrawerRecount(refreshDenom,pc.received||{});};});
   }
-  if(denomTrackingOn()){ document.querySelectorAll('[data-prd]').forEach(function(inp){inp.oninput=refreshDenom;}); refreshDenom(); }
+  if(denomTrackingOn()){ document.querySelectorAll('[data-prd]').forEach(function(inp){inp.oninput=refreshDenom;}); var keptChg=posDraft.__chgEdit; refreshDenom(); if(keptChg&&keptChg.key===chgEditKey)chgEdOpen(keptChg.counts); }
   splitChk=document.getElementById('posSplitChk');
   function renderSplit(){
-    var tot=grandTotal(); if(!splitRows.length)splitRows=[{method:shift&&shift.floatSource==='cashless'?(posActiveMethods()[0]||{}).name:'Cash',amount:tot}];
+    var tot=grandTotal(); if(!splitRows.length)splitRows.push({method:shift&&shift.floatSource==='cashless'?(posActiveMethods()[0]||{}).name:'Cash',amount:tot,cash:isCashMethod(pay.value)?posRcvRead().counts:{}});
     var cont=document.getElementById('posSplitRows');
     cont.innerHTML=splitRows.map(function(r,i){var opts=posActiveMethods().map(function(m){return '<option'+(r.method===m.name?' selected':'')+'>'+m.name+'</option>';}).join('');var row='<div style="display:flex;gap:0.3rem;margin-bottom:0.3rem;"><select class="pz-in" data-pm="'+i+'" style="flex:1;">'+opts+'</select><input class="pz-in" data-pa="'+i+'" type="number" step="any" style="width:100px;" value="'+r.amount+'"/>'+(splitRows.length>1?'<button class="pz-btn warn" data-pd="'+i+'" style="padding:0.2rem 0.45rem;">✕</button>':'')+'</div>';
-      if(!isCashMethod(r.method)){var accts=paymentAccountOptions(r.method);if(!r.receivingAccountId&&accts.length===1)r.receivingAccountId=accts[0].id;row+='<select class="pz-in" data-pacct="'+i+'" style="margin-bottom:.3rem;font-size:.78rem;">'+(accts.length?accts.map(function(a){return '<option value="'+esc(a.id)+'"'+(r.receivingAccountId===a.id?' selected':'')+'>'+esc(a.name)+'</option>';}).join(''):'<option value="">No receiving account assigned</option>')+'</select><input class="pz-in" data-pr="'+i+'" placeholder="Ref no. for '+r.method+' — required" value="'+(r.ref||'')+'" style="margin-bottom:0.5rem;font-size:0.78rem;"/>';}
-      else if(denomTrackingOn()){row+='<div style="margin:0 0 0.5rem 0;padding:0.35rem 0.45rem;background:#f7f3ec;border-radius:6px;"><div style="font-size:0.7rem;color:var(--tl);margin-bottom:0.2rem;">Cash received for this portion — enter notes/coins</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(60px,1fr));gap:0.25rem;">'+POS_DENOMS.map(function(d){return '<label style="font-size:0.6rem;color:var(--tm);display:flex;flex-direction:column;">'+d.lbl+'<input class="pz-in" type="number" min="0" step="1" data-sdrow="'+i+'" data-sdk="'+d.k+'" data-sdv="'+d.v+'" placeholder="0" style="padding:0.08rem 0.2rem;"/></label>';}).join('')+'</div><div data-sdinfo="'+i+'" style="font-size:0.72rem;font-weight:600;margin-top:0.2rem;"></div></div>';}
+      if(!isCashMethod(r.method)){var accts=paymentAccountOptions(r.method);if(!r.receivingAccountId&&accts.length===1)r.receivingAccountId=accts[0].id;row+='<select class="pz-in" data-pacct="'+i+'" style="margin-bottom:.3rem;font-size:.78rem;">'+(accts.length?accts.map(function(a){return '<option value="'+esc(a.id)+'"'+(r.receivingAccountId===a.id?' selected':'')+'>'+esc(a.name)+'</option>';}).join(''):'<option value="">No receiving account assigned</option>')+'</select><input class="pz-in" data-pr="'+i+'" placeholder="Ref no. for '+r.method+' — required" value="'+esc(r.ref)+'" style="margin-bottom:0.5rem;font-size:0.78rem;"/>';}
+      else if(denomTrackingOn()){row+='<div style="margin:0 0 0.5rem 0;padding:0.35rem 0.45rem;background:#f7f3ec;border-radius:6px;"><div style="font-size:0.7rem;color:var(--tl);margin-bottom:0.2rem;">Cash received for this portion — enter notes/coins</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(60px,1fr));gap:0.25rem;">'+POS_DENOMS.map(function(d){return '<label style="font-size:0.6rem;color:var(--tm);display:flex;flex-direction:column;">'+d.lbl+'<input class="pz-in" type="number" min="0" step="1" data-sdrow="'+i+'" data-sdk="'+d.k+'" data-sdv="'+d.v+'" value="'+esc((r.cash||{})[d.k])+'" placeholder="0" style="padding:0.08rem 0.2rem;"/></label>';}).join('')+'</div><div data-sdinfo="'+i+'" style="font-size:0.72rem;font-weight:600;margin-top:0.2rem;"></div></div>';}
       return row;}).join('');
     function splitInfo(){var assigned=splitRows.reduce(function(s,r){return s+(Number(r.amount)||0);},0);document.getElementById('posSplitInfo').innerHTML='Assigned '+peso(assigned)+' / Total '+peso(grandTotal())+' · '+(Math.abs(assigned-grandTotal())<0.01?'<span style="color:#2a9d5c;">balanced</span>':'<span style="color:#e63946;">off by '+peso(grandTotal()-assigned)+'</span>');}
     splitInfo();
-    function sdRecalc(i){var received=0;cont.querySelectorAll('[data-sdrow="'+i+'"]').forEach(function(inp){received+=(Number(inp.value)||0)*(Number(inp.getAttribute('data-sdv'))||0);});received=Math.round(received*100)/100;var amt=Number(splitRows[i].amount)||0;var info=cont.querySelector('[data-sdinfo="'+i+'"]');if(!info)return;if(received<amt-0.001){info.innerHTML='<span style="color:#c0392b;">Received '+peso(received)+' · short '+peso(amt-received)+'</span>';}else{info.innerHTML='Received '+peso(received)+' · change '+peso(Math.round((received-amt)*100)/100);}}
+    function sdRecalc(i){if(!Object.keys(splitRows[i].cash||{}).length)return;var received=0;cont.querySelectorAll('[data-sdrow="'+i+'"]').forEach(function(inp){received+=(Number(inp.value)||0)*(Number(inp.getAttribute('data-sdv'))||0);});received=Math.round(received*100)/100;var amt=Number(splitRows[i].amount)||0;var info=cont.querySelector('[data-sdinfo="'+i+'"]');if(!info)return;if(received<amt-0.001){info.innerHTML='<span style="color:#c0392b;">Received '+peso(received)+' · short '+peso(amt-received)+'</span>';}else{info.innerHTML='Received '+peso(received)+' · change '+peso(Math.round((received-amt)*100)/100);}}
     cont.querySelectorAll('[data-pm]').forEach(function(s){s.onchange=function(){var row=splitRows[+s.getAttribute('data-pm')],opts=paymentAccountOptions(s.value);row.method=s.value;row.receivingAccountId=opts.length?opts[0].id:'';posPaymentVerification=null;renderSplit();refreshChargeAction();};});
-    cont.querySelectorAll('[data-pa]').forEach(function(inp){inp.oninput=function(){splitRows[+inp.getAttribute('data-pa')].amount=Number(inp.value)||0;posPaymentVerification=null;splitInfo();refreshChargeAction();};});
+    cont.querySelectorAll('[data-pa]').forEach(function(inp){inp.oninput=function(){splitRows[+inp.getAttribute('data-pa')].amount=Number(inp.value)||0;posPaymentVerification=null;splitInfo();refreshChargeAction();sdRecalc(+inp.getAttribute('data-pa'));};});
     cont.querySelectorAll('[data-pr]').forEach(function(inp){inp.oninput=function(){splitRows[+inp.getAttribute('data-pr')].ref=inp.value;invalidatePaymentVerification();};});
     cont.querySelectorAll('[data-pacct]').forEach(function(inp){inp.onchange=function(){splitRows[+inp.getAttribute('data-pacct')].receivingAccountId=inp.value;invalidatePaymentVerification();};});
-    cont.querySelectorAll('[data-sdrow]').forEach(function(inp){inp.oninput=function(){sdRecalc(+inp.getAttribute('data-sdrow'));};});
+    cont.querySelectorAll('[data-sdrow]').forEach(function(inp){inp.oninput=function(){var i=+inp.getAttribute('data-sdrow'),r=splitRows[i];(r.cash=r.cash||{})[inp.getAttribute('data-sdk')]=inp.value;sdRecalc(i);};});
+    splitRows.forEach(function(r,i){sdRecalc(i);});
     cont.querySelectorAll('[data-pd]').forEach(function(b){b.onclick=function(){splitRows.splice(+b.getAttribute('data-pd'),1);posPaymentVerification=null;renderSplit();refreshChargeAction();};});
   }
   if(disc)disc.oninput=function(){ posPaymentVerification=null;if(splitChk.checked)renderSplit(); else refreshSingle();refreshChargeAction(); };
-  splitChk.onchange=function(){ posPaymentVerification=null;document.getElementById('posPaySingle').style.display=this.checked?'none':'block'; document.getElementById('posPaySplit').style.display=this.checked?'block':'none'; if(this.checked){splitRows=[];renderSplit();} else refreshSingle();refreshChargeAction(); };
+  function showPayMode(){var on=splitChk.checked;document.getElementById('posPaySingle').style.display=on?'none':'block';document.getElementById('posPaySplit').style.display=on?'block':'none';if(on)renderSplit();else refreshSingle();}
+  splitChk.onchange=function(){ posPaymentVerification=null;if(this.checked&&splitRows.length===1)splitRows[0].amount=grandTotal();showPayMode();refreshChargeAction(); };
   document.getElementById('posAddPay').onclick=function(){posPaymentVerification=null;var methods=posActiveMethods(),defaultMethod=methods.length?methods[0].name:'Cash';splitRows.push({method:defaultMethod,amount:0});renderSplit();refreshChargeAction();};
-  refreshSingle();
+  showPayMode();
+  if(keptTip&&keptTip===curChange&&pk){pk.checked=true;refreshSingle();} // same change due: the customer is still leaving it
   var payRef=document.getElementById('posPayRef');if(payRef)payRef.oninput=invalidatePaymentVerification;var paidAmount=document.getElementById('posPaidAmount');if(paidAmount)paidAmount.oninput=invalidatePaymentVerification;
   }
   refreshChargeAction();
@@ -3594,7 +3603,7 @@ async function completeCompletedOrderCorrection(total){
   posCompletedCorrection=null;posCart={};posDraft={};posPaymentVerification=null;posScopedDisc=[];window.__posPkgs=[];renderPosCart({fresh:true});showReceipt(receipt);alert('POS confirmed the corrected order, inventory and Finance Books.'+(refund>0?' Hand '+peso(refund)+' cash to the customer now.':''));
 }
 window.__posBeginCompletedCorrection=beginCompletedOrderCorrection;
-window.__pos={available:posIsAvail,refreshEventMenu:function(){if(document.getElementById('posItems'))drawPosItems();},render:function(){if(document.getElementById('posCartPanel'))renderPosCart();},loadCart:function(c){posCompletedCorrection=null;posQrTicket=null;posCart=c||{};if(window.switchTab)window.switchTab('pos',document.querySelector('.admin-tab'));buildPOS();},hasItems:function(){return !!posCompletedCorrection||Object.keys(posCart).length>0;},busy:function(){return posChargeBusy;},addPackage:function(components,meta){if(posCompletedCorrection){alert('Packages cannot be added while correcting a completed order.');return;}(components||[]).forEach(function(c){var key=uid('pc_');posCart[key]={registerId:window.posRegisterId||'',eventShiftId:(window.__posShift||{}).id,itemKey:c.itemKey,name:c.name,cat:c.cat||'',size:c.size||null,optLabels:c.optLabels||[],details:c.details||('pkg: '+meta.name),qty:c.qty,unitTotal:c.unitTotal,stream:(meta.type==='promo'?'promo':'events'),pkgId:meta.id};});window.__posPkgs=window.__posPkgs||[];window.__posPkgs.push(meta);renderPosCart();}};
+window.__pos={available:posIsAvail,refreshEventMenu:function(){if(document.getElementById('posItems'))drawPosItems();},render:function(){if(document.getElementById('posCartPanel'))renderPosCart();},loadCart:function(c){posCompletedCorrection=null;posQrTicket=null;posDraft={};posPaymentVerification=null;posCart=c||{};if(window.switchTab)window.switchTab('pos',document.querySelector('.admin-tab'));buildPOS();},hasItems:function(){return !!posCompletedCorrection||Object.keys(posCart).length>0;},busy:function(){return posChargeBusy;},addPackage:function(components,meta){if(posCompletedCorrection){alert('Packages cannot be added while correcting a completed order.');return;}(components||[]).forEach(function(c){var key=uid('pc_');posCart[key]={registerId:window.posRegisterId||'',eventShiftId:(window.__posShift||{}).id,itemKey:c.itemKey,name:c.name,cat:c.cat||'',size:c.size||null,optLabels:c.optLabels||[],details:c.details||('pkg: '+meta.name),qty:c.qty,unitTotal:c.unitTotal,stream:(meta.type==='promo'?'promo':'events'),pkgId:meta.id};});window.__posPkgs=window.__posPkgs||[];window.__posPkgs.push(meta);renderPosCart();}};
 
 /* ══════════ DEDUCTION ENGINE ══════════ */
 function computeUsage(lineItems){
