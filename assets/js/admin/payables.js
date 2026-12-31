@@ -24,12 +24,16 @@ async function load(more){
   cursor=page.length?page[0].id:null;rows=more?rows.concat(page.reverse()):page.reverse();render(hasMore);
  }catch(e){if(request===generation)fail(e);}
 }
+function isRefund(bill){return bill.type==='customer_change_refund';}
 function needsSupplierReview(bill){
- return /^(?:unknown|cannot identify|unidentified|n\/a|-)$/i.test(String(bill.party||'unknown').trim())||!String(bill.party||'').trim();
+ return !isRefund(bill)&&(/^(?:unknown|cannot identify|unidentified|n\/a|-)$/i.test(String(bill.party||'unknown').trim())||!String(bill.party||'').trim());
 }
 function remainingBalance(bill){return Number(bill.remainingAmount!=null?bill.remainingAmount:bill.amount)||0;}
 function canPayBill(bill){
- return bill.status==='open'&&!bill.provisional&&bill.type!=='customer_change_refund'&&!needsSupplierReview(bill)&&remainingBalance(bill)>0;
+ return bill.status==='open'&&!bill.provisional&&!isRefund(bill)&&!needsSupplierReview(bill)&&remainingBalance(bill)>0;
+}
+function canCloseRefund(bill){
+ return bill.status==='open'&&isRefund(bill)&&bill.sourceType==='discrepancy'&&remainingBalance(bill)>0&&['owner','superadmin','admin','manager'].includes((window.__accazaAuthz||{}).role);
 }
 function billReference(bill){
  return window.AccazaRef?window.AccazaRef.bill(bill):bill.documentNo||bill.ref||'Reference unavailable';
@@ -40,11 +44,11 @@ function modeButton(id,label,value){
 }
 function billActions(bill){
  var review=needsSupplierReview(bill);
- return (canPayBill(bill)?'<button type="button" class="pz-btn" data-ap-pay>Pay bill</button> ':'')+'<button type="button" class="pz-btn sec" data-ap-detail>'+(review?'View source':'Details')+'</button>';
+ return (canPayBill(bill)?'<button type="button" class="pz-btn" data-ap-pay>Pay bill</button> ':'')+(canCloseRefund(bill)?'<button type="button" class="pz-btn" data-ap-over>Close to 6110</button> ':'')+'<button type="button" class="pz-btn sec" data-ap-detail>'+(review?'View source':'Details')+'</button>';
 }
 function registerRow(bill){
  var review=needsSupplierReview(bill);
- return '<tr><th scope="row"'+(review?' class="ap-review"':'')+'>'+esc(review?'Supplier needs review':bill.party)+'</th><td>'+esc(billReference(bill))+'</td><td>'+esc(bill.due||'—')+'</td><td class="r ap-amount">'+money(remainingBalance(bill))+'</td><td class="ap-actions">'+billActions(bill)+'</td></tr>';
+ return '<tr><th scope="row"'+(review?' class="ap-review"':'')+'>'+esc(review?'Supplier needs review':(isRefund(bill)?'Customer refund · ':'')+(bill.party||'unknown'))+'</th><td>'+esc(billReference(bill))+'</td><td>'+esc(bill.due||'—')+'</td><td class="r ap-amount">'+money(remainingBalance(bill))+'</td><td class="ap-actions">'+billActions(bill)+'</td></tr>';
 }
 function render(hasMore){
  lastHasMore=hasMore;
@@ -75,6 +79,7 @@ function render(hasMore){
   wrap.querySelectorAll('tbody tr').forEach(function(tr,index){
    var bill=rows[index],pay=tr.querySelector('[data-ap-pay]');
    tr.querySelector('[data-ap-detail]').onclick=function(){detail(bill.id);};
+   var over=tr.querySelector('[data-ap-over]');if(over)over.onclick=function(){closeRefund(bill);};
    if(pay)pay.onclick=function(){payBill(bill.id,remainingBalance(bill));};
   });
   list.appendChild(wrap);
@@ -168,7 +173,7 @@ async function submit(payload){
  }catch(error){
   var code=String(error&&error.code||'').replace(/^functions\//,'');
   if(!saved&&['invalid-argument','permission-denied','unauthenticated','failed-precondition','not-found'].includes(code))sessionStorage.removeItem(key);
-  if(saved&&selected.length&&['failed-precondition','not-found','invalid-argument'].includes(code)){
+  if(saved&&(selected.length||payload.action==='close_customer_payable_to_over_short')&&['failed-precondition','not-found','invalid-argument'].includes(code)){
    // Supplier settlements use the command ID as their atomic movement key.
    var a=api(),movement=await a.get(a.ref(a.db,'financialMovements/'+pending.id));
    sessionStorage.removeItem(key);
@@ -176,6 +181,13 @@ async function submit(payload){
   }
   throw error;
  }
+}
+async function closeRefund(bill){
+ try{
+  await window.AccazaFormDialog.run({title:'Close to Cash Over / Short',subtitle:money(remainingBalance(bill))+' moves from Customer Refund Payable (2030) to Cash Over / Short (6110). No cash is paid out. Use this only when no customer will claim it.',submitLabel:'Close refund',fields:[{name:'date',label:'Accounting date',type:'date',required:true,value:today()},{name:'reason',label:'Reason',type:'text',required:true}]},function(v){
+   return submit({action:'close_customer_payable_to_over_short',documentId:bill.id,date:v.date,reason:v.reason});
+  });await load(false);
+ }catch(e){if(!String(e.code||e).includes('cancelled'))alert('Could not close refund: '+(e.message||e));}
 }
 async function payBill(id,remaining){
  if(window.canOpenAdminRoute && window.canOpenAdminRoute('petty')){

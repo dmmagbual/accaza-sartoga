@@ -26,6 +26,13 @@ for(const change of [{status:'paid'},{provisional:true},{type:'customer_change_r
  assert.equal(t.canPayBill({...knownBill,...change}),false);
 }
 assert.equal(t.canPayBill({...knownBill,status:null}),false);
+const refundRow={party:'cannot identify',ref:'cannot identify',type:'customer_change_refund',sourceType:'discrepancy',status:'open',amount:5};
+assert.doesNotMatch(t.registerRow(refundRow),/data-ap-over/);
+window.__accazaAuthz.role='manager';
+assert.match(t.registerRow(refundRow),/Customer refund · cannot identify/);
+assert.match(t.registerRow(refundRow),/data-ap-over/);
+assert.doesNotMatch(t.registerRow(refundRow),/Supplier needs review|data-ap-pay/);
+for(const change of [{sourceType:'order_rejection'},{remainingAmount:0},{status:'paid'},{type:'inventory'}])assert.doesNotMatch(t.registerRow({...refundRow,...change}),/data-ap-over/);
 const data=Array.from({length:65},(_,i)=>({id:String(i).padStart(3,'0'),status:'open'})).concat([{id:'old',status:null},{id:'paid',status:'paid'}]);
 readHandler=async q=>{const {constraints}=q,lo=constraints.find(x=>'start'in x).start,upper=constraints.find(x=>'end'in x),limit=constraints.find(x=>'limit'in x).limit;const match=data.filter(x=>x.status===lo&&(!upper.key||x.id<=upper.key)).slice(-limit);return {forEach(fn){match.forEach(x=>fn({key:x.id,val:()=>x}));}};};
 await t.load(false);assert.equal(t.state().rows.length,50);assert.equal(t.state().lastHasMore,true);await t.load(true);assert.equal(t.state().rows.length,65);assert.equal(new Set(t.state().rows.map(x=>x.id)).size,65);
@@ -39,6 +46,11 @@ api.postFinancialCommand=async()=>{throw Object.assign(Error('Balance changed'),
 readHandler=async path=>{assert.match(path,/^financialMovements\//);return {exists:()=>false};};
 await assert.rejects(t.submit(batch),/Balance changed/);
 assert.equal(store.size,0);
+api.postFinancialCommand=async()=>{throw Error('Response lost');};
+const close={action:'close_customer_payable_to_over_short',documentId:'r1',date:'2026-12-31',reason:'x'};
+await assert.rejects(t.submit(close),/lost/);assert.equal(store.size,1);
+api.postFinancialCommand=async()=>{throw Object.assign(Error('no longer open'),{code:'functions/failed-precondition'});};
+await assert.rejects(t.submit(close),/no longer open/);assert.equal(store.size,0,'a settled refund does not leave a stuck retry banner');
 api.postFinancialCommand=originalPost;
 permission=false;await assert.rejects(t.submit(draft),/access/);permission=true;
 let resolveRead;readHandler=()=>new Promise(resolve=>{resolveRead=resolve;});const before=root.innerHTML;const pending=t.detail('bill');window.__accazaPayablesDeactivate();resolveRead({val:()=>({party:'secret',status:'open'})});await pending;assert.equal(root.innerHTML,'');
