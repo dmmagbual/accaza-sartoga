@@ -18,7 +18,7 @@ assert.ok(!/SUPERDAD|Ollama|DeepSeek/.test(dashboardSource),'the Operations Cent
 for(const provider of ['Gemini','Groq','Cloudflare','Qwen','OpenRouter'])assert.ok(dashboardSource.includes(provider),`the Operations Center AI guidance must name ${provider}`);
 const pick=(start,end)=>{const a=source.indexOf(start),b=source.indexOf(end,a);assert.ok(a>=0&&b>a,`missing ${start}`);return source.slice(a,b);};
 const lineOf=start=>{const a=source.indexOf(start);assert.ok(a>=0,`missing ${start}`);return source.slice(a,source.indexOf('\n',a)+1);};
-let code=lineOf('function accazaAiText(')+lineOf('function accazaAiProviderFailure(')+lineOf('function accazaAiAnswer(')
+let code=lineOf('function accazaAiText(')+lineOf('function accazaAiProviderFailure(')
   +pick('const ACCAZA_AI_REQUEST_BUDGET_MS','// General chat (admin General chat')
   +pick('async function accazaAiRecordProviderHealth(','exports.askAccazaAI=');
 // Shrink the real time limits 1000x so the timeout paths run in milliseconds.
@@ -26,7 +26,7 @@ code=code.replace('ACCAZA_AI_REQUEST_BUDGET_MS = 110000','ACCAZA_AI_REQUEST_BUDG
   .replace('ACCAZA_AI_MIN_ATTEMPT_MS = 8000','ACCAZA_AI_MIN_ATTEMPT_MS = 80')
   .replace('Math.max(1000,Number(timeoutMs)','Math.max(1,Number(timeoutMs)');
 class HttpsError extends Error{constructor(code,message,details){super(message);this.code=code;this.details=details;}}
-const build=new Function('HttpsError','fetch','accazaAiDay',`${code};return{accazaAiFetchJson,accazaAiWithFallback,accazaAiRecordProviderHealth,accazaAiAnswer,accazaAiTrimToSentence,accazaAiProviderMessage};`);
+const build=new Function('HttpsError','fetch','accazaAiDay',`${code};return{accazaAiFetchJson,accazaAiWithFallback,accazaAiRecordProviderHealth,accazaAiProviderMessage};`);
 const warn=console.warn;console.warn=()=>{};
 function fakeDb(){const store={};return{store,ref(p){return{async transaction(fn){const next=fn(store[p]);if(next!==undefined)store[p]=next;return{committed:next!==undefined};}};}};}
 // Behaves like a hung server: it never answers, and (like real fetch) rejects once aborted.
@@ -61,8 +61,6 @@ assert.equal(lib.accazaAiProviderMessage({errors:[{code:4006,message:'daily free
 assert.equal(lib.accazaAiProviderMessage({error:{message:'quota'}},'fb',429),'HTTP 429: quota');
 assert.equal(lib.accazaAiProviderMessage({},'fb',500),'HTTP 500: fb');
 assert.equal(lib.accazaAiProviderMessage(null,'fb'),'fb');
-// 5. An empty answer is a provider failure (falls through), not a user-facing error.
-assert.throws(()=>lib.accazaAiAnswer('   '),e=>e.details&&e.details.providerFailure===true);
 // 6. A non-provider error (e.g. permission) is rethrown immediately, never swallowed.
 {let called=false;await assert.rejects(lib.accazaAiWithFallback([provider('gemini',()=>Promise.reject(new HttpsError('permission-denied','no'))),provider('cloudflare',()=>{called=true;return Promise.resolve('x');})],{db:fakeDb()}),e=>e.code==='permission-denied');assert.equal(called,false);}
 // 7. Everything fails: one clean user message, and the failure is recorded.
@@ -73,8 +71,6 @@ const h=db.store['/accazaAiProviderHealth/2026-09-25'];assert.equal(h.failedQues
 assert.ok(qwenLimit<=900&&qwenLimit>=600,'Qwen gets the budget minus the next provider\'s reserve, capped at its own limit');}
 // 9. Disabled providers are skipped; none configured is a configuration error.
 await assert.rejects(lib.accazaAiWithFallback([provider('gemini',ok('x'),{enabled:()=>false})],{db:fakeDb()}),e=>e.code==='failed-precondition');
-// 10. A reply cut by the token cap ends at a full sentence.
-assert.equal(lib.accazaAiTrimToSentence('A flat white is a small espresso drink with microfoam. It originated in Austral'),'A flat white is a small espresso drink with microfoam.');
 // 11. Reply formatter: Markdown from any provider becomes clean chat text with tidy lists.
 {const fmtCode=pick('function accazaAiProseAnswer(','\nasync function askGeminiAccazaAi(');
 const format=new Function('accazaAiProviderFailure',`${fmtCode};return accazaAiProseAnswer;`)(message=>new HttpsError('unavailable',message,{providerFailure:true}));

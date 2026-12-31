@@ -193,7 +193,7 @@ assert.match(manualJournal, /if\(blockedRow\)throw new HttpsError\("failed-preco
 const register = read('src/admin/register/40-revolving-fund.js');
 assert.ok(!/type:'purchase_advance'/.test(register), 'the register must never write a purchase_advance pay-out again');
 assert.ok(!/Release cash for a purchase/.test(register), 'the drawer-release form is gone, not merely shadowed by an early return');
-assert.match(register, /function purchaseCashAdvance\(\)\{ alert\('Supplier payments now come from Undeposited Collection/, 'the retired action still explains where supplier payments are recorded');
+assert.ok(!/purchaseCashAdvance/.test(register), 'the retired drawer-release action stays removed');
 assert.ok(!/'purchase_cash_advance'/.test(register), 'the register no longer requests the drawer-release approval');
 // Cash-in and the shift lifecycle must survive untouched.
 assert.match(read('src/admin/register/50-cash-movements.js'), /payIns/, 'cash-in still writes the drawer pay-ins');

@@ -10,7 +10,6 @@
 // date after today's Manila business date.
 // ---------------------------------------------------------------------------
 const VOUCHER_CONTROLLED_TYPES = ["loan_repayment", "staff_advance", "customer_refund"];
-const VOUCHER_EXPENSE_CATEGORIES = ["operating_supplies","office_supplies","utilities","internet_phone","marketing","repairs","bank_fees","rent","salaries","transport","staff_meals","miscellaneous","other_expense"];
 const PETTY_VOUCHER_MUTATION_LEASE_MS = 120000;
 
 async function claimPettyVoucherMutation(db, voucherId, ownerId, actor, registry) {

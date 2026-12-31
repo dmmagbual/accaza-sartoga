@@ -1,6 +1,5 @@
 
 // APP CUSTOMER LOGIN + TRACKING
-let appCustomersMap={};
 function isAppMode(){return document.documentElement.classList.contains('app-mode')||window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;}
 function getAppUser(){try{return JSON.parse(localStorage.getItem('accaza_app_user')||'null');}catch(e){return null;}}
 function prefillAppUser(){var u=getAppUser();if(!u)return;var n=document.getElementById('custName'),p=document.getElementById('custPhone');if(n&&!n.value)n.value=u.name;if(p&&!p.value)p.value=u.phone;var ind=document.getElementById('appUserIndicator');if(ind){var nm=document.getElementById('appUserName');if(nm)nm.textContent=u.name;ind.style.display='block';}}
@@ -22,7 +21,6 @@ window.appLoginSubmit=async function(){
 window.appLogout=async function(){try{localStorage.removeItem('accaza_app_user');localStorage.removeItem('accaza_my_orders');}catch(e){}try{if(auth.currentUser)await remove(ref(db,'appCustomers/'+auth.currentUser.uid+'/pushToken'));}catch(e){}try{await signOut(auth);}catch(e){}location.reload();};
 function appLoginInit(){if(!isAppMode())return;var ov=document.getElementById('appLoginOverlay');var u=getAppUser();if(!u){if(ov)ov.style.display='flex';}else{prefillAppUser();setupPush();refreshNotifyPrompt();}}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',appLoginInit);else appLoginInit();
-function _hashSig(s){var h=0,i;for(i=0;i<s.length;i++){h=((h<<5)-h+s.charCodeAt(i))|0;}return (h>>>0).toString(36);}
 window.placeOrder=async function(){
   if(window._placingOrder)return;
   if(!canOrder()){syncPlaceOrderButton();alert('Online orders are closed right now. Please wait until the green OPEN FOR ONLINE ORDERS light appears.');return;}

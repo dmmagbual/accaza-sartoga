@@ -46,7 +46,7 @@ assert(backend.includes('seasonCount >= DRAGON_LIMITS.seasons'),'cloning can byp
 assert(loyalty.includes('earned_reward_claim')&&loyalty.includes('returnedToAvailable'),'earned reward claim/release lifecycle is incomplete');
 assert(pos.includes('rewardInstanceId: chosen.rewardInstanceId'),'POS does not send the earned reward instance');
 assert(customer.includes('showBadge(member, true)')&&customer.includes('enrollDragonQuest'),'new member is not directed to the quest');
-assert(page.includes('How Dragon Brew Quest works')&&page.includes('Rewards &amp; Dragon Quest'),'customer mechanics or discoverable route is missing');
+assert(page.includes('How Dragon Brew Quest works'),'the customer explanation of the quest is missing');
 assert(admin.includes('Sariwa, the Ember Dragon')&&admin.includes('Published seasons are immutable'),'story starter or immutable campaign control is missing');
 ['dragonQuestConfig','dragonQuestSeasons','dragonQuestMissions','dragonQuestEnrollments','dragonQuestLedger','dragonQuestOrderIndex'].forEach(node=>assert(new RegExp(`"${node}"\\s*:\\s*\\{\\s*"\\.read"\\s*:\\s*false,\\s*"\\.write"\\s*:\\s*false`).test(rules),`${node} is not protected`));
 

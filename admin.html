@@ -4,29 +4,8 @@
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'"/>
-<title>Accaza Coffee House</title>
-<meta name="description" content="Accaza Coffee House — handcrafted coffee, cozy ambiance, event reservations and online ordering on Saratoga Ave, La Mediterranea, Dasmariñas, Cavite.">
-<meta name="keywords" content="Accaza Coffee, coffee shop Dasmariñas, cafe Cavite, La Mediterranea cafe, coffee near SM Dasmariñas, dine-in coffee Cavite, order coffee online Dasmariñas, best coffee Dasmariñas">
-<meta name="author" content="Accaza Coffee House">
+<title>Accaza Admin &amp; POS</title>
 <meta name="robots" content="noindex, nofollow, noarchive">
-<meta name="geo.region" content="PH-CAV">
-<meta name="geo.placename" content="Dasmariñas, Cavite">
-<meta name="geo.position" content="14.2990898;120.9607271">
-<meta name="ICBM" content="14.2990898, 120.9607271">
-<meta property="og:title" content="Accaza Coffee House — Dasmariñas, Cavite">
-<meta property="og:description" content="Handcrafted coffee, warm spaces, online ordering, and reservations for events and organized gatherings in Dasmariñas, Cavite.">
-<meta property="og:image" content="https://accazacoffee.com/accaza_og_image.jpg"/>
-<meta property="og:image:width" content="1200" />
-<meta property="og:image:height" content="630" />
-<meta property="og:image:alt" content="Accaza Coffee House interior">
-<meta property="og:url" content="https://accazacoffee.com/">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="Accaza Coffee House">
-<meta property="og:locale" content="en_PH">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Accaza Coffee House — Dasmariñas, Cavite">
-<meta name="twitter:description" content="Handcrafted coffee, warm spaces, online ordering, and reservations for events and organized gatherings in Dasmariñas, Cavite.">
-<meta name="twitter:image" content="https://accazacoffee.com/accaza_og_image.jpg">
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon_32x32.png"/>
 <link rel="apple-touch-icon" sizes="180x180" href="/favicon_180x180.png"/>
@@ -34,14 +13,12 @@
 <link rel="icon" type="image/png" sizes="512x512" href="/favicon_512x512.png"/>
 <link rel="manifest" href="/manifest-admin.json"/>
 <meta name="theme-color" content="#19241b"/>
-<meta name="accaza-admin-build" content="814"/>
+<meta name="accaza-admin-build" content="815"/>
 <meta name="mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
 <meta name="apple-mobile-web-app-title" content="Accaza"/>
 <script>(function(){var sa=window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;if(sa&&location.search.indexOf('full=1')===-1)document.documentElement.classList.add('app-mode');})();</script>
-<link rel="stylesheet" href="assets/css/admin/app-shell.css"/>
-<link rel="canonical" href="https://accazacoffee.com/"/>
 <!-- 2 Nov 2026: the Firebase SDK, Identity Toolkit and Google Fonts are separate origins. Without
      these hints every cold boot pays a fresh DNS lookup and TLS handshake before its first byte. -->
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin/>
@@ -49,52 +26,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600&family=Inter:wght@300;400;500&display=swap" rel="stylesheet"/>
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "CafeOrCoffeeShop",
-  "name": "Accaza Coffee House",
-  "image": "https://accazacoffee.com/accaza_og_image.jpg",
-  "@id": "https://accazacoffee.com/",
-  "url": "https://accazacoffee.com/",
-  "telephone": "+639276924831",
-  "email": "admin@accazacoffee.com",
-  "priceRange": "₱₱",
-  "servesCuisine": ["Coffee", "Cafe", "Pastries"],
-  "address": {
-    "@type": "PostalAddress",
-    "streetAddress": "Saratoga Avenue, La Mediterranea Subdivision, Governor's Drive",
-    "addressLocality": "Dasmariñas",
-    "addressRegion": "Cavite",
-    "postalCode": "4114",
-    "addressCountry": "PH"
-  },
-  "geo": { "@type": "GeoCoordinates", "latitude": 14.2990898, "longitude": 120.9607271 },
-  "hasMap": "https://maps.google.com/maps?q=14.2990898,120.9607271",
-  "openingHoursSpecification": [{
-    "@type": "OpeningHoursSpecification",
-    "dayOfWeek": ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"],
-    "opens": "00:00",
-    "closes": "23:59"
-  }],
-  "sameAs": [
-    "https://facebook.com/accazacoffeehouse",
-    "https://www.instagram.com/accazacoffee",
-    "https://tiktok.com/@accazacoffee"
-  ],
-  "amenityFeature": [
-    {"@type": "LocationFeatureSpecification", "name": "Free WiFi", "value": true},
-    {"@type": "LocationFeatureSpecification", "name": "Free Parking", "value": true},
-    {"@type": "LocationFeatureSpecification", "name": "Al Fresco Seating", "value": true}
-  ],
-  "acceptsReservations": "True"
-}
-</script>
-<!-- Google Analytics 4 — replace G-XXXXXXXXXX with your real Measurement ID to activate (stays off until then) -->
-<script>
-(function(){var GA_ID='G-T4ZZ6HWHJK';if(!GA_ID||GA_ID.indexOf('XXXX')>-1)return;var s=document.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtag/js?id='+GA_ID;document.head.appendChild(s);window.dataLayer=window.dataLayer||[];window.gtag=function(){window.dataLayer.push(arguments);};gtag('js',new Date());gtag('config',GA_ID);})();
-</script>
-
 <link rel="stylesheet" href="assets/css/admin/portal.css" id="admin-portal"/>
 <!-- Release 2D: SheetJS loads only on the first Excel import/export action. -->
 <link rel="stylesheet" href="assets/css/admin/site.css"/>
@@ -110,10 +41,6 @@
 <nav>
   <div class="nav-logo">Accaza Coffee House</div>
   <ul class="nav-links">
-    <li><a href="#home">Home</a></li><li><a href="#reel">Reel</a></li><li><a href="#menu">Menu</a></li>
-    <li><a href="#order">Order</a></li><li><a href="#orderTracker">📋 Track Order</a></li>
-    <li><a href="#reserve">Reserve</a></li><li><a href="#reviews">Reviews</a></li>
-    <li><a href="#feedback">Feedback</a></li><li><a href="#gallery">Gallery</a></li><li><a href="about.html">About</a></li><li><a href="#contact">Contact</a></li>
     <li id="navAdminPanel" style="display:none;"><a href="#" onclick="showAdminSection('adminDash');return false;" id="navAdminPanelLink" style="color:#c9a36a;font-weight:600;">Admin panel</a></li>
     <li id="navAvail" style="display:none;"><a href="#" onclick="showAdminSection('availSection');return false;" style="color:#c9a36a;font-weight:500;">Availability</a></li>
     <li id="navComments" style="display:none;"><a href="#" onclick="showAdminSection('commentsSection');return false;" style="color:#c9a36a;font-weight:500;">Comments</a></li>
@@ -121,396 +48,6 @@
   <button class="hamburger" id="hamburgerBtn" onclick="toggleNav()" aria-label="Open menu"><span></span><span></span><span></span></button>
 </nav>
 
-<!-- HERO -->
-<section class="hero" id="home">
-  <div class="hero-bg"><img src="assets/img/gallery/hero-wallpaper.webp" srcset="assets/img/gallery/hero-wallpaper-640.webp 640w, assets/img/gallery/hero-wallpaper.webp 1280w" sizes="100vw" alt="Accaza Coffee" loading="lazy" decoding="async"/></div>
-  <div class="hero-overlay"></div>
-  <div class="hero-content">
-    <div class="hero-badge">☕ Saratoga Ave, La Mediterranea, Dasmariñas, Cavite</div>
-    <h1>Where Every Cup<br/>Tells a <span>Story</span></h1>
-    <p style="font-family:'Playfair Display',serif;font-size:1.05rem;color:rgba(201,163,106,0.9);letter-spacing:0.06em;margin-bottom:0.5rem;">Accaza Coffee House</p>
-    <p>Handcrafted coffee, warm spaces, and flavors that linger — welcome to Accaza Coffee, your cozy corner of the city.</p>
-    <div class="hero-btns"><a href="#menu" class="btn-primary">View Our Menu</a><a href="#reserve" class="btn-outline">Plan an Event</a></div>
-    <div class="hero-social">
-      <p class="hero-social-label">Follow Us</p>
-      <div class="hero-social-icons">
-        <a class="social-icon-btn" href="https://www.instagram.com/accazacoffee" target="_blank" rel="noopener noreferrer" title="Instagram"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><defs><linearGradient id="ig" x1="0%" y1="100%" x2="100%" y2="0%"><stop offset="0%" style="stop-color:#f09433"/><stop offset="50%" style="stop-color:#dc2743"/><stop offset="100%" style="stop-color:#bc1888"/></linearGradient></defs><rect x="2" y="2" width="20" height="20" rx="5" fill="url(#ig)"/><circle cx="12" cy="12" r="4.5" stroke="white" stroke-width="1.8" fill="none"/><circle cx="17.5" cy="6.5" r="1.2" fill="white"/></svg></a>
-        <a class="social-icon-btn" href="https://web.facebook.com/accazacoffeehouse" target="_blank" rel="noopener noreferrer" title="Facebook"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect width="24" height="24" rx="5" fill="#1877F2"/><path d="M15.5 8H13.5C13.2 8 13 8.2 13 8.5V10H15.5L15.1 12.5H13V19H10.5V12.5H9V10H10.5V8.5C10.5 6.6 11.8 5 14 5H15.5V8Z" fill="white"/></svg></a>
-        <a class="social-icon-btn" href="https://www.tiktok.com/@accazacoffee" target="_blank" rel="noopener noreferrer" title="TikTok"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect width="24" height="24" rx="5" fill="#000"/><path d="M16.6 5.82s.51.5 0 0A4.278 4.278 0 0 1 15.54 3h-3.09v12.4a2.592 2.592 0 0 1-2.59 2.5 2.592 2.592 0 0 1-2.59-2.5 2.592 2.592 0 0 1 2.59-2.5c.28 0 .54.04.79.1V9.39a5.629 5.629 0 0 0-.79-.05A5.654 5.654 0 0 0 4.12 15a5.654 5.654 0 0 0 5.65 5.65 5.654 5.654 0 0 0 5.65-5.65V8.01a7.35 7.35 0 0 0 4.34 1.4V6.34s-2.07.11-3.16-0.52z" fill="white"/></svg></a>
-        <a class="social-icon-btn" href="https://www.threads.net/@accazacoffee" target="_blank" rel="noopener noreferrer" title="Threads"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect width="24" height="24" rx="5" fill="#000"/><path d="M16.5 10.8c-.1-.1-.3-.1-.4-.2-.7-3.4-3.1-4.1-4.6-4.1-2.5 0-4.5 2-4.5 5s2 5 4.5 5c1.8 0 3.2-1 3.9-2.6" stroke="white" stroke-width="1.3" stroke-linecap="round" fill="none"/><path d="M14 11c.2.4.3.9.3 1.5 0 1.9-1.2 3-2.8 3s-2.8-1.1-2.8-3 1.2-3 2.8-3c.5 0 1 .1 1.4.4" stroke="white" stroke-width="1.3" stroke-linecap="round" fill="none"/><path d="M16.5 10.8c.1.5.2 1.1.2 1.7 0 3.1-2.1 5-4.7 5" stroke="white" stroke-width="1.3" stroke-linecap="round" fill="none"/></svg></a>
-      </div>
-      <!-- Permanent Install App Button -->
-      <div id="heroInstallWrap" style="margin-top:1rem;">
-        <button id="heroInstallBtn" onclick="heroInstallClick()" style="display:flex;align-items:center;gap:0.55rem;background:#f5f0e8;border:1px solid #d6cdb8;color:#19241b;padding:0.6rem 1.4rem;border-radius:999px;font-size:0.8rem;letter-spacing:0.1em;text-transform:uppercase;cursor:pointer;font-family:Inter,sans-serif;font-weight:600;transition:all 0.2s;box-shadow:0 2px 8px rgba(0,0,0,0.2);" onmouseover="this.style.background='#ede5d5'" onmouseout="this.style.background='#f5f0e8'">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2v13M7 11l5 5 5-5"/><path d="M3 17v2a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2"/></svg>
-          Install app on your phone
-        </button>
-      </div>
-      <!-- Amenities (one line under the install button) -->
-      <div class="hero-amenities"><span><svg class="hero-amenity-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect width="16" height="16" rx="3" fill="#dcecff"/><rect x="2.5" y="10" width="2" height="3" rx=".5" fill="#1f6fd1"/><rect x="5.5" y="8" width="2" height="5" rx=".5" fill="#1f6fd1"/><rect x="8.5" y="6" width="2" height="7" rx=".5" fill="#1f6fd1"/><rect x="11.5" y="4" width="2" height="9" rx=".5" fill="#1f6fd1"/></svg>Free WiFi</span><span class="hero-amenities-sep" aria-hidden="true">·</span><span><svg class="hero-amenity-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect width="16" height="16" rx="3" fill="#1a73e8"/><path fill="#fff" fill-rule="evenodd" d="M5.5 3.5h3.3a2.9 2.9 0 0 1 0 5.8H7.6v3.2H5.5zm2.1 1.8v2.2h1.1a1.1 1.1 0 0 0 0-2.2z"/></svg>Free Parking</span><span class="hero-amenities-sep" aria-hidden="true">·</span><span><svg class="hero-amenity-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="#66bb6a" d="M13.8 2.2C7.3 2 3.2 5.6 3.4 11.1c2.3.4 5.2-.2 7.2-2.2 2.1-2.1 3.3-4.9 3.2-6.7z"/><path fill="none" stroke="#2e7d32" stroke-width="1.2" stroke-linecap="round" d="M2.4 13.6c2.1-3.2 4.8-5.9 8.4-8.4"/></svg>Al Fresco Seating</span></div>
-      <!-- Already Installed Popup -->
-      <div id="alreadyInstalledPopup" onclick="if(event.target===this)this.style.display='none'" style="display:none;position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.65);align-items:center;justify-content:center;">
-        <div style="background:#19241b;border:1px solid #b08d57;border-radius:16px;padding:2rem 1.75rem;max-width:320px;width:90%;text-align:center;box-shadow:0 8px 32px rgba(0,0,0,0.5);">
-          <div style="font-size:2.5rem;margin-bottom:0.75rem;">✅</div>
-          <p style="font-family:'Playfair Display',serif;font-size:1.1rem;color:#e0d4c6;margin-bottom:0.5rem;">Already Installed!</p>
-          <p style="font-size:0.85rem;color:rgba(224,212,198,0.65);line-height:1.6;margin-bottom:1.25rem;">The Accaza app is already on your home screen. Look for the Accaza icon to open it!</p>
-          <button onclick="document.getElementById('alreadyInstalledPopup').style.display='none';" style="background:#b08d57;color:#fff;border:none;border-radius:8px;padding:0.65rem 1.5rem;font-size:0.88rem;cursor:pointer;font-family:Inter,sans-serif;font-weight:600;">Got it!</button>
-        </div>
-      </div>
-      <!-- iOS Install Instructions Popup -->
-      <div id="iosInstallPopup" onclick="if(event.target===this)this.style.display='none'" style="display:none;position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.65);align-items:center;justify-content:center;">
-        <div style="background:#f5f0e8;border-radius:16px;padding:1.75rem 1.5rem;max-width:320px;width:90%;text-align:center;box-shadow:0 8px 32px rgba(0,0,0,0.4);">
-          <div style="font-size:2.2rem;margin-bottom:0.5rem;">📱</div>
-          <p style="font-family:'Playfair Display',serif;font-size:1.1rem;color:#19241b;margin-bottom:0.4rem;font-weight:600;">Install on iPhone / iPad</p>
-          <p style="font-size:0.8rem;color:#6b5e4e;margin-bottom:1.1rem;">Follow these steps in Safari:</p>
-          <div style="text-align:left;display:flex;flex-direction:column;gap:0.65rem;margin-bottom:1.25rem;">
-            <div style="display:flex;align-items:flex-start;gap:0.75rem;background:rgba(25,36,27,0.06);border-radius:10px;padding:0.65rem 0.75rem;">
-              <span style="font-size:1.3rem;line-height:1;">1️⃣</span>
-              <span style="font-size:0.84rem;color:#19241b;line-height:1.5;">Tap the <strong>Share</strong> button <span style="font-size:1rem;">⬆️</span> at the bottom of your browser</span>
-            </div>
-            <div style="display:flex;align-items:flex-start;gap:0.75rem;background:rgba(25,36,27,0.06);border-radius:10px;padding:0.65rem 0.75rem;">
-              <span style="font-size:1.3rem;line-height:1;">2️⃣</span>
-              <span style="font-size:0.84rem;color:#19241b;line-height:1.5;">Scroll down and tap <strong>"Add to Home Screen"</strong> 📌</span>
-            </div>
-            <div style="display:flex;align-items:flex-start;gap:0.75rem;background:rgba(25,36,27,0.06);border-radius:10px;padding:0.65rem 0.75rem;">
-              <span style="font-size:1.3rem;line-height:1;">3️⃣</span>
-              <span style="font-size:0.84rem;color:#19241b;line-height:1.5;">Tap <strong>"Add"</strong> to confirm — the Accaza icon will appear on your home screen!</span>
-            </div>
-          </div>
-          <button onclick="document.getElementById('iosInstallPopup').style.display='none';" style="background:#19241b;color:#f5f0e8;border:none;border-radius:8px;padding:0.65rem 1.5rem;font-size:0.88rem;cursor:pointer;font-family:Inter,sans-serif;font-weight:600;width:100%;">Got it, thanks!</button>
-        </div>
-      </div>
-    </div>
-  </div>
-  <div class="scroll-cue"><span>Scroll</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12l7 7 7-7"/></svg></div>
-</section>
-
-<!-- ABOUT -->
-<section class="about" id="about">
-  <div class="about-inner">
-    <div>
-      <p class="section-label">Our Story</p>
-      <h2>More Than Coffee — It's a Feeling</h2>
-      <p>Accaza Coffee was born from a simple belief: that a great cup of coffee has the power to slow down time, spark conversations, and make any moment feel a little more special.</p>
-      <p>Nestled in the heart of Dasmariñas City, we source the finest beans, roast with care, and brew with passion — all so you can sit back, breathe, and enjoy the moment.</p>
-      <div class="about-values">
-        <div class="value-card"><h4>Freshly Roasted</h4><p>Beans roasted in small batches for peak flavor.</p></div>
-        <div class="value-card"><h4>Cozy Atmosphere</h4><p>A warm, welcoming space for everyone.</p></div>
-        <div class="value-card"><h4>Local Love</h4><p>Proudly serving our Dasmariñas City community.</p></div>
-        <div class="value-card"><h4>Made with Care</h4><p>Every order crafted with attention and heart.</p></div>
-      </div>
-    </div>
-    <div class="about-visual">
-      <div class="visual-main" style="overflow:hidden;padding:0;position:relative;">
-        <img src="assets/img/gallery/latte-art.webp" alt="Accaza Coffee latte art" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover;display:block;border-radius:8px;"/>
-        <div style="position:absolute;bottom:0;left:0;right:0;background:linear-gradient(to top,rgba(25,36,27,0.75),transparent);padding:1rem;text-align:center;"><p style="font-size:0.75rem;color:rgba(224,212,198,0.9);letter-spacing:0.2em;text-transform:uppercase;font-family:'Inter',sans-serif;">Freshly Brewed</p></div>
-      </div>
-      <div class="visual-stats">
-        <div class="stat-box"><span class="num">50+</span><span class="lbl">Menu Items</span></div>
-        <div class="stat-box"><span class="num">100%</span><span class="lbl">Fresh Daily</span></div>
-        <div class="stat-box"><span class="num" style="animation:heartBeat 1.2s ease-in-out infinite;display:inline-block;">❤️</span><span class="lbl">Made with Love</span></div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- REEL -->
-<section class="reel-section" id="reel">
-  <div class="reel-inner">
-    <div style="text-align:center;margin-bottom:2.5rem;">
-      <p class="section-label" style="color:var(--bl);">See It For Yourself</p>
-      <h2 style="font-family:'Playfair Display',serif;font-size:clamp(2rem,4vw,2.8rem);color:var(--cr);margin-bottom:0.75rem;">Feel the Accaza Vibe</h2>
-    </div>
-    <div class="reel-embed-wrap" style="text-align:center;">
-      <div style="background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.15);border-radius:16px;padding:3rem 2rem;max-width:480px;margin:0 auto;">
-        <div style="font-size:3rem;margin-bottom:1rem;">🎬</div>
-        <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--cr);">Watch Our Latest Reel</p>
-        <p style="font-size:0.88rem;color:rgba(224,212,198,0.6);margin-bottom:1.75rem;line-height:1.6;">See the Accaza vibe — the cozy space, the craft, and the community that makes us home.</p>
-        <div style="display:flex;justify-content:center;gap:0.6rem;flex-wrap:wrap;">
-
-          <a href="https://web.facebook.com/accazacoffeehouse" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:0.45rem;background:#1877F2;color:#fff;text-decoration:none;padding:0.8rem 1.4rem;border-radius:6px;font-size:0.8rem;font-weight:500;letter-spacing:0.05em;text-transform:uppercase;">📘 Facebook</a>
-          <a href="https://www.instagram.com/accazacoffee" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:0.45rem;background:linear-gradient(45deg,#f09433,#e6683c,#dc2743,#cc2366,#bc1888);color:#fff;text-decoration:none;padding:0.8rem 1.4rem;border-radius:6px;font-size:0.8rem;font-weight:500;letter-spacing:0.05em;text-transform:uppercase;">📸 Instagram</a>
-	  <a href="https://www.tiktok.com/@accazacoffee" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:0.45rem;background:#000;color:#fff;text-decoration:none;padding:0.8rem 1.4rem;border-radius:6px;font-size:0.8rem;font-weight:500;letter-spacing:0.05em;text-transform:uppercase;">🎵 TikTok</a>
-        </div>
-        <p style="font-size:0.72rem;color:rgba(224,212,198,0.35);margin-top:1.25rem;">Opens in a new tab</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- MENU -->
-<section class="menu" id="menu">
-  <div class="menu-inner">
-    <div style="text-align:center;margin-bottom:2rem;">
-      <p class="section-label" style="color:var(--bl);">What We Serve</p>
-      <h2 style="font-family:'Playfair Display',serif;font-size:clamp(2rem,4vw,2.8rem);color:var(--cr);margin-bottom:0.75rem;">Our Menu</h2>
-      <p style="text-align:center;margin-bottom:1.25rem;"><p style="font-size:0.95rem;color:rgba(224,212,198,0.7);">From your morning brew to a full day — crafted fresh, served with love.</p>
-    </div>
-    <div style="text-align:center;margin-bottom:1.25rem;"><p style="font-size:0.95rem;color:rgba(224,212,198,0.7);font-style:italic;">What are you craving today? ☕ Choose a category below to explore our handcrafted drinks and pastries.</p></div>
-    <div class="menu-tabs" id="menuTabsRow"></div>
-    <div id="menuGrid" style="display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;margin-top:1rem;"></div>
-  </div>
-</section>
-
-<!-- ORDER -->
-<section class="order-section" id="order">
-  <div class="order-inner">
-    <div style="text-align:center;margin-bottom:3rem;">
-      <p class="section-label" style="color:var(--bl);">Place Your Order</p>
-      <h2 style="font-family:'Playfair Display',serif;font-size:clamp(2rem,4vw,2.8rem);color:var(--bd);margin-bottom:0.75rem;">Order Online</h2>
-      <p style="color:var(--tm);max-width:480px;margin:0 auto;font-size:0.95rem;">Pick your items, customize, choose delivery or pick-up, then pay via GCash or bank transfer.</p>
-      <div style="background:#fff3cd;border:1px solid #f0ad4e;border-radius:8px;padding:0.85rem 1.25rem;margin-top:1rem;max-width:600px;margin-left:auto;margin-right:auto;"><p style="font-size:0.85rem;color:#856404;line-height:1.6;text-align:center;">📋 <strong>Online Order Terms</strong><br>We accept online orders from customers within <strong>Dasmariñas, Cavite</strong> only.<br><strong>We do not deliver.</strong> Collect your order at the counter, or book your own courier to collect it for you. <strong>The courier fee is paid by you</strong> directly to the courier. Alternatively, you can place your orders through <strong><span style="color:#d70f64">●</span> foodpanda</strong> or <strong><span style="color:#00b14f">●</span> GrabFood</strong>.</p></div>
-    </div>
-    <div class="order-layout">
-      <div>
-        <h3 class="order-section-title">1. Choose Your Items</h3>
-        <div class="order-tabs" id="orderTabsRow"></div>
-        <div class="item-list" id="orderItemList">
-          <div class="order-empty-state"><span class="big-icon">☕</span><h3>What are you craving today?</h3><p>Choose a category above to explore our handcrafted drinks and pastries.</p></div>
-        </div>
-        <div id="qrSection" style="margin-top:1.5rem;background:#fff;border:1px solid var(--cd);border-radius:10px;padding:1.25rem;text-align:center;">
-          <p style="font-family:'Playfair Display',serif;font-size:1rem;color:var(--bd);margin-bottom:1rem;">📲 Scan to Pay</p>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
-            <div id="qrGcash"><img src="assets/img/payment/gcash-qr.jpg" alt="GCash QR Code" loading="lazy" decoding="async" style="width:100%;border-radius:8px;"/></div>
-            <div id="qrBdo"><img src="assets/img/payment/bdo-qr.jpg" alt="BDO QR Code" loading="lazy" decoding="async" style="width:100%;border-radius:8px;"/></div>
-          </div>
-          <p style="font-size:0.75rem;color:var(--tl);margin-top:0.75rem;line-height:1.6;">Scan and pay using your preferred payment channel, then attach your receipt below as proof of payment. ✅</p>
-        </div>
-      </div>
-      <div>
-        <div class="cart-box" onclick="goToCheckout(event)" style="cursor:pointer;">
-          <h3 class="order-section-title">2. Your Order</h3>
-          <div id="cartItems"><p style="color:var(--tl);font-size:0.85rem;">No items added yet.</p></div>
-          <div class="cart-total" id="cartTotal" style="display:none;"><span>Total</span><span id="totalAmt">₱0</span></div>
-          <button id="cartCheckoutBtn" onclick="goToCheckout(event)" style="display:none;width:100%;margin-top:0.85rem;background:var(--bd);color:#fff;border:none;border-radius:8px;padding:0.85rem;font-size:0.95rem;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif;">Proceed to Checkout ↓</button>
-        </div>
-        <div class="form-box">
-          <h3 class="order-section-title">3. Delivery or Pick-up?</h3>
-          <div class="order-type-btns">
-            <button class="type-btn active" id="btnPickup" onclick="setType('pickup')">🏠 Pick-up</button>
-            <button class="type-btn" id="btnDelivery" onclick="setType('delivery')">🛵 Courier pick-up (you book)</button>
-          </div>
-          <div id="deliveryField" style="display:none;margin-top:1rem;"><label class="field-label">Courier Drop-off Address</label><textarea id="deliveryAddr" rows="2" placeholder="Enter your full delivery address..."></textarea><p style="font-size:0.78rem;color:#856404;background:#fff3cd;border:1px solid #f0ad4e;border-radius:6px;padding:0.55rem 0.85rem;margin-top:0.5rem;line-height:1.5;">📦 You book and pay the courier (e.g. Lalamove or Grab Express). We'll have your order ready for them to collect.</p></div>
-          <h3 class="order-section-title" style="margin-top:1.5rem;">4. Your Details</h3><div id="appUserIndicator" style="display:none;background:rgba(176,141,87,0.12);border:1px solid rgba(176,141,87,0.4);border-radius:8px;padding:0.55rem 0.85rem;margin-bottom:0.75rem;font-size:0.8rem;color:var(--tm);">👋 Signed in as <strong id="appUserName"></strong> <a onclick="appLogout()" style="color:var(--bd);cursor:pointer;text-decoration:underline;margin-left:0.35rem;">Not you?</a></div><button id="enableNotifyBtn" onclick="enableNotifications()" style="display:none;width:100%;margin-bottom:0.75rem;background:#19241b;color:#fff;border:none;border-radius:8px;padding:0.6rem 0.9rem;font-size:0.82rem;cursor:pointer;font-family:'Inter',sans-serif;">🔔 Enable order-ready notifications</button>
-          <label class="field-label">Full Name</label><input type="text" id="custName" placeholder="e.g. Maria Santos" style="margin-bottom:0.75rem;"/>
-          <label class="field-label">Phone Number</label><input type="text" id="custPhone" placeholder="e.g. 09XX XXX XXXX" style="margin-bottom:0.75rem;"/>
-          <label class="field-label">Notes (optional)</label><input type="text" id="custNotes" placeholder="e.g. extra hot, no ice..."/>
-          <h3 class="order-section-title" style="margin-top:1.5rem;">5. Payment Method</h3>
-          <div class="order-type-btns">
-            <button class="type-btn active" id="btnGcash" onclick="setPayment('gcash')">📱 GCash</button>
-            <button class="type-btn" id="btnMaya" onclick="setPayment('maya')" style="display:none;">💜 PayMaya</button>
-            <button class="type-btn" id="btnBank" onclick="setPayment('bank')">🏦 Bank Transfer</button>
-          </div>
-          <div class="payment-info">
-            <div id="gcashInfo"><div style="display:flex;gap:1rem;align-items:flex-start;flex-wrap:wrap;"><div style="flex:1;min-width:150px;"><p class="pay-label">GCash Number</p><p class="pay-value" id="gcashNum">0927 692 4831</p><p class="pay-label" style="margin-top:0.5rem;">Account Name</p><p class="pay-value" id="gcashName">ACCAZA.</p></div><div class="pay-qr-app" style="flex:0 0 auto;text-align:center;"><img src="assets/img/payment/gcash-qr.jpg" alt="GCash QR Code" loading="lazy" style="width:150px;max-width:45vw;border-radius:8px;border:1px solid var(--cd);"/><p style="font-size:0.7rem;color:var(--tl);margin-top:0.35rem;">📲 Scan to pay</p></div></div></div>
-            <div id="mayaInfo" style="display:none;"><p class="pay-label">PayMaya Number</p><p class="pay-value" id="mayaNum">—</p><p class="pay-label" style="margin-top:0.5rem;">Account Name</p><p class="pay-value" id="mayaName">—</p></div>
-            <div id="bankInfo" style="display:none;"><div style="display:flex;gap:1rem;align-items:flex-start;flex-wrap:wrap;"><div style="flex:1;min-width:150px;"><div id="bdoRow"><p class="pay-label">BDO Account</p><p class="pay-value" id="bankNum">0068-2050-9919</p><p class="pay-label" style="margin-top:0.5rem;">Account Name</p><p class="pay-value" id="bankAccName">ACCAZA</p></div><div id="ubRow" style="margin-top:0.5rem;"><p class="pay-label">UnionBank Account</p><p class="pay-value" id="bankNum2">1093-3237-9862</p><p class="pay-label" style="margin-top:0.5rem;">Account Name</p><p class="pay-value" id="bankAccName2">ACCAZA</p></div><div id="bank3Row" style="display:none;"><p class="pay-label" style="margin-top:0.5rem;" id="bank3LabelDisp">Other Bank Account</p><p class="pay-value" id="bank3Num">—</p><p class="pay-label" style="margin-top:0.5rem;">Account Name</p><p class="pay-value" id="bank3AccName">—</p></div><div id="bank4Row" style="display:none;"><p class="pay-label" style="margin-top:0.5rem;" id="bank4LabelDisp">Other Bank Account</p><p class="pay-value" id="bank4Num">—</p><p class="pay-label" style="margin-top:0.5rem;">Account Name</p><p class="pay-value" id="bank4AccName">—</p></div></div><div class="pay-qr-app" style="flex:0 0 auto;text-align:center;"><img src="assets/img/payment/bdo-qr.jpg" alt="BDO QR Code" loading="lazy" style="width:150px;max-width:45vw;border-radius:8px;border:1px solid var(--cd);"/><p style="font-size:0.7rem;color:var(--tl);margin-top:0.35rem;">📲 Scan to pay (BDO)</p></div></div></div>
-            <p style="font-size:0.75rem;color:var(--tl);margin-top:0.75rem;line-height:1.5;">After placing your order, send payment and screenshot your receipt. We'll confirm once verified. ✅</p>
-          </div>
-          <h3 class="order-section-title" style="margin-top:1.5rem;">6. Proof of Payment</h3>
-          <div style="background:var(--cr);border:2px dashed var(--cd);border-radius:8px;padding:1.25rem;text-align:center;cursor:pointer;" onclick="document.getElementById('paymentProof').click()" id="uploadBox">
-            <div id="uploadPlaceholder"><div style="font-size:2rem;margin-bottom:0.5rem;">📎</div><p style="font-size:0.85rem;color:var(--tm);font-weight:500;">Click to attach screenshot</p><p style="font-size:0.75rem;color:var(--tl);margin-top:0.25rem;">GCash or bank transfer receipt (JPG, PNG)</p></div>
-            <div id="uploadPreview" style="display:none;"><img id="proofImg" style="max-width:100%;max-height:180px;border-radius:6px;margin-bottom:0.5rem;" alt=""/><p style="font-size:0.75rem;color:#2d9e5f;font-weight:500;">✅ Receipt attached!</p><p style="font-size:0.72rem;color:var(--tl);margin-top:0.2rem;" id="proofFileName"></p><button onclick="removeProof(event)" style="margin-top:0.5rem;background:none;border:1px solid #e0b0b0;border-radius:4px;padding:0.2rem 0.6rem;font-size:0.75rem;color:#c0392b;cursor:pointer;">Remove</button></div>
-          </div>
-          <input type="file" id="paymentProof" accept="image/*" style="display:none;" onchange="previewProof(this)"/>
-          <h3 class="order-section-title" style="margin-top:1.5rem;">7. Preferred Contact for Confirmation</h3>
-          <p style="font-size:0.78rem;color:var(--tl);margin-bottom:0.75rem;">How should we contact you to confirm your order?</p>
-          <div class="order-type-btns" style="flex-wrap:wrap;gap:0.4rem;margin-bottom:0.75rem;">
-            <button class="type-btn active" id="btnWhatsapp" onclick="setContact('whatsapp')" style="flex:none;padding:0.5rem 0.9rem;font-size:0.8rem;">📱 WhatsApp</button>
-            <button class="type-btn" id="btnViber" onclick="setContact('viber')" style="flex:none;padding:0.5rem 0.9rem;font-size:0.8rem;">💬 Viber</button>
-            <button class="type-btn" id="btnSms" onclick="setContact('sms')" style="flex:none;padding:0.5rem 0.9rem;font-size:0.8rem;">📩 SMS</button>
-            <button class="type-btn" id="btnCall" onclick="setContact('call')" style="flex:none;padding:0.5rem 0.9rem;font-size:0.8rem;">📞 Call</button>
-            <button class="type-btn" id="btnEmail" onclick="setContact('email')" style="flex:none;padding:0.5rem 0.9rem;font-size:0.8rem;">📧 Email</button>
-          </div>
-          <input type="text" id="custContact" placeholder="Enter your WhatsApp number" style="margin-bottom:0.25rem;"/>
-          <p style="font-size:0.72rem;color:var(--tl);">We will use this to send you your order confirmation. 😊</p>
-          <button class="btn-place-order" onclick="placeOrder()">Place Order</button>
-          <button onclick="resetOrder()" style="width:100%;margin-top:0.5rem;background:transparent;color:var(--tl);border:1px solid var(--cd);border-radius:6px;padding:0.7rem;font-size:0.85rem;cursor:pointer;font-family:'Inter',sans-serif;">🔄 Reset Order</button>
-          <div id="orderConfirm" style="display:none;margin-top:1rem;background:#f0faf4;border:1px solid #a8d5b5;border-radius:8px;padding:1.25rem;text-align:center;">
-            <p style="font-size:1.1rem;font-weight:600;color:#2d6a4f;margin-bottom:0.5rem;">🎉 Order Placed Successfully!</p>
-            <p style="font-size:0.8rem;color:#4a7c59;margin-bottom:0.5rem;">📸 Tag us <strong>@accazacoffeehouse</strong> &amp; use <strong>#AccazaCoffee</strong> to be featured!</p>
-            <p style="font-size:0.85rem;color:#2d6a4f;margin-bottom:0.75rem;">Your Order ID is:</p>
-            <div style="background:#fff;border:2px solid #a8d5b5;border-radius:8px;padding:0.75rem 1.5rem;display:inline-block;margin-bottom:0.75rem;"><span id="displayOrderId" style="font-family:'Playfair Display',serif;font-size:1.6rem;color:var(--bd);font-weight:600;letter-spacing:0.1em;"></span></div>
-            <p style="font-size:0.82rem;color:var(--tm);line-height:1.6;margin-bottom:0.5rem;">📱 We will contact you via your preferred method to confirm your order.</p>
-            <p style="font-size:0.78rem;color:#856404;background:#fef3cd;border-radius:6px;padding:0.5rem 0.75rem;line-height:1.5;">⬇️ Scroll down to the Order Tracker to see your live order status!</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ORDER TRACKER -->
-<section id="orderTracker" style="background:var(--cd);padding:5rem 2rem;">
-  <div style="max-width:1000px;margin:0 auto;">
-    <div style="text-align:center;margin-bottom:2rem;">
-      <p class="section-label" style="color:var(--bl);">Your Orders</p>
-      <h2 style="font-family:'Playfair Display',serif;font-size:clamp(2rem,4vw,2.8rem);color:var(--bd);margin-bottom:0.5rem;">Order Tracker</h2>
-      <p style="color:var(--tm);font-size:0.9rem;">Your order will appear here automatically once placed — no refresh needed! 🔥</p>
-    </div>
-    <div id="activeOrdersList"><div style="text-align:center;padding:3rem;color:var(--tl);"><p style="font-size:2.5rem;margin-bottom:0.75rem;">☕</p><p style="font-size:0.95rem;font-weight:500;color:var(--bd);margin-bottom:0.3rem;">No active orders yet</p><p style="font-size:0.85rem;">Place an order above and it will appear here!</p></div></div>
-  </div>
-</section>
-
-<!-- RESERVATIONS -->
-<section class="reservations" id="reserve">
-<div class="app-reserve-note" style="display:none;max-width:560px;margin:0 auto;text-align:center;background:rgba(255,255,255,0.06);border:1px solid rgba(176,141,87,0.4);border-radius:12px;padding:2rem 1.5rem;">
-  <div style="font-size:2.2rem;margin-bottom:0.75rem;">📅</div>
-  <h3 style="font-family:'Playfair Display',serif;color:#e0d4c6;font-size:1.3rem;margin-bottom:0.75rem;">Planning a Visit?</h3>
-  <p style="color:#c9a36a;font-size:0.95rem;line-height:1.7;letter-spacing:0.04em;">FOR RESERVATIONS, VISIT OUR WEBSITE AT</p>
-  <a href="https://accazacoffee.com/?full=1#reserve" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:0.75rem;background:#b08d57;color:#fff;text-decoration:none;border-radius:8px;padding:0.7rem 1.5rem;font-size:0.9rem;letter-spacing:0.05em;">ACCAZACOFFEE.COM</a>
-</div>
-  <div class="res-inner">
-    <div style="text-align:center;margin-bottom:3rem;">
-      <p class="section-label" style="color:var(--bl);">Event Reservations</p>
-      <h2 style="font-family:'Playfair Display',serif;font-size:clamp(2rem,4vw,2.8rem);color:var(--cr);margin-bottom:0.75rem;">Plan an Event or Gathering</h2>
-      <div style="background:rgba(201,163,106,0.15);border:1px solid rgba(201,163,106,0.3);border-radius:8px;padding:1rem 1.5rem;margin-top:1rem;max-width:620px;margin-left:auto;margin-right:auto;"><p style="font-size:0.9rem;color:#c9a36a;line-height:1.7;text-align:center;">📋 <strong>Notice to the General Public</strong><br/>We accept reservations exclusively for events and organized gatherings. For study, work, or regular café visits, seating is walk-in and first-come, first-served. Our staff will be happy to help you find a suitable seat or nearby power outlet, subject to availability.<br/><br/><strong>All event reservations are subject to confirmation.</strong> One of our staff will reach out to your contact number to discuss the details and confirm your reservation. For faster assistance, call or message us at <strong>0927 692 4831</strong>. 😊</p></div>
-    </div>
-    <div class="res-layout">
-      <div>
-        <div class="cal-wrap" style="margin-bottom:1.5rem;">
-          <div class="cal-header"><button class="cal-nav" id="calPrev" onclick="calNavigate(-1)">‹</button><span class="cal-title" id="calTitle"></span><button class="cal-nav" id="calNext" onclick="calNavigate(1)">›</button></div>
-          <div class="cal-grid" id="calGrid"></div>
-          <div class="cal-legend"><div class="cal-legend-item"><div class="cal-legend-dot" style="background:#2d9e5f;"></div>Available</div><div class="cal-legend-item"><div class="cal-legend-dot" style="background:#f39c12;"></div>Partially Booked</div><div class="cal-legend-item"><div class="cal-legend-dot" style="background:#555;"></div>Unavailable</div></div>
-        </div>
-        <div class="cal-wrap" id="timeSlotsWrap" style="display:none;margin-bottom:1.5rem;">
-          <p style="font-size:0.8rem;color:rgba(224,212,198,0.7);margin-bottom:0.75rem;">Select a time for <strong id="selectedDateLabel" style="color:var(--cr);"></strong></p>
-          <div style="margin-bottom:0.6rem;"><button type="button" class="time-slot available" id="fullDaySlot" style="font-weight:700;padding:0.65rem;font-size:0.85rem;text-align:center;border-radius:6px;cursor:pointer;">📅 Full Day Booking</button></div>
-          <div class="time-slots-grid" id="timeSlotsGrid"></div>
-        </div>
-        <div class="res-form-box" id="resFormWrap" style="display:none;">
-          <p style="font-family:'Playfair Display',serif;font-size:1rem;color:var(--cr);margin-bottom:1rem;">📋 Your Booking Details</p>
-          <div style="background:rgba(255,255,255,0.1);border-radius:8px;padding:0.85rem 1rem;margin-bottom:1rem;display:flex;justify-content:space-between;align-items:center;"><div><p style="font-size:0.72rem;color:rgba(224,212,198,0.5);text-transform:uppercase;letter-spacing:0.1em;">Date & Time</p><p style="font-size:0.95rem;color:var(--cr);font-weight:500;" id="resSummaryDateTime">—</p></div><button onclick="resetResSelection()" style="background:none;border:1px solid rgba(255,255,255,0.2);color:rgba(224,212,198,0.6);border-radius:6px;padding:0.3rem 0.75rem;font-size:0.75rem;cursor:pointer;font-family:'Inter',sans-serif;">Change</button></div>
-          <div class="res-field-group"><div class="res-field"><label class="res-label">Full Name</label><input type="text" id="resName" maxlength="100" placeholder="e.g. Maria Santos"/></div><div class="res-field"><label class="res-label">Phone Number</label><input type="text" id="resPhone" maxlength="40" placeholder="e.g. 0917 123 4567"/></div></div>
-          <div class="res-field-group">
-            <div class="res-field"><label class="res-label">Number of Guests</label><select id="resGuests" onchange="updateBookingType()"><option value="1">1 guest</option><option value="2">2 guests</option><option value="3">3 guests</option><option value="4">4 guests</option><option value="5">5 guests</option><option value="6">6 guests</option><option value="7">7 guests</option><option value="8">8 guests</option><option value="9">9 guests</option><option value="10">10 guests</option><option value="15">15 guests</option><option value="20">20 guests</option><option value="25">25 guests</option><option value="30">30 guests</option><option value="40">40 guests</option><option value="50">50 guests (max)</option></select></div>
-            <div class="res-field"><label class="res-label">Event / Gathering Type (optional)</label><select id="resOccasion"><option value="">Select event or gathering</option><option>Birthday</option><option>Anniversary</option><option>Business Meeting</option><option>Family Gathering</option><option>Other Event or Gathering</option></select></div>
-          </div>
-          <div id="bookingTypeInfo" style="margin-bottom:1rem;"></div>
-          <div class="res-field" style="margin-top:0.75rem;"><label class="res-label">Special Requests (optional)</label><textarea id="resNotes" rows="2" maxlength="500" placeholder="e.g. window seat, allergies, birthday setup..."></textarea></div>
-          <p style="font-size:0.75rem;color:rgba(224,212,198,0.55);text-transform:uppercase;letter-spacing:0.1em;margin-bottom:0.5rem;margin-top:0.75rem;">Preferred Contact</p>
-          <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-bottom:0.75rem;">
-            <button class="type-btn active" id="resBtnWa" onclick="setResContact('whatsapp')" style="flex:none;padding:0.45rem 0.8rem;font-size:0.78rem;">📱 WhatsApp</button>
-            <button class="type-btn" id="resBtnVb" onclick="setResContact('viber')" style="flex:none;padding:0.45rem 0.8rem;font-size:0.78rem;">💬 Viber</button>
-            <button class="type-btn" id="resBtnSms" onclick="setResContact('sms')" style="flex:none;padding:0.45rem 0.8rem;font-size:0.78rem;">📩 SMS</button>
-            <button class="type-btn" id="resBtnCall" onclick="setResContact('call')" style="flex:none;padding:0.45rem 0.8rem;font-size:0.78rem;">📞 Call</button>
-            <button class="type-btn" id="resBtnEmail" onclick="setResContact('email')" style="flex:none;padding:0.45rem 0.8rem;font-size:0.78rem;">📧 Email</button>
-          </div>
-          <input type="text" id="resContact" maxlength="120" placeholder="Enter your WhatsApp number" style="margin-bottom:0.75rem;"/>
-          <button class="btn-reserve" onclick="submitReservation()">Submit Reservation Request</button>
-          <div id="resConfirm" style="display:none;margin-top:1rem;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);border-radius:6px;padding:1rem;text-align:center;"><p style="color:var(--cr);">🎉 Reservation request received! One of our staff will reach out to confirm your booking details shortly. 😊</p></div>
-        </div>
-      </div>
-      <div class="res-info">
-        <div class="res-info-card"><div class="res-info-icon">🕐</div><h4>Opening Hours</h4><p class="res-time">Open 24 hours, 7 days a week</p></div>
-        <div class="res-info-card"><div class="res-info-icon">📍</div><h4>Find Us</h4><p>Saratoga Avenue, La Mediterranea Subdivision, Governor's Drive</p><p class="res-time">Dasmariñas, Cavite, Philippines</p></div>
-        <div class="res-info-card"><div class="res-info-icon">📞</div><h4>Call or Message</h4><p>Viber / WhatsApp / SMS</p><p class="res-time">0927 692 4831</p></div>
-        <div class="res-info-card"><div class="res-info-icon">👥</div><h4>Booking Guidelines, Admin to Confirm</h4>
-          <p style="margin-bottom:0.4rem;">🎉 <strong style="color:rgba(224,212,198,0.8);">Small Event (1–2)</strong> — Same day, no deposit</p>
-          <p style="margin-bottom:0.4rem;">👨‍👩‍👧 <strong style="color:rgba(224,212,198,0.8);">Small Gathering (3–5)</strong> — Same day, deposit discussed</p>
-          <p style="margin-bottom:0.4rem;">👥 <strong style="color:rgba(224,212,198,0.8);">Medium Gathering (6–20)</strong> — 7 days advance reservation</p>
-          <p>🎉 <strong style="color:rgba(224,212,198,0.8);">Large Event (21–50)</strong> — 7 days advance reservation</p>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- REVIEWS -->
-<section class="reviews-section" id="reviews">
-  <div class="reviews-inner">
-    <div style="text-align:center;margin-bottom:3rem;"><p class="section-label" style="color:var(--bl);">What People Say</p><h2 style="font-family:'Playfair Display',serif;font-size:clamp(2rem,4vw,2.8rem);color:var(--bd);margin-bottom:0.75rem;">Customer Reviews</h2></div>
-    <div id="publicReviewsContainer"><p style="text-align:center;color:var(--tl);padding:2rem;">Loading reviews...</p></div>
-  </div>
-
-  <div style="text-align:center;padding-bottom:2.5rem;">
-    <a href="https://search.google.com/local/writereview?placeid=PLACEHOLDER" target="_blank" rel="noopener noreferrer"
-       style="display:inline-block;background:var(--bd);color:#fff;padding:0.75rem 2rem;
-              border-radius:2rem;font-weight:600;text-decoration:none;font-size:0.95rem;
-              box-shadow:0 2px 10px rgba(0,0,0,0.2);"
-       onmouseover="this.style.opacity='0.85'" onmouseout="this.style.opacity='1'">⭐ Leave Us a Google Review</a>
-    <p style="margin-top:0.75rem;font-size:0.82rem;color:#aaa;">Your review means the world to us ☕</p>
-  </div>
-</section>
-
-<!-- FEEDBACK -->
-<section class="feedback-section" id="feedback">
-  <div class="feedback-inner">
-    <div style="text-align:center;margin-bottom:3rem;"><p class="section-label" style="color:var(--bl);">We'd Love to Hear From You</p><h2 style="font-family:'Playfair Display',serif;font-size:clamp(2rem,4vw,2.8rem);color:var(--cr);margin-bottom:0.75rem;">Feedback</h2></div>
-    <div class="feedback-layout">
-      <div class="feedback-form-box">
-        <div class="res-field-group"><div class="res-field"><label class="res-label">Your Name</label><input type="text" id="fbName" maxlength="100" placeholder="e.g. Maria Santos"/></div><div class="res-field"><label class="res-label">Phone / Email (optional)</label><input type="text" id="fbContact" maxlength="120" placeholder="So we can follow up"/></div></div>
-        <div class="res-field" style="margin-bottom:1rem;"><label class="res-label">Type of Feedback</label><select id="fbType"><option value="Complaint">😞 Complaint</option><option value="Suggestion">💡 Suggestion</option><option value="Compliment">❤️ Compliment</option><option value="Other">💬 Other</option></select></div>
-        <div class="res-field"><label class="res-label">Your Message <span style="font-size:0.68rem;opacity:0.6;">(max 800 characters)</span></label><textarea id="fbMessage" rows="5" maxlength="800" placeholder="Tell us what's on your mind..." oninput="updateFbCounter()"></textarea><div style="display:flex;justify-content:flex-end;margin-top:0.3rem;"><span id="fbCounter" style="font-size:0.72rem;color:rgba(224,212,198,0.5);">0 / 800</span></div></div>
-        <button class="btn-reserve" style="margin-top:1rem;" onclick="submitFeedback()">Send Feedback</button>
-        <div id="fbConfirm" style="display:none;margin-top:1rem;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.3);border-radius:8px;padding:1.25rem;text-align:center;"><p id="fbConfirmMsg" style="color:#fff;font-size:0.95rem;line-height:1.7;"></p></div>
-      </div>
-      <div class="feedback-info">
-        <div class="res-info-card"><div style="font-size:2rem;margin-bottom:0.75rem;">😞</div><h4>Complaints</h4><p>Had a bad experience? Tell us so we can make it right.</p></div>
-        <div class="res-info-card"><div style="font-size:2rem;margin-bottom:0.75rem;">💡</div><h4>Suggestions</h4><p>Have an idea to improve? We're all ears!</p></div>
-        <div class="res-info-card"><div style="font-size:2rem;margin-bottom:0.75rem;">❤️</div><h4>Compliments</h4><p>Loved your experience? Let us know!</p></div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- GALLERY -->
-<section class="gallery-section" id="gallery">
-  <div class="gallery-inner">
-    <div style="text-align:center;margin-bottom:3rem;"><p class="section-label" style="color:var(--bl);">Our Space</p><h2 style="font-family:'Playfair Display',serif;font-size:clamp(2rem,4vw,2.8rem);color:var(--bd);margin-bottom:0.5rem;">A Peek Inside</h2><p style="color:rgba(224,212,198,0.45);font-size:0.82rem;letter-spacing:0.04em;">Click any photo for a closer look</p></div>
-    <div class="gallery-grid">
-      <div onclick="openLightbox(0)" class="gallery-card tall"><img src="assets/img/gallery/gallery-01.webp" alt="Accaza Coffee House gallery" loading="lazy" decoding="async"/></div>
-      <div onclick="openLightbox(1)" class="gallery-card"><img src="assets/img/gallery/gallery-02.webp" alt="Accaza" loading="lazy" decoding="async"/></div>
-      <div onclick="openLightbox(2)" class="gallery-card"><img src="assets/img/gallery/gallery-03-640.webp" srcset="assets/img/gallery/gallery-03-640.webp 640w, assets/img/gallery/gallery-03.webp 1280w" sizes="(max-width: 680px) 50vw, 320px" alt="Accaza" loading="lazy" decoding="async"/></div>
-      <div onclick="openLightbox(3)" class="gallery-card"><img src="assets/img/gallery/gallery-04-640.webp" srcset="assets/img/gallery/gallery-04-640.webp 640w, assets/img/gallery/gallery-04.webp 1280w" sizes="(max-width: 680px) 50vw, 320px" alt="Accaza" loading="lazy" decoding="async"/></div>
-      <div onclick="openLightbox(4)" class="gallery-card"><img src="assets/img/gallery/gallery-05-640.webp" srcset="assets/img/gallery/gallery-05-640.webp 640w, assets/img/gallery/gallery-05.webp 1280w" sizes="(max-width: 680px) 50vw, 320px" alt="Accaza" loading="lazy" decoding="async"/></div>
-      <div onclick="openLightbox(5)" class="gallery-card"><img src="assets/img/gallery/gallery-06-640.webp" srcset="assets/img/gallery/gallery-06-640.webp 640w, assets/img/gallery/gallery-06.webp 1280w" sizes="(max-width: 680px) 50vw, 320px" alt="Accaza" loading="lazy" decoding="async"/></div>
-      <div onclick="openLightbox(6)" class="gallery-card"><img src="assets/img/gallery/gallery-07-640.webp" srcset="assets/img/gallery/gallery-07-640.webp 640w, assets/img/gallery/gallery-07.webp 1280w" sizes="(max-width: 680px) 50vw, 320px" alt="Accaza" loading="lazy" decoding="async"/></div>
-      <div onclick="openLightbox(7)" class="gallery-card"><img src="assets/img/gallery/gallery-08-640.webp" srcset="assets/img/gallery/gallery-08-640.webp 640w, assets/img/gallery/gallery-08.webp 1280w" sizes="(max-width: 680px) 50vw, 320px" alt="Accaza" loading="lazy" decoding="async"/></div>
-      <div onclick="openLightbox(8)" class="gallery-card"><img src="assets/img/gallery/gallery-09-640.webp" srcset="assets/img/gallery/gallery-09-640.webp 640w, assets/img/gallery/gallery-09.webp 1280w" sizes="(max-width: 680px) 50vw, 320px" alt="Accaza" loading="lazy" decoding="async"/></div>
-      <div onclick="openLightbox(9)" class="gallery-card"><img src="assets/img/gallery/gallery-10-640.webp" srcset="assets/img/gallery/gallery-10-640.webp 640w, assets/img/gallery/gallery-10.webp 1280w" sizes="(max-width: 680px) 50vw, 320px" alt="Accaza" loading="lazy" decoding="async"/></div>
-      <div onclick="openLightbox(10)" class="gallery-card"><img src="assets/img/gallery/gallery-11-640.webp" srcset="assets/img/gallery/gallery-11-640.webp 640w, assets/img/gallery/gallery-11.webp 1280w" sizes="(max-width: 680px) 50vw, 320px" alt="Frappe and cold drinks at Accaza" loading="lazy" decoding="async"/></div>
-    </div>
-  </div>
-</section>
-
-<!-- CONTACT -->
-<section class="contact-section" id="contact">
-  <div class="contact-inner">
-    <div style="text-align:center;margin-bottom:3rem;"><p class="section-label" style="color:var(--bl);">Get in Touch</p><h2 style="font-family:'Playfair Display',serif;font-size:clamp(2rem,4vw,2.8rem);color:var(--cr);margin-bottom:0.75rem;">Contact Us</h2></div>
-    <div class="contact-layout">
-      <div class="contact-form-box">
-        <div class="res-field-group"><div class="res-field"><label class="res-label" style="color:rgba(224,212,198,0.55);">Your Name</label><input type="text" id="conName" placeholder="e.g. Juan dela Cruz"/></div><div class="res-field"><label class="res-label" style="color:rgba(224,212,198,0.55);">Phone / Email</label><input type="text" id="conContact" placeholder="09XX or email@email.com"/></div></div>
-        <div class="res-field" style="margin-bottom:1rem;"><label class="res-label" style="color:rgba(224,212,198,0.55);">Subject</label><input type="text" id="conSubject" placeholder="e.g. catering inquiry..."/></div>
-        <div class="res-field"><label class="res-label" style="color:rgba(224,212,198,0.55);">Message</label><textarea id="conMessage" rows="4" placeholder="Write your message here..."></textarea></div>
-        <button class="btn-reserve" style="margin-top:1rem;" onclick="submitContact()">Send Message</button>
-        <div id="conConfirm" style="display:none;margin-top:1rem;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);border-radius:6px;padding:1rem;text-align:center;"><p style="color:var(--cr);">✅ Message sent! We'll get back to you shortly.</p></div>
-      </div>
-      <div class="contact-info">
-        <div class="contact-info-item"><div class="contact-icon">📍</div><div><h4>Address</h4><p>Saratoga Avenue, La Mediterranea Subdivision,<br/>Governor's Drive, Dasmariñas, Cavite, Philippines</p></div></div>
-        <div style="margin-top:1.25rem;border-radius:12px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,0.2);">
-          <iframe src="https://maps.google.com/maps?q=14.2990898,120.9607271&t=h&z=17&output=embed"
-            width="100%" height="280" style="border:0;display:block;" allowfullscreen="" loading="lazy"
-            referrerpolicy="no-referrer-when-downgrade" title="Accaza Coffee House — La Mediterranea, Dasmariñas, Cavite"></iframe>
-        </div>
-        <div class="contact-info-item"><div class="contact-icon">🕐</div><div><h4>Opening Hours</h4><p><span style="color:#c9a36a;font-weight:500;">Open 24 hours, 7 days a week</span></p></div></div>
-        <div class="contact-info-item"><div class="contact-icon">📱</div><div><h4>Viber / WhatsApp / SMS</h4><p>0927 692 4831</p></div></div>
-        <div class="contact-info-item"><div class="contact-icon">💳</div><div><h4>Online Payment</h4><p>GCash · BDO · UnionBank<br/><span style="color:rgba(224,212,198,0.5);font-size:0.8rem;">All under ACCAZA</span></p></div></div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<footer class="footer">
-  <div class="footer-inner">
-    <div class="footer-logo">Accaza Coffee House</div>
-    <p>Saratoga Ave, La Mediterranea, Dasmariñas, Cavite · Open 24 hours, 7 days a week</p>
-    <div class="footer-links"><a href="#menu">Menu</a><a href="#order">Order</a><a href="#reserve">Reserve</a><a href="#reviews">Reviews</a><a href="#feedback">Feedback</a><a href="#gallery">Gallery</a><a href="#contact">Contact</a><a href="menu.html">Menu</a><a href="about.html">About</a><a href="reservations.html">Reservations</a><a href="contact.html">Visit</a></div>
-    <p class="footer-copy">© 2026 Accaza Coffee House. All rights reserved. &nbsp;·&nbsp;<a href="#" class="admin-footer-link" onclick="openAdmin();return false;" style="color:rgba(224,212,198,0.2);text-decoration:none;font-size:0.7rem;">Admin</a></p>
-  </div>
-</footer>
-
-<!-- AVAILABILITY (Admin Only) -->
 <section id="availSection" style="display:none;background:var(--cr);padding:6rem 2rem;">
   <div style="max-width:900px;margin:0 auto;">
     <div style="text-align:center;margin-bottom:2.5rem;"><p class="section-label">Staff Only</p><h2 style="font-family:'Playfair Display',serif;font-size:2.5rem;color:var(--bd);margin-bottom:0.5rem;">Menu Availability</h2><p style="color:var(--tm);font-size:0.95rem;">Manage categories and menu items.</p></div>
@@ -602,7 +139,7 @@
 <!-- ADMIN DASHBOARD -->
 <section id="adminDash" style="background:var(--cr);min-height:100vh;padding:5rem 1rem 3rem;display:none;">
   <div class="admin-wrap">
-            <div class="admin-header"><div><div class="admin-logo">Accaza Coffee <span>Admin</span> <span style="display:inline-block;font-size:1.11rem;line-height:1.2;color:#5f4524;background:#f3e8d5;border:1px solid #d4bd98;border-radius:999px;padding:.16rem .46rem;font-weight:700;letter-spacing:.045em;vertical-align:middle;white-space:nowrap;">build&nbsp;v814</span></div><p style="font-size:.78rem;color:var(--tl);">Firebase cloud database</p></div><div style="display:flex;flex-direction:column;align-items:stretch;gap:.45rem;"><div style="display:flex;gap:.5rem;flex-wrap:wrap;"><a href="books.html" target="_blank" rel="noopener" title="Open Finance Books in a new tab" style="background:#eef3ff;color:#1c3f8a;border:1px solid #b9c9ef;border-radius:6px;padding:.5rem .8rem;cursor:pointer;font-size:.78rem;font-weight:600;text-decoration:none;">Finance Books</a><a href="hr.html" target="_blank" rel="noopener" title="Open Accaza HR in a new tab" style="background:#e9f2eb;color:#24563b;border:1px solid #b6cfbe;border-radius:6px;padding:.5rem .8rem;cursor:pointer;font-size:.78rem;font-weight:600;text-decoration:none;">Accaza HR</a><button class="admin-logout" onclick="logoutAdmin()">Log out</button></div><button id="accazaAiOpen" type="button" style="background:#2f5c43;color:#fff;border:1px solid #214432;border-radius:6px;padding:.5rem .8rem;font-size:.78rem;font-weight:700;">✦ Accaza AI</button></div></div>
+            <div class="admin-header"><div><div class="admin-logo">Accaza Coffee <span>Admin</span> <span style="display:inline-block;font-size:1.11rem;line-height:1.2;color:#5f4524;background:#f3e8d5;border:1px solid #d4bd98;border-radius:999px;padding:.16rem .46rem;font-weight:700;letter-spacing:.045em;vertical-align:middle;white-space:nowrap;">build&nbsp;v815</span></div><p style="font-size:.78rem;color:var(--tl);">Firebase cloud database</p></div><div style="display:flex;flex-direction:column;align-items:stretch;gap:.45rem;"><div style="display:flex;gap:.5rem;flex-wrap:wrap;"><a href="books.html" target="_blank" rel="noopener" title="Open Finance Books in a new tab" style="background:#eef3ff;color:#1c3f8a;border:1px solid #b9c9ef;border-radius:6px;padding:.5rem .8rem;cursor:pointer;font-size:.78rem;font-weight:600;text-decoration:none;">Finance Books</a><a href="hr.html" target="_blank" rel="noopener" title="Open Accaza HR in a new tab" style="background:#e9f2eb;color:#24563b;border:1px solid #b6cfbe;border-radius:6px;padding:.5rem .8rem;cursor:pointer;font-size:.78rem;font-weight:600;text-decoration:none;">Accaza HR</a><button class="admin-logout" onclick="logoutAdmin()">Log out</button></div><button id="accazaAiOpen" type="button" style="background:#2f5c43;color:#fff;border:1px solid #214432;border-radius:6px;padding:.5rem .8rem;font-size:.78rem;font-weight:700;">✦ Accaza AI</button></div></div>
     <div class="admin-stats">
       <div class="admin-stat-card"><span class="stat-num" id="statOrders">0</span><span class="stat-lbl">Active Orders</span></div>
       <div class="admin-stat-card"><span class="stat-num" id="statPending">0</span><span class="stat-lbl">Pending</span></div>
@@ -901,7 +438,7 @@
       </p>
     </div>
     <button data-accaza-install onclick="accazaInstallApp()" style="margin-top:1rem;background:#e8f5ec;color:#155724;border:1px solid #b8dfc4;border-radius:8px;padding:.65rem;width:100%;font-size:.82rem;font-weight:600;cursor:pointer;">📲 Install Accaza POS App</button>
-    <button onclick="closeAdmin()" style="margin-top:.55rem;background:none;border:none;font-size:0.78rem;color:var(--tl);cursor:pointer;width:100%;text-align:center;">← Back to website</button>
+    <button id="backToWebsite" onclick="location.href='/'" style="margin-top:.55rem;background:none;border:none;font-size:0.78rem;color:var(--tl);cursor:pointer;width:100%;text-align:center;">← Back to website</button>
   </div>
 </div>
 <div class="popup-overlay" id="confirmReceivedPopup">
@@ -914,17 +451,6 @@
   <div class="popup-box"><div style="font-size:2.5rem;margin-bottom:0.75rem;">🗑️</div><h3 style="font-family:'Playfair Display',serif;color:var(--bd);margin-bottom:0.5rem;">Confirm Action</h3><p style="font-size:0.85rem;color:var(--tm);margin-bottom:0.5rem;">You are about to:</p><p id="deleteLabel" style="font-size:0.82rem;color:var(--bd);font-weight:500;background:var(--cr);padding:0.6rem;border-radius:6px;margin-bottom:1rem;"></p><p style="font-size:0.8rem;color:var(--tl);margin-bottom:1.5rem;">This cannot be undone.</p><div style="display:flex;gap:0.75rem;justify-content:center;"><button onclick="document.getElementById('deletePopup').classList.remove('show')" style="flex:1;background:var(--cr);border:1px solid var(--cd);border-radius:6px;padding:0.7rem;font-size:0.88rem;cursor:pointer;color:var(--tm);">Cancel</button><button id="deleteConfirmBtn" style="flex:1;background:#c0392b;color:#fff;border:none;border-radius:6px;padding:0.7rem;font-size:0.88rem;cursor:pointer;">Confirm</button></div></div>
 </div>
 <!-- CUSTOMIZE POPUP -->
-<div class="customize-overlay" id="customizePopup">
-  <div class="customize-box">
-    <div class="customize-header"><h3 id="custItemName">Customize Your Order</h3><button class="customize-close" onclick="closeCustomize()">✕</button></div>
-    <div id="custItemImgWrap"></div>
-    <div class="customize-body" id="custBody"></div>
-    <div class="customize-footer">
-      <div class="cust-total"><span class="cust-total-label">Total</span><span class="cust-total-amt" id="custTotalDisplay">₱0</span></div>
-      <button class="btn-add-to-cart" id="btnAddToCart">Add to Cart</button>
-    </div>
-  </div>
-</div>
 <div class="overview-ranking-modal" id="drinkRankingModal" role="dialog" aria-modal="true" aria-labelledby="drinkRankingHeading" hidden>
   <section class="overview-ranking-panel" tabindex="-1">
     <header class="overview-ranking-header">
@@ -954,83 +480,25 @@
     </div>
   </section>
 </div>
-<!-- CHATBOT -->
-<div class="chat-bubble">
-  <button class="chat-toggle-btn" onclick="toggleChat()"><div class="steam"><span></span><span></span><span></span></div>☕</button>
-  <div class="chat-notif" id="chatNotif"></div>
-  <div class="chat-label">Chat with us!</div>
-</div>
-<div class="chat-window" id="chatWindow">
-  <div class="chat-header"><div class="chat-header-info"><div class="chat-avatar">🐻</div><div><h4>Accaza Coffee</h4><p>🟢 We typically reply instantly</p></div></div><button class="chat-close-btn" onclick="toggleChat()">✕</button></div>
-  <div class="chat-messages" id="chatMessages"></div>
-  <div class="chat-quick">
-    <button class="chat-quick-btn" onclick="quickMsg('Opening hours?')">🕐 Hours</button>
-    <button class="chat-quick-btn" onclick="quickMsg('Where are you located?')">📍 Location</button>
-    <button class="chat-quick-btn" onclick="quickMsg('Do you accept GCash?')">💳 Payment</button>
-    <button class="chat-quick-btn" onclick="quickMsg('Do you deliver?')">🛵 Do you deliver?</button>
-    <button class="chat-quick-btn" onclick="quickMsg('How do I reserve for an event or gathering?')">📅 Reserve</button>
-    <button class="chat-quick-btn" onclick="quickMsg('What is on your menu?')">🍽️ Menu</button>
-  </div>
-  <div class="chat-input-row"><input type="text" class="chat-input" id="chatInput" placeholder="Type a message..." onkeydown="if(event.key==='Enter')sendChat()"/><button class="chat-send" onclick="sendChat()">➤</button></div>
-</div>
-
 <link rel="stylesheet" href="assets/css/admin/touch-targets.css" id="accaza-touch-5e"/>
 <link rel="stylesheet" href="assets/css/admin/pos-workflow.css" id="accaza-pos-workflow-7e"/>
 <link rel="stylesheet" href="/assets/css/admin-backoffice.css"/>
-<script src="assets/js/admin/telemetry.js?v=814"></script>
-<script src="assets/js/admin/form-dialog.js?v=814"></script>
+<script src="assets/js/admin/telemetry.js?v=815"></script>
+<script src="assets/js/admin/form-dialog.js?v=815"></script>
 <script src="assets/js/admin/identity-autofill.js"></script>
 <script src="assets/js/shared/text-encoding.js"></script>
 <script src="assets/js/shared/business-date.js"></script>
-<script src="assets/js/shared/sales-authority.js?v=814"></script>
+<script src="assets/js/shared/sales-authority.js?v=815"></script>
 <script src="assets/js/shared/serve-style-plan.js"></script>
 <script src="assets/js/shared/cash-change.js"></script>
-<script src="assets/js/shared/platform-channels.js?v=814"></script>
-<script src="assets/js/shared/references.js?v=814"></script>
-<script src="assets/js/admin/pos-capacity.js?v=814"></script>
-<script type="module" src="assets/js/admin/core.mjs?v=814"></script>
-<script src="assets/js/admin/accaza-ai.js?v=814"></script>
-<script src="assets/js/admin/accaza-ai-manager.js?v=814"></script>
+<script src="assets/js/shared/platform-channels.js?v=815"></script>
+<script src="assets/js/shared/references.js?v=815"></script>
+<script src="assets/js/admin/pos-capacity.js?v=815"></script>
+<script type="module" src="assets/js/admin/core.mjs?v=815"></script>
+<script src="assets/js/admin/accaza-ai.js?v=815"></script>
+<script src="assets/js/admin/accaza-ai-manager.js?v=815"></script>
 <script type="module" src="assets/js/admin/overview-command.mjs"></script>
 <script type="module" src="assets/js/admin/staff-push.mjs"></script>
-<!-- Lightbox -->
-<div id="lightbox" role="dialog" aria-modal="true" aria-label="Image viewer" onclick="if(event.target===this)closeLightbox()">
-  <button id="lightbox-close" onclick="closeLightbox()" aria-label="Close">✕</button>
-  <button id="lightbox-prev"  onclick="shiftLightbox(-1)" aria-label="Previous">‹</button>
-  <img id="lightbox-img" src="" alt="Gallery photo"/>
-  <button id="lightbox-next"  onclick="shiftLightbox(1)"  aria-label="Next">›</button>
-  <div id="lightbox-counter"></div>
-</div>
-<div id="appTabBar">
-  <a href="#home" class="active">🏠<span>Home</span></a>
-  <a href="#menu">☕<span>Menu</span></a>
-  <a href="#order">🛒<span>Order</span></a>
-  <a href="#orderTracker">📦<span>Track</span></a>
-  <a href="#contact">📞<span>Contact</span></a>
-</div>
-<!-- Release 2D: retired customer navigation script removed from admin portal. -->
-<!-- Release 2D: retired customer UI enhancement script removed from admin portal. -->
-
-<!-- Release 2D: retired customer order-tracker script removed from admin portal. -->
-
-<div id="appLoginOverlay" style="display:none;position:fixed;inset:0;z-index:99999;background:#19241b;color:#e0d4c6;flex-direction:column;align-items:center;justify-content:center;padding:1.5rem;font-family:'Inter',sans-serif;">
-  <div style="max-width:360px;width:100%;text-align:center;">
-    <div style="font-size:2.4rem;margin-bottom:0.4rem;">☕</div>
-    <h2 style="font-family:'Playfair Display',serif;color:#fff;margin:0 0 0.4rem;">Welcome to Accaza</h2>
-    <p style="font-size:0.85rem;color:rgba(224,212,198,0.75);margin:0 0 1.4rem;">Please sign in to start ordering.</p>
-    <input id="appLoginName" type="text" placeholder="Full Name" autocomplete="name" style="width:100%;box-sizing:border-box;padding:0.8rem 1rem;margin-bottom:0.7rem;border:1px solid rgba(176,141,87,0.5);border-radius:8px;background:#11190f;color:#fff;font-size:0.95rem;"/>
-    <input id="appLoginPhone" type="tel" placeholder="Phone Number (09XX XXX XXXX)" autocomplete="tel" style="width:100%;box-sizing:border-box;padding:0.8rem 1rem;margin-bottom:0.5rem;border:1px solid rgba(176,141,87,0.5);border-radius:8px;background:#11190f;color:#fff;font-size:0.95rem;"/>
-    <p id="appLoginErr" style="display:none;color:#ff9b9b;font-size:0.78rem;margin:0 0 0.6rem;"></p>
-    <button onclick="appLoginSubmit()" style="width:100%;padding:0.85rem;border:none;border-radius:8px;background:#b08d57;color:#fff;font-size:0.95rem;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif;">Enter App</button>
-    <p style="font-size:0.7rem;color:rgba(224,212,198,0.5);margin-top:1rem;line-height:1.5;">We use your name and number only to serve you better and keep your order history.</p>
-  </div>
-</div>
-<div id="orderReadyAlert" style="display:none;position:fixed;inset:0;z-index:100000;background:rgba(10,15,10,0.92);color:#fff;flex-direction:column;align-items:center;justify-content:center;padding:1.5rem;text-align:center;font-family:'Inter',sans-serif;">
-  <div style="font-size:3.2rem;margin-bottom:0.5rem;">✅</div>
-  <h2 style="font-family:'Playfair Display',serif;font-size:1.6rem;margin:0 0 0.4rem;">Your order is ready!</h2>
-  <p id="orderReadySub" style="font-size:0.95rem;color:rgba(255,255,255,0.8);margin:0 0 1.5rem;"></p>
-  <button onclick="dismissReadyAlert()" style="background:#b08d57;color:#fff;border:none;border-radius:10px;padding:0.85rem 2.2rem;font-size:1rem;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif;">Got it 🎉</button>
-</div>
 <div id="proofModal" onclick="this.style.display='none';document.getElementById('proofModalImg').src=''" style="display:none;position:fixed;inset:0;z-index:100002;background:rgba(0,0,0,0.9);align-items:center;justify-content:center;padding:1rem;cursor:zoom-out;flex-direction:column;gap:0.75rem;">
   <img id="proofModalImg" src="" alt="Proof of payment" style="max-width:96vw;max-height:88vh;border-radius:8px;box-shadow:0 8px 40px rgba(0,0,0,0.6);"/>
   <p style="color:rgba(255,255,255,0.7);font-size:0.8rem;font-family:'Inter',sans-serif;">Tap anywhere to close</p>
@@ -1055,7 +523,7 @@
   var pos=document.querySelector('.admin-group.pos-primary');if(pos)pos.textContent='POS';
 })();
 </script>
-<script src="assets/js/admin/module-loader.js?v=814"></script>
+<script src="assets/js/admin/module-loader.js?v=815"></script>
 <script src="assets/js/admin/portal-boot.js"></script>
 <script src="assets/js/shared/build-freshness.js?v=3"></script>
 <script src="assets/js/pwa-register.js?v=3"></script>

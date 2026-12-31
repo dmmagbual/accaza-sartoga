@@ -36,7 +36,6 @@ const MANILA = new Intl.DateTimeFormat("en-US", {timeZone: "Asia/Manila", year: 
 function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 const INVENTORY_CODES = new Set(["1200", "1210", "1220", "1230", "1240", "1270", "1280"]);
 const COST_CODES = new Set(["5000", "5010", "5020", "5030", "5040", "6070", "6075"]);
-const DIRECT_CODES = new Set([...INVENTORY_CODES, ...COST_CODES, "1290", "5090"]);
 
 function itemAccounts(item) {
   item = item || {}; const inventory = String(item.inventoryAccount || ""), cost = String(item.costAccount || item.cogsAccount || "");

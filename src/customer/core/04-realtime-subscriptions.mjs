@@ -40,9 +40,8 @@ window.__loadCustomerCalendarBlocks=function(year,month){
 
 // ── FIREBASE LISTENERS ──
 function applyCategoriesSnapshot(snap){
-  const saved=snap.val();
-  if(saved){categoriesMap=saved;}
-  else{const seed={};DEFAULT_CATS.forEach(c=>{seed[c.id]=c;});set(categoriesRef,seed);categoriesMap=seed;}
+  // An empty node shows as empty. The browser never writes sample catalog data (31 Dec 2026).
+  categoriesMap=snap.val()||{};
   categoriesListCache=null;
   rebuildTabs();
   scheduleCatalogRender();
@@ -64,74 +63,12 @@ function migrateItemOptions(){
   if(Object.keys(updates).length)update(ref(db),updates).catch(function(){});
 }
 function applyOptionGroupsSnapshot(snap){
-  if(snap.exists()){optionGroupsMap=snap.val();}
-  else if(!optSeedStarted){
-    optSeedStarted=true;
-    optionGroupsMap=DEFAULT_OPTION_GROUPS;
-    set(optionGroupsRef,DEFAULT_OPTION_GROUPS).catch(function(){});
-  }
+  optionGroupsMap=snap.val()||{};
   migrateItemOptions();
 }
 
 function applyMenuSnapshot(snap){
-  const saved=snap.val();
-  if(saved){menuItemsMap=saved;}
-  else{
-    const seed={};
-    const defaultMenu=[
-      {cat:'coffee',name:'Espresso Tonic',desc:'Bright espresso over tonic water with a citrus kick.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Americano',desc:'Bold espresso rounded out with water.',priceS:155,priceM:165,priceL:175},
-      {cat:'coffee',name:'Cafe Latte',desc:'Smooth espresso paired with milk for a creamy, balanced finish.',priceS:175,priceM:185,priceL:195},
-      {cat:'coffee',name:'Cappuccino',desc:'Espresso with milk and light, creamy cold foam.',priceS:185,priceM:195,priceL:205},
-      {cat:'coffee',name:'French Vanilla',desc:'Espresso with french vanilla flavor, milk, and condensed milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Caramel Macchiato',desc:'Layers of espresso, vanilla, and caramel.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Spanish Latte',desc:'Rich and creamy blend of espresso, milk and sweet condensed milk.',priceS:195,priceM:205,priceL:215},
-      {cat:'coffee',name:'Sea Salt Caramel Latte',desc:'Sweet and salty caramel espresso.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Sea Salt Latte',desc:'Rich, velvety coffee with bold, creamy and subtly salty notes.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Nougat',desc:'Espresso with coconut and toffee nut notes.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'White Chocolate Mocha',desc:'Smooth espresso with sweet white chocolate and milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Mocha',desc:'Classic dark chocolate and espresso with milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Banana Oat Latte',desc:'Creamy oat milk latte with espresso and banana sweetness.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Raspberry Oat Latte',desc:'Oat milk latte with espresso and fresh raspberry notes.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Cinnamon Oat Latte',desc:'Cinnamon spice blended with espresso and oat milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'noncaf',name:'White Chocolate',desc:'White chocolate with milk and condensed milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'noncaf',name:'Dark Chocolate',desc:'Rich dark chocolate with milk and condensed milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'noncaf',name:'Banana Oat',desc:'Oat milk and banana flavor, sweetened with condensed milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'noncaf',name:'Raspberry Oat',desc:'Oat milk with raspberry flavor, sweetened with condensed milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'noncaf',name:'Cinnamon Oat',desc:'Oat milk infused with cinnamon and condensed milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'noncaf',name:'Matcha Latte',desc:'Matcha with milk, sweetened with condensed milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'frappe',name:'Caramel Frappe',desc:'Espresso blended with caramel, topped with whipped cream.',priceS:205,priceM:215,priceL:225},
-      {cat:'frappe',name:'Java Chip',desc:'Espresso and dark chocolate blended with chocolate chips.',priceS:205,priceM:215,priceL:225},
-      {cat:'frappe',name:'Toffee Nut Frappe',desc:'Espresso infused with toffee nut, blended smooth.',priceS:195,priceM:205,priceL:215},
-      {cat:'frappe',name:'Caramel Cream Frappe',desc:'Espresso blended with caramel and vanilla.',priceS:205,priceM:215,priceL:225},
-      {cat:'frappe',name:'White Mocha Frappe',desc:'Espresso blended with creamy white chocolate.',priceS:205,priceM:215,priceL:225},
-      {cat:'frappe',name:'Dark Mocha Frappe',desc:'Espresso blended with rich dark chocolate.',priceS:205,priceM:215,priceL:225},
-      {cat:'frappe',name:'Butterscotch Frappe',desc:'Espresso blended with butterscotch.',priceS:195,priceM:205,priceL:215},
-      {cat:'frappe',name:'Cappuccino Frappe',desc:'Espresso and milk blended to a smooth icy finish.',priceS:195,priceM:205,priceL:215},
-      {cat:'nonfrappe',name:'Vanilla Frappe',desc:'Ice blended vanilla and milk, topped with whipped cream.',priceS:175,priceM:185,priceL:195},
-      {cat:'nonfrappe',name:'Matcha Cream Frappe',desc:'Ice blended matcha with milk, topped with whipped cream.',priceS:205,priceM:215,priceL:225},
-      {cat:'nonfrappe',name:'Nougat Frappe',desc:'Ice blended coconut and toffee nut, topped with whipped cream.',priceS:205,priceM:215,priceL:225},
-      {cat:'nonfrappe',name:'Dark Chocolate Frappe',desc:'Ice blended rich dark chocolate, topped with whipped cream.',priceS:205,priceM:215,priceL:225},
-      {cat:'nonfrappe',name:'Strawberry Cream Frappe',desc:'Ice blended strawberry with cream, topped with whipped cream.',priceS:205,priceM:215,priceL:225},
-      {cat:'nonfrappe',name:'Strawberry Frappe',desc:'Ice blended strawberry, topped with whipped cream.',priceS:205,priceM:215,priceL:225},
-      {cat:'soda',name:'Tahitian Lime',desc:'Tahitian Lime soda-based refresher topped with dried lemon.',priceS:195,priceM:205,priceL:215},
-      {cat:'soda',name:'Pink Guava',desc:'Guava soda-based refresher topped with dried lemon.',priceS:205,priceM:215,priceL:225},
-      {cat:'soda',name:'Peach Black Tea',desc:'Peach & Black Tea soda-based refresher.',priceS:205,priceM:215,priceL:225},
-      {cat:'soda',name:'Lychee',desc:'Lychee soda-based refresher topped with dried lemon.',priceS:205,priceM:215,priceL:225},
-      {cat:'soda',name:'Raspberry Soda',desc:'Raspberry soda-based refresher topped with dried lemon.',priceS:205,priceM:215,priceL:225},
-      {cat:'soda',name:'Passionfruit',desc:'Passionfruit soda-based refresher topped with dried lemon.',priceS:205,priceM:215,priceL:225},
-      {cat:'pastry',name:'Buttered Croissant',desc:'Classic buttered croissant.',priceS:95},
-      {cat:'pastry',name:'Croffle',desc:'Buttery croissant pressed in a waffle.',priceS:135},
-      {cat:'pastry',name:'Matcha Croffle',desc:'Croissant waffle topped with whipped cream and matcha.',priceS:195},
-      {cat:'pastry',name:'Biscoff Croffle',desc:'Croissant waffle topped with Biscoff spread.',priceS:195},
-      {cat:'pastry',name:'Dark Chocolate Croffle',desc:'Croissant waffle topped with dark chocolate.',priceS:195},
-      {cat:'pastry',name:'White Chocolate Croffle',desc:'Croissant waffle topped with white chocolate.',priceS:195},
-      {cat:'pastry',name:'Pain Au Chocolat',desc:'Croissant filled with chocolate.',priceS:105},
-      {cat:'pastry',name:'Cinnamon Roll',desc:'Flaky cinnamon roll topped with cinnamon cream cheese sauce.',priceS:155}
-    ];
-    defaultMenu.forEach((item,i)=>{seed['item_'+String(i).padStart(3,'0')]=item;});
-    set(menuRef,seed);menuItemsMap=seed;
-  }
+  menuItemsMap=snap.val()||{};
   menuItemsListCache=null;
   migrateItemOptions();
   scheduleCatalogRender();
@@ -143,43 +80,11 @@ function applyPackagesSnapshot(snapshot){packagesMap=snapshot&&snapshot.val?snap
 function applyCachedPublicCatalog(c){applyCategoriesSnapshot({val:()=>c.categories});applyOptionGroupsSnapshot({exists:()=>true,val:()=>c.optionGroups});applyMenuSnapshot({val:()=>c.menuItems});applyPackagesSnapshot({val:()=>c.packages||{}});}
 async function loadVersionedPublicCatalog(k){if(_publicCatalogLoading===k)return;_publicCatalogLoading=k;var id=++_pReq,c=readPublicCatalogCache();if(c&&String(c.version||'')===k&&c.packages){applyCachedPublicCatalog(c);_publicCatalogLoading=null;return;}try{var s=await Promise.all([get(categoriesRef),get(optionGroupsRef),get(menuRef),get(packagesRef)]);if(id!==_pReq||k!==_publicCatalogVersionKey)return;applyCategoriesSnapshot(s[0]);applyOptionGroupsSnapshot(s[1]);applyMenuSnapshot(s[2]);applyPackagesSnapshot(s[3]);try{localStorage.setItem(PUBLIC_CATALOG_CACHE_KEY,JSON.stringify({version:k,categories:categoriesMap,optionGroups:optionGroupsMap,menuItems:menuItemsMap,packages:packagesMap}));}catch(e){}}catch(e){if(id===_pReq&&c)applyCachedPublicCatalog(c);}if(id===_pReq)_publicCatalogLoading=null;}
 onValue(publicCatalogVersionRef,s=>{var v=s&&s.val?s.val():null;v=v&&typeof v==='object'?v.version:v;_publicCatalogVersionKey=v==null||v===''?'bootstrap':String(v);loadVersionedPublicCatalog(_publicCatalogVersionKey);},()=>{_publicCatalogVersionKey='bootstrap';loadVersionedPublicCatalog('bootstrap');});
-function playChime(){
-  try{
-    if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();
-    if(audioCtx.state==='suspended')audioCtx.resume();
-    var t=audioCtx.currentTime;
-    // Urgent two-tone alert: 6 alternating pulses, ~1.8s total
-    for(var i=0;i<6;i++){
-      var o=audioCtx.createOscillator(),gn=audioCtx.createGain();
-      o.type='triangle';
-      o.frequency.value=(i%2===0)?988:740;
-      var st=t+i*0.3;
-      gn.gain.setValueAtTime(0.0001,st);
-      gn.gain.exponentialRampToValueAtTime(0.55,st+0.02);
-      gn.gain.setValueAtTime(0.55,st+0.22);
-      gn.gain.exponentialRampToValueAtTime(0.0001,st+0.3);
-      o.connect(gn);gn.connect(audioCtx.destination);
-      o.start(st);o.stop(st+0.32);
-    }
-  }catch(e){}
-}
 function clearOrderAlert(){
   unseenOrders=0;
   if(orderChimeTimer){clearInterval(orderChimeTimer);orderChimeTimer=null;}
   var t=document.getElementById('orderToast');if(t)t.style.display='none';
   var b=document.getElementById('ordersBadge');if(b)b.style.display='none';
-}
-function notifyNewOrders(fresh){
-  unseenOrders+=fresh.length;
-  var last=fresh[fresh.length-1];
-  document.getElementById('orderToastTitle').textContent=unseenOrders>1?unseenOrders+' new orders received!':'New order from '+(last&&last.name?last.name:'a customer')+'!';
-  document.getElementById('orderToastSub').textContent=(last&&last.total?'₱'+last.total.toLocaleString()+' · ':'')+'Tap to view orders';
-  document.getElementById('orderToast').style.display='flex';
-  var b=document.getElementById('ordersBadge');
-  if(b){b.textContent=unseenOrders;b.style.display='inline-block';}
-  playChime();
-  if(orderChimeTimer)clearInterval(orderChimeTimer);
-  orderChimeTimer=setInterval(playChime,3800);
 }
 window.ackNewOrders=function(){
   clearOrderAlert();

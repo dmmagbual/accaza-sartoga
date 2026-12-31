@@ -14,9 +14,6 @@
 ## Admin page
 
 - `src/html/admin/00-document-navigation.html` — document head, status elements, navigation
-- `src/html/admin/10-home-story.html` — hero, story, reel
-- `src/html/admin/20-commerce.html` — customer-facing menu, ordering, order tracker
-- `src/html/admin/30-engagement-footer.html` — reservations, reviews, feedback, gallery, contact, footer
 - `src/html/admin/40-admin-catalog.html` — menu availability and customer comments
 - `src/html/admin/50-admin-workspace.html` — authenticated admin workspace
 - `src/html/admin/60-overlays.html` — customization, chat, and overlays

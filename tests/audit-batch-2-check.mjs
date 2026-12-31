@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 {
   const core = fs.readFileSync('assets/js/admin/core.mjs', 'utf8');
   assert.ok(!/set\(ref\(db,\s*'orders\//.test(core), 'Admin must not write orders directly');
-  assert.ok(/window\.placeOrder=async function\(\)\{alert\(/.test(core), 'the legacy Admin checkout is a stub');
+  assert.ok(!/placeOrder|submitReservation/.test(core), 'Admin has no public checkout or reservation form');
   const rules = JSON.parse(fs.readFileSync('database.rules.json', 'utf8').replace(/^\s*\/\/.*$/gm, '')).rules;
   assert.equal(rules.orders.$oid['.write'], false, 'orders are server-only');
   assert.deepEqual([rules.orderRequests['.read'], rules.orderRequests['.write']], [false, false], 'order request keys are server-only');

@@ -58,7 +58,7 @@ const manager = {uid: 'm1', role: 'manager'};
   assert.ok(/posPinValid\(data\.pin,await posStaffPinRow\(db,staffId,row\)\)/.test(crew), 'joining a crew checks the secret');
   const staffUi = fs.readFileSync('src/admin/register/70-settings-staff.js', 'utf8');
   assert.ok(!/pin:pin,role|update\(a\.ref\(a\.db,'posStaff\/'\+id\),\{pin:|String\(s\.pin\)/.test(staffUi), 'the browser no longer writes or compares a PIN');
-  assert.ok(/action:'create'/.test(staffUi) && /action:'change_pin'/.test(staffUi) && /action:'secure_all'/.test(staffUi) && /action:'remove'/.test(staffUi) && !/a\.remove\(a\.ref\(a\.db,'posStaff\//.test(staffUi), 'staff settings use the server commands');
+  assert.ok(/action:'create'/.test(staffUi) && /action:'secure_all'/.test(staffUi) && /action:'remove'/.test(staffUi) && !/a\.remove\(a\.ref\(a\.db,'posStaff\//.test(staffUi), 'staff settings use the server commands');
 }
 
 // ---------- SEC-04 / SEC-05: rules shape ----------

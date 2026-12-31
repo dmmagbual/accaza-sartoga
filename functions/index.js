@@ -348,7 +348,6 @@ function booksEntryNet(entry) {
   }
   return out;
 }
-function booksEntryMonth(entry) { const date = String((entry && entry.date) || "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.slice(0, 7) : ""; }
 function booksEntryDay(entry) { const date = String((entry && entry.date) || "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : ""; }
 function addBooksNet(target, net) { Object.keys(net || {}).forEach((code) => { target[code] = Financial.money(Number(target[code] || 0) + Number(net[code] || 0)); }); return target; }
 const BOOKS_NET_SCHEMA = 2;
@@ -4124,7 +4123,6 @@ async function ensureLegacyVoucherReceiptsMoved(db) {
 // date after today's Manila business date.
 // ---------------------------------------------------------------------------
 const VOUCHER_CONTROLLED_TYPES = ["loan_repayment", "staff_advance", "customer_refund"];
-const VOUCHER_EXPENSE_CATEGORIES = ["operating_supplies","office_supplies","utilities","internet_phone","marketing","repairs","bank_fees","rent","salaries","transport","staff_meals","miscellaneous","other_expense"];
 const PETTY_VOUCHER_MUTATION_LEASE_MS = 120000;
 
 async function claimPettyVoucherMutation(db, voucherId, ownerId, actor, registry) {
@@ -8495,31 +8493,6 @@ exports.manageFixedAsset = onCall(
     }
     if (action === "create") {
       throw new HttpsError("failed-precondition", "New fixed assets must be acquired through Purchasing to prevent duplicate financial postings.");
-      const assetId = financeKey(data.assetId, "Asset ID"), name = financeText(data.name, 120) || "Asset";
-      const reference = financeText(data.ref || (data.funding && data.funding.ref), 120); if (!reference) throw new HttpsError("invalid-argument", "Receipt, invoice, or acquisition reference is required.");
-      const category = financeText(data.category || "equipment", 40).toLowerCase();
-      const cost = M(data.cost); if (!(cost > 0)) throw new HttpsError("invalid-argument", "Cost must be greater than zero.");
-      const salvage = Math.max(0, M(data.salvage || 0)); if (salvage >= cost) throw new HttpsError("invalid-argument", "Salvage must be less than cost.");
-      const life = Math.max(1, Math.round(Number(data.usefulLifeMonths) || 0));
-      const acquiredDate = financeDate(data.acquiredDate); const occurredAt = Date.parse(`${acquiredDate}T00:00:00+08:00`) || now;
-      const funding = data.funding || {}; const writes = {}; let creditLine,fundingMeta={fundingType:financeText(funding.type||"cash",20)};
-      if (funding.type === "payable") {
-        creditLine = Financial.line(`liability:payable:${assetId}`, 0, cost, name);
-        writes[`payables/${assetId}`] = {party: financeText(funding.party || name, 120), type: "fixed asset", amount: cost, date: acquiredDate, due: funding.due ? financeDate(funding.due, true) : "", ref: reference, status: "open", movementId: commandId, ts: now, createdBy: actor.uid, schemaVersion: 1};
-      } else if (funding.type === "owner_funded") {
-        const ownerName=financeText(funding.ownerName,120),treatment=financeText(funding.treatment,20)==="reimburse"?"reimburse":"capital",reimbursementId=`owner_fa_${assetId}`;
-        if(!ownerName)throw new HttpsError("invalid-argument","Owner or partner name is required.");
-        creditLine=Financial.line(treatment==="reimburse"?`liability:due_to_owner:${reimbursementId}`:"equity:capital_in",0,cost,`Paid personally by ${ownerName}`);
-        if(treatment==="reimburse")writes[`payables/${reimbursementId}`]={party:ownerName,type:"owner reimbursement",amount:cost,date:acquiredDate,due:"",ref:reference,status:"open",movementId:commandId,fixedAssetId:assetId,liabilityAccount:`liability:due_to_owner:${reimbursementId}`,ts:now,createdBy:actor.uid,schemaVersion:1};
-        fundingMeta={fundingType:"owner_funded",ownerName,ownerTreatment:treatment,ownerReimbursementId:treatment==="reimburse"?reimbursementId:"",fundingOffsetAccount:treatment==="reimburse"?`liability:due_to_owner:${reimbursementId}`:"equity:capital_in"};
-      } else {
-        const accounts = (await db.ref("/cfAccounts").get()).val() || {}; const accountId = accountIdFor(accounts, funding.accountId);
-        creditLine = Financial.line(`asset:cash_account:${accountId}`, 0, cost, name);
-      }
-      const movement = Financial.movement("fixed_asset_acquired", "fixedAsset", assetId, [Financial.line(`asset:fixed_asset:${category}`, cost, 0, name), creditLine], {occurredAt, actorName: actor.role, reference});
-      writes[`fixedAssets/${assetId}`] = Object.assign({name, category, cost, salvage, usefulLifeMonths: life, method: "straight-line", acquiredDate, reference, accumulatedDepreciation: 0, status: "active", depreciation: {}, movementId: commandId, createdBy: actor.uid, ts: now, schemaVersion: 1},fundingMeta);
-      const res = await commitFinancial(db, `fa_acq_${assetId}`, movement, actor, writes);
-      return {assetId, duplicate: res.duplicate === true};
     }
     if (action === "depreciate") {
       const period = financeText(data.period, 7); if (!/^\d{4}-\d{2}$/.test(period)) throw new HttpsError("invalid-argument", "Period must be YYYY-MM.");
@@ -15532,9 +15505,7 @@ async function accazaAiFactPack(db,question,now,actor,history,access){
 }
 function accazaAiHistory(raw){return(Array.isArray(raw)?raw:[]).slice(-8).map(row=>({role:row&&row.role==="model"?"model":"user",text:accazaAiText(row&&row.text,800)})).filter(row=>row.text.length>=1);}
 function accazaAiWebQuestionBlocked(question){return /\b(accaza|finance books|supplier balance|our (sales|revenue|expense|expenses|profit|margin|cash|inventory|staff)|cashier|pos)\b/i.test(question);}
-function accazaAiGroundingSources(body){const seen=new Set();return(body&&body.candidates&&body.candidates[0]&&body.candidates[0].groundingMetadata&&body.candidates[0].groundingMetadata.groundingChunks||[]).map(chunk=>chunk&&chunk.web).filter(web=>web&&/^https:\/\//i.test(web.uri||"")).map(web=>({title:accazaAiText(web.title||web.uri,160),url:web.uri})).filter(source=>{if(seen.has(source.url))return false;seen.add(source.url);return true;}).slice(0,8);}
 function accazaAiProviderFailure(message){return new HttpsError("unavailable",message,{providerFailure:true});}
-function accazaAiAnswer(value){const answer=accazaAiText(value,5000);if(!answer)throw accazaAiProviderFailure("The provider returned an empty answer.");return answer;}
 // Fallback reliability (Sep 2026). One request has a fixed time budget inside the callable's
 // 120 s limit. Each provider call gets its own abort timer, and a timeout, a network error, a
 // non-OK reply or an empty answer are all provider failures, so the next provider is tried
@@ -15591,7 +15562,6 @@ async function accazaAiFetchJson(providerLabel,url,init,timeoutMs){
 // only as "could not answer right now").
 function accazaAiProviderMessage(body,fallback,status){const error=body&&body.error,first=body&&Array.isArray(body.errors)?body.errors[0]:null;const message=accazaAiText(error&&typeof error==="object"?error.message:error,200)||accazaAiText(body&&typeof body.message==="string"?body.message:"",200)||accazaAiText(first&&first.message,200)||fallback;return Number(status)>0?`HTTP ${Number(status)}: ${message}`:message;}
 // A reply cut off by the token cap ends at its last complete sentence instead of mid-word.
-function accazaAiTrimToSentence(text){const value=String(text||"").trim(),cut=Math.max(value.lastIndexOf(". "),value.lastIndexOf("! "),value.lastIndexOf("? "),value.lastIndexOf(".\n"),value.lastIndexOf("!\n"),value.lastIndexOf("?\n"));return cut>40?value.slice(0,cut+1).trim():value;}
 // Reply style shared by every mode (Danilo, 25 Sep 2026): clean chat-assistant replies,
 // paragraphs plus plain "• " / "1. " lists when useful, never raw Markdown.
 // General chat (admin General chat + standalone app): neutral assistant identity and no

@@ -655,7 +655,7 @@ function openSkuManager(id,onUse){
 }
 /* Expiry / batch dashboard: the screen lives in assets/js/admin/expiry-batches.mjs and loads on demand. */
 function openExpiryView(){
-  import('./expiry-batches.mjs?v=814').then(function(m){m.openExpiryView({A:A,esc:esc,num:num,items:function(){return inventoryMap;},finalizeAdjust:finalizeAdjust});}).catch(function(e){alert('Could not open expiry dates. Check the connection and try again: '+((e&&e.message)||e));});
+  import('./expiry-batches.mjs?v=815').then(function(m){m.openExpiryView({A:A,esc:esc,num:num,items:function(){return inventoryMap;},finalizeAdjust:finalizeAdjust});}).catch(function(e){alert('Could not open expiry dates. Check the connection and try again: '+((e&&e.message)||e));});
 }
 /* ══════════ INVENTORY ARCHITECTURE v2 — Phase 3: Standard vs Actual costing ══════════
    Standard cost = pricing lens (menu margin, food-cost %). Actual COGS stays weighted-average
@@ -1719,7 +1719,7 @@ function tillOpen(item,sel){
 }
 /* The set-up panel loads only on the Recipes screen, so the till never carries it. */
 function drawTillDefaults(item){
-  import('./till-defaults.mjs?v=814').then(function(m){m.drawTillDefaults(item,{A:A,esc:esc,sizes:tillSizes,groups:tillGroups,free:tillFree,from:tillDefaultsFrom,ask:tillAsk,size:recSize||'M'});}).catch(function(){var box=document.getElementById('tillDefaults');if(box)box.textContent='Till default panel did not load. Reopen this recipe to retry.';});
+  import('./till-defaults.mjs?v=815').then(function(m){m.drawTillDefaults(item,{A:A,esc:esc,sizes:tillSizes,groups:tillGroups,free:tillFree,from:tillDefaultsFrom,ask:tillAsk,size:recSize||'M'});}).catch(function(){var box=document.getElementById('tillDefaults');if(box)box.textContent='Till default panel did not load. Reopen this recipe to retry.';});
 }
 /* Runs when the till opens an item. Goes through toggleOpt, so price and cart behave exactly as if the cashier had tapped. */
 function applyTillDefaults(item){
@@ -2742,7 +2742,6 @@ function recordUsage(){
   var recipient=((document.getElementById('usageRecipient')||{}).value||'').trim();
   var reason = ((document.getElementById('usageReason')||{}).value||'');
   var note = ((document.getElementById('usageRnote')||{}).value||'').trim();
-  var category = '';
   function mkLines(tag){return (usageRows[tag]||[]).filter(function(r){return r.ing&&Number(r.qty);}).map(function(r){var q=Number(r.qty)||0;var nm=(inventoryMap[r.ing]&&inventoryMap[r.ing].name)||r.ing;return {ing:r.ing,name:nm,qty:q,unit:ingUnit(r.ing),cost:Math.round(q*ingCost(r.ing)*100)/100};});}
   var usage={},itemKey=null,size=null,qty=1,adhocLines=null,label='',addonLines=null,sections=null,recipeName=null;
   if(usageAdhoc){

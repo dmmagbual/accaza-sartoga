@@ -307,4 +307,3 @@ function reverseStaffAdvanceSettlement(id){
 // advances is removed so the route cannot be revived by deleting one guard line. Supplier
 // payments are created in Cash Payments and funded from Undeposited Collection, Cash on Hand or
 // a bank account, which posts the advance and makes it allocatable in Purchases.
-function purchaseCashAdvance(){ alert('Supplier payments now come from Undeposited Collection. Open the Cash Payments tab, choose "Supplier advance", then itemize it in Purchases.'); }

@@ -9,7 +9,6 @@ function isTab(n){var el=document.getElementById('tab-'+n);return el&&el.style.d
 function cats(){return A().getCats?A().getCats():[];}
 function catLabel(id){return A().getCatLabel?A().getCatLabel(id):id;}
 function menuItems(){return A().getMenuItems?A().getMenuItems():[];}
-function eligibleItems(catId){return menuItems().filter(function(it){return it.cat===catId;});}
 function pkgEligible(pk){var out={};menuItems().forEach(function(it){if(pk.eligibleCat&&it.cat===pk.eligibleCat)out[it.key]=it;if((pk.eligibleItems||[]).indexOf(it.key)>-1)out[it.key]=it;});return Object.keys(out).map(function(k){return out[k];});}
 function hasSizes(it){return it.priceM&&it.priceL;}
 function itemPrice(it,size){if(size==='L'&&it.priceL)return Number(it.priceL)||0;if(size==='M'&&it.priceM)return Number(it.priceM)||0;if(size==='S')return Number(it.priceS)||0;return Number(it.priceM||it.priceS)||0;}

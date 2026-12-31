@@ -320,7 +320,7 @@ function createCatalogAdmin(deps){
         await update(availRef,{[newName]:wasAvail,[oldName]:null});
       }
       window.toggleEditPanel(key);
-      buildAvail();deps.renderMenuSection();deps.renderOrderSection();
+      buildAvail();
     }catch(e){
       var denied=String((e&&e.code)||(e&&e.message)||e).toLowerCase().indexOf('permission_denied')>-1||String((e&&e.message)||'').toLowerCase().indexOf('permission denied')>-1;
       alert(denied?'Price update was blocked. Only owner, admin, or manager accounts can change menu prices. If this is a management account, deploy the current Firebase Database rules, sign out, and sign in again.':'Error saving: '+((e&&e.message)||e));
@@ -449,7 +449,7 @@ function createCatalogAdmin(deps){
         const n=document.getElementById(sid+'_n'),l=document.getElementById(sid+'_l');
         if(n){n.style.textDecoration=ok?'none':'line-through';n.style.opacity=ok?'1':'0.5';}
         if(l){l.textContent=ok?'✅ Available':'❌ Unavailable';l.style.background=ok?'#d4edda':'#fde8e8';l.style.color=ok?'#155724':'#721c24';}
-        deps.renderMenuSection();deps.renderOrderSection();
+        
         await update(availRef,{[name]:ok});
       });
     });
@@ -462,7 +462,6 @@ function createCatalogAdmin(deps){
         await update(ref(db,'menuItems/'+key),{img:imgUrl});
         input.style.borderColor='#2d9e5f';input.style.background='#f0faf4';
         setTimeout(function(){input.style.borderColor='var(--cd)';input.style.background='#fff';},1500);
-        deps.renderMenuSection();
       });
     });
     // Wire delete item

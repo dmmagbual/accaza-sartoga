@@ -221,6 +221,10 @@ const guardDigest=crypto.createHash('sha256').update(guardSource).digest('hex');
 // 31 Dec 2026 (purchases and usage saved by the server, Admin 813): the purchase, new-item brand, fixed-asset and
 // internal-usage guards pin the same IDs, accounts and links where they now live, in src/functions/50aa-stock-entries.js,
 // instead of in the browser. No guard was removed or weakened. Guard count stays at 583; checks stay at 33.
-if(guardDigest!=='57a7c918f4a1891f6329d8a8370a61e260f785b78ae189b1265aab7853a91442')throw new Error('Static-check guard source changed; review the assertion-level change and update the baseline deliberately');
+// 31 Dec 2026 (hidden public website removed from Admin, Admin 815): the app-customer sign-in and order-tracker guards are
+// replaced by one that keeps the public website out of admin.html; the public reservation guards read the customer site only;
+// the Pages guard covers the build sources and a new one stops an exclusion from hiding a file a page loads; the Books period
+// guard drops two unused markers. Guard count stays at 583; checks stay at 33.
+if(guardDigest!=='df1f3d1fcef754d4697bba43e1063f4d3af482aa14f61133e2aa76da5c398890')throw new Error('Static-check guard source changed; review the assertion-level change and update the baseline deliberately');
 for(const domain of ['syntax','access','release','operations','regressions','finance','summary'])if(!runner.includes(`name:'${domain}'`))throw new Error(`Static-check domain routing missing: ${domain}`);
 console.log('PASS: all 583 static guards and 33 executable checks remain byte-equivalent and routed through bounded domain modules.');
