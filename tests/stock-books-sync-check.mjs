@@ -116,4 +116,15 @@ const STOCK_RETURNS = ['void_reversal', 'refund_reversal', 'usage_reversal'];
   const {buildClose} = require('../functions/lib/financial-close.js'), run = (invoice) => buildClose({closeType: 'DAILY_CLOSE', businessDate: '2026-12-31', cutoff: NOW, purchaseInvoices: {p1: {date: '2026-12-31', total: 5, movementIds: ['purchase_p1_straw'], ...invoice}}}).exceptions.filter((row) => (row.control || row.type || row.code) === 'purchase_posting').length;
   assert.deepEqual([run({payableId: 'ap_p1'}), run({paymentMovementId: 'x'}), run({fundingMovementId: 'x'}), run({}), run({payableId: 'ap_p1', postingState: 'posting'}), run({reversed: true})], [0, 0, 0, 1, 1, 0]);
 }
+// Items below zero are named on one System Health card, worst value first; archived items and rounding are left out.
+{
+  const {buildOperationalExceptions} = require('../functions/lib/operational-exceptions.js'), cards = (inventory) => buildOperationalExceptions({inventory}, NOW).exceptions.filter((row) => row.category === 'negative_stock');
+  assert.equal(cards({a: {name: 'Milk', stock: 0, cost: 1}, b: {name: 'Sugar', stock: -0.004, cost: 5}, c: {name: 'Old cup', stock: -9, cost: 5, archivedAt: 1}, d: {name: 'No stock field'}}).length, 0);
+  const [card, ...more] = cards({a: {name: 'Straw', stock: -40, unit: 'pc', cost: 0.3}, b: {name: 'Whipping cream', stock: -5200.5, unit: 'ml', cost: 0.4}});
+  assert.equal(more.length, 0); assert.deepEqual([card.title, card.severity, card.tab], ['2 stock items are below zero', 'warning', 'inventory']);
+  assert.match(card.detail, /^Whipping cream: -5,200\.5 ml; Straw: -40 pc\. Sales are never held up/);
+  const many = cards(Object.fromEntries(Array.from({length: 23}, (_, n) => [`i${n}`, {name: `Item ${n}`, stock: -1 - n, unit: 'g', cost: 1}])))[0];
+  assert.match(many.title, /^23 /); assert.match(many.detail, /; and 3 more\./); assert.ok(many.detail.startsWith('Item 22:'));
+  assert.equal(buildOperationalExceptions({}, NOW).exceptions.filter((row) => row.category === 'negative_stock').length, 0);
+}
 console.log('PASS: stock value and Finance Books stay equal through receipts on negative stock, opening stock, bakes, usage and corrections, and a lasting gap is reported.');
