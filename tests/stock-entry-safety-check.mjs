@@ -19,9 +19,9 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
     inventoryAccounting: Object.fromEntries([['cup', 4], ['straw', 0.3], ['tissue', 0.13]].map(([id, unitCost]) => [id, {balance: 100, unitCost, version: 1, applied: {}}]))});
   const {exports: fx} = loadFunctions(db, {now: NOW, libOverrides: {'./lib/write-safety': writeSafety}});
   const read = async (path) => (await db.ref(path).get()).val();
-  const row = (id, itemId, extra) => ({movementId: `staff_use_${id}_${itemId}`, itemId, type: 'staff_use', qty: -1, unitCost: 1, sourceType: 'internal-usage', sourceId: id, usageAccount: '6077', usageKind: 'staff', occurredAt: NOW, ...extra});
+  const row = (id, itemId, extra) => ({movementId: `staff_use_${id}_${itemId}`, itemId, type: 'waste', qty: -1, unitCost: 1, sourceType: 'stock-entry', sourceId: id, offsetAccount: '5900', adjustmentNature: 'wastage', occurredAt: NOW, ...extra});
   const post = (movements) => fx.postInventoryMovements({auth: {uid: 'sa', token: {}}, data: {movements}});
-  for (const [bad, why] of [[row('u1', 'tissue', {unitCost: -96}), 'a negative unit cost'], [row('u1', 'gone'), 'a deleted item'], [row('u1', 'legacy'), 'a legacy item without a cost'], [row('u1', 'loose'), 'an unmapped item'], [row('u1', 'tissue', {qty: 0}), 'a zero quantity'], [row('u1', 'tissue', {usageAccount: '5905'}), 'a refused account']]) {
+  for (const [bad, why] of [[row('u1', 'tissue', {unitCost: -96}), 'a negative unit cost'], [row('u1', 'gone'), 'a deleted item'], [row('u1', 'legacy'), 'a legacy item without a cost'], [row('u1', 'loose'), 'an unmapped item'], [row('u1', 'tissue', {qty: 0}), 'a zero quantity'], [row('u1', 'tissue', {offsetAccount: '1010'}), 'a refused account']]) {
     await assert.rejects(post([row('u1', 'cup'), row('u1', 'straw'), bad]), (error) => { assert.equal(error.details && error.details.stockUnchanged, true, why); return true; }, why);
     assert.equal(await read('inventoryAccounting/cup/balance'), 100, `${why}: the first line must not be deducted`);
     assert.equal(await read('inventoryMovements'), null, `${why}: no movement may be written`);
@@ -49,30 +49,30 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 // 2. The screen: honest message, same number for the same entry, a new number once the content changes.
 {
   const shared = fs.readFileSync('src/admin/pos/00-shared-state.js', 'utf8'), pick = (name) => { const at = shared.indexOf(`function ${name}(`); assert.ok(at > 0, name); return shared.slice(at, shared.indexOf('\n', at)); };
-  let offline = false;
-  const calls = [], alerts = [], fields = {usageItem: {value: 'latte'}, usageSize: {value: 'S'}, usageQty: {value: '1'}, usageRecipient: {value: 'Rya'}};
+  const sent = [], alerts = [], fields = {usageItem: {value: 'latte'}, usageSize: {value: 'S'}, usageQty: {value: '1'}, usageRecipient: {value: 'Rya'}};
   let fail = null, serial = 0;
-  const stored = {}; let lostReply = false;
-  const api = {db: {}, ref: (_db, path) => path, get: async (path) => ({val: () => stored[path] || null}), set: async (path, value) => { calls.push(['save', path, value]); if (stored[path]) throw new Error('PERMISSION_DENIED'); if (offline) throw new Error('offline'); stored[path] = value; if (lostReply) throw new Error('PERMISSION_DENIED'); }, menuItemsMap: {latte: {name: 'Latte'}, mocha: {name: 'Mocha'}}, postInventoryMovements: async (rows) => { calls.push(['post', rows.map((row) => row.movementId)]); if (fail) throw fail; return {data: {count: rows.length}}; }};
-  const box = vm.createContext({console, window: {}, document: {getElementById: (id) => fields[id] || null}, alert: (text) => alerts.push(text), A: () => api, uid: (prefix) => `${prefix}${++serial}`, usageKind: 'staff', usageAdhoc: false, usageRows: {}, usageRecipeName: '', inventoryMap: {}, usageMap: {}, peso: String, ingUnit: () => 'ml', ingCost: () => 1, usageCost: () => 20, usageTypeAccount: () => '6077', usageTypeName: () => 'Staff', computeUsage: ([line]) => (line.itemKey === 'latte' ? {milk: 200, straw: 1} : {cocoa: 20, straw: 1}), renderUsage() {}, usageTypesList: () => []});
-  vm.runInContext([pick('postMovements'), pick('stockUntouched'), pick('movementId'), fs.readFileSync('src/admin/pos/40-internal-usage.js', 'utf8').replace(/^var usage(Kind|Adhoc|Rows|RecipeName)[^\n]*\n/gm, '')].join('\n') + '\nrenderUsage=function(){};', box);
-  const record = async () => { box.recordUsage(); await new Promise((resolve) => setTimeout(resolve, 5)); };
+  const api = {menuItemsMap: {latte: {name: 'Latte'}, mocha: {name: 'Mocha'}}, saveInternalUsage: async (entry) => { sent.push(plain(entry)); if (fail) throw fail; return {data: {id: entry.id, cost: 21.5}}; }};
+  const usageMap = {use_a: {label: 'Latte', cost: 9}, use_b: {label: 'Done', reversed: true}};
+  const box = vm.createContext({console, window: {}, document: {getElementById: (id) => fields[id] || null}, alert: (text) => alerts.push(text), confirm: () => true, A: () => api, uid: (prefix) => `${prefix}${++serial}`, usageKind: 'staff', usageAdhoc: false, usageRows: {}, usageRecipeName: '', inventoryMap: {}, usageMap, peso: String, ingUnit: () => 'ml', ingCost: () => 1, usageTypeAccount: () => '6077', usageTypeName: () => 'Staff', computeUsage: ([line]) => (line.itemKey === 'latte' ? {milk: 200, straw: 1} : {cocoa: 20, straw: 1}), renderUsage() {}, usageTypesList: () => []});
+  const save = shared.slice(shared.indexOf('function saveStockEntry('), shared.indexOf('/* True only when the server checked'));
+  vm.runInContext([save, pick('stockUntouched'), fs.readFileSync('src/admin/pos/40-internal-usage.js', 'utf8').replace(/^var usage(Kind|Adhoc|Rows|RecipeName)[^\n]*\n/gm, '')].join('\n') + '\nrenderUsage=function(){};', box);
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 5)), record = async () => { box.recordUsage(); await wait(); };
   fail = Object.assign(new Error('Tissue has a negative cost.'), {details: {stockUnchanged: true}});
   await record(); assert.match(alerts.at(-1), /NOT recorded\. Stock was not changed/);
   fail = new Error('deadline exceeded');
-  await record(); assert.doesNotMatch(alerts.at(-1), /not changed/); assert.match(alerts.at(-1), /cannot deduct twice/);
-  assert.deepEqual(plain(calls[1][1]), plain(calls[0][1]), 'the same entry keeps its number');
-  fields.usageItem.value = 'mocha';
-  await record(); assert.ok(!calls[2][1].some((id) => calls[0][1].includes(id)), 'a different drink gets a new number, so a shared straw is deducted');
-  fail = null; await record();
-  assert.equal(calls.at(-1)[0], 'save'); assert.match(alerts.at(-1), /^Recorded/);
-  await record(); assert.notEqual(calls.at(-1)[1], calls.at(-3)[1], 'the same drink entered again after success is a new entry');
-  // The save reached the database but its answer was lost: recorded, not failed, and the next entry is new.
-  lostReply = true; await record(); lostReply = false; assert.match(alerts.at(-1), /^Recorded/);
-  const lostId = calls.at(-1)[1]; await record(); assert.notEqual(calls.at(-1)[1], lostId);
-  // A save that never arrived is retried under the same number.
-  offline = true; await record(); assert.match(alerts.at(-1), /cannot deduct twice/); const offlineId = calls.at(-1)[1];
-  offline = false; await record(); assert.equal(calls.at(-1)[1], offlineId); assert.match(alerts.at(-1), /^Recorded/);
+  await record(); assert.doesNotMatch(alerts.at(-1), /not changed/); assert.match(alerts.at(-1), /Finish last entry.*cannot deduct twice/s);
+  // The unconfirmed entry is finished exactly as it was sent, whatever the form shows by then.
+  fields.usageItem.value = 'mocha'; fields.usageRecipient.value = '';
+  fail = null; const late = box.window.__usagePending; box.sendUsage(late); await wait();
+  assert.deepEqual(sent[2], sent[1]); assert.equal(sent[2].recipient, 'Rya'); assert.equal(box.window.__usagePending, null); assert.match(alerts.at(-1), /^Recorded\. Stock deducted; 21\.5 /, 'the cost shown is the one the server posted');
+  await record(); await record(); assert.equal(new Set([sent[0].id, sent[2].id, sent[3].id, sent[4].id]).size, 4, 'every new entry has its own number, so a shared straw is always deducted');
+  // The live log must not redraw the form while an entry is being saved.
+  assert.match(fs.readFileSync('src/admin/pos/40-internal-usage.js', 'utf8'), /function renderUsage\(\)\{\n  if\(window\.__usageSaving\)return;/);
+  // Reverse and Finish send only the entry number; a reversed entry sends nothing.
+  box.reverseUsage('use_a'); box.reverseUsage('use_b'); box.usageAction('use_a', 'finish', 'No.'); await wait();
+  assert.deepEqual(sent.slice(5), [{action: 'reverse', id: 'use_a'}, {action: 'finish', id: 'use_a'}]);
+  fail = Object.assign(new Error('not-found'), {code: 'functions/not-found'}); await record(); assert.match(alerts.at(-1), /NOT recorded.*being updated/, 'a server still being updated has recorded nothing');
+  fail = Object.assign(new Error('This usage entry was not found.'), {code: 'functions/not-found'}); await record(); assert.doesNotMatch(alerts.at(-1), /being updated/); box.window.__usagePending = null;
   for (const file of ['40-internal-usage', '11d-stock-adjustments']) assert.doesNotMatch(fs.readFileSync(`src/admin/pos/${file}.js`, 'utf8'), /FAILED — stock was not changed/, `${file} must not promise that stock is unchanged after any failure`);
 }
 

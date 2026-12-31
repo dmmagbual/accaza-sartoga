@@ -575,3 +575,5 @@ Every phase starts from its **R0 restore point** (§5A). The order is always: fl
   - Proof run: PUR-2026-0001 on account. Stock 1,000 g at ₱0.50/g, open bill ₱500, journal Dr 1200 ₱500 / Cr payable ₱500.
 
 - 9 December 2026 — Danilo approved Payment of Accounts Payable in Admin Cash Payments. The transaction type opens controlled settlement against existing bills. Supplier advances retain their separate voucher and allocation lifecycle. Finance Books settlement remains available.
+
+- **31 December 2026, Danilo approved AP step 1.5** as release 2A of the app review: one server command saves a purchase (`savePurchase`), and one saves internal usage (`saveInternalUsage`). Direct client writes to `purchaseInvoices`, `stockReceipts` and `internalUsage` are closed in the same release, instead of after a 7-day old-build watch, because `postInventoryMovements` now stops an older page before any stock moves.

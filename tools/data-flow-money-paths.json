@@ -71,7 +71,7 @@
       "title": "Purchase, supplier bill and payment",
       "summary": "Finance Books and the Admin Purchases screen post through one financial command; corrections go through a separate, controlled callable.",
       "steps": [
-        {"fn": "postFinancialCommand", "writes": ["purchaseInvoices", "payables", "payablePayments", "financialMovements"], "note": "Actions include purchase_paid, purchase_owner_funded, create_payable, pay_payable and reverse_payable_payment."},
+        {"fn": "savePurchase", "writes": ["purchaseInvoices", "stockReceipts", "inventoryBatch"], "note": "Saves the whole purchase: record, payment or bill, stock and asset cards. Settles through reconcilePurchasePayable or postFinancialCommand."}, {"fn": "postFinancialCommand", "writes": ["purchaseInvoices", "payables", "payablePayments", "financialMovements"], "note": "Actions include purchase_paid, purchase_owner_funded, create_payable, pay_payable and reverse_payable_payment."},
         {"fn": "managePurchaseCorrection", "writes": ["purchaseInvoices", "payables", "financialMovements", "inventoryBalances"], "note": "Amend or reverse a posted purchase with linked reversals."},
         {"fn": "mirrorPosMovementToBooks", "watches": "/financialMovements/{movementId}", "writes": ["books"], "note": "Builds a single journal entry per purchase, using the purchase invoice for line detail."},
         {"fn": "updateBooksMonthlyNet", "watches": "/books/journal/{entryId}", "writes": ["books"]}

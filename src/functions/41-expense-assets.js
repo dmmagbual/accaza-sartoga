@@ -158,9 +158,10 @@ async function backfillFinancialDocument(db, id, row, isReceivable, accounts) {
 // Fixed assets register: acquire, manual straight-line depreciation run, and disposal.
 // Posts double-entry movements (bridge maps fixed_asset->1500/1510, accum dep->1590,
 // depreciation->6090) and maintains /fixedAssets. Depreciation is idempotent per period.
+let manageFixedAssetCommand; // the same handler, callable by savePurchase
 exports.manageFixedAsset = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 60, memory: "256MiB"},
-  async (request) => {
+  manageFixedAssetCommand = async (request) => {
     const db = getDatabase(); const data = request.data || {}; const action = financeText(data.action, 40);
     const actor = await requirePortalPermission(db, request, ["cashflow", "purchases"]);
     const commandId = financeKey(data.commandId, "Command ID"); const now = Date.now();

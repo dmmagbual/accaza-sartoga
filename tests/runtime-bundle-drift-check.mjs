@@ -94,6 +94,8 @@ expectedFunctionExports.splice(expectedFunctionExports.indexOf('manageOrderServi
 // sorts after 50-inventory.js and before the 51-* sections. All three are portal-gated and
 // server-authoritative for inventory value; production movements are server-only.
 expectedFunctionExports.splice(expectedFunctionExports.indexOf('onOrderInventoryReversal')+1,0,'checkBakingMapping','postBatchCard','reverseBatchCard');
+// 31 Dec 2026: purchases and internal usage saved whole by the server (src/functions/50aa-stock-entries.js).
+expectedFunctionExports.splice(expectedFunctionExports.indexOf('reverseBatchCard')+1,0,'savePurchase','saveInternalUsage');
 // 28 Sep 2026: manager repair for Z-declared tips that pre-date the automatic close posting.
 expectedFunctionExports.splice(expectedFunctionExports.indexOf('repairClosedShiftTurnover')+1,0,'repairShiftDeclaredTips');
 expectedFunctionExports.push('askAccazaAI');

@@ -18,7 +18,7 @@ assert(functions.includes('serverOnly = new Set'),'callers can forge server-only
 assert(functions.includes('inventory finalization is not complete; retry reversal'),'refund/void reversal can race ahead of sale finalization');
 assert(!/runTransaction\(a\.ref\(a\.db,'inventory\/[^']*\/stock/.test(pos+register),'browser still directly transacts inventory stock');
 assert(!/updates\['inventory\/[^']+\/(?:stock|cost)'\]/.test(pos),'purchase flow still writes stock/cost directly');
-assert(pos.includes("type:'purchase'")&&pos.includes("type:'manual_edit'")&&pos.includes("'usage_reversal'")&&pos.includes("'rnd_testing'")&&pos.includes("'staff_use'"),'not all admin inventory flows post ledger movements');
+assert(functions.includes('type: "purchase", qty')&&pos.includes("type:'manual_edit'")&&functions.includes('type: "usage_reversal", qty')&&functions.includes('"rnd_testing" : "staff_use"')&&pos.includes("saveStockEntry('savePurchase'")&&pos.includes("saveStockEntry('saveInternalUsage'"),'not all admin inventory flows post ledger movements');
 assert(register.includes("processOrderAdjustment({action:'void'")&&register.includes("processOrderAdjustment({action:'refund'")&&functions.includes('inventoryReversalRequested`] = true'),'void/refund restocking is not server-requested');
 assert(firebaseClient.includes("'postInventoryMovements'")&&firebaseClient.includes("'ensureInventoryLedger'")&&core.includes('postInventoryMovements:postInventoryMovementsCall'),'3A callable bridge missing');
 for(const node of ['inventoryAccounting','inventoryMovements','inventoryBalances'])assert(rules.includes(`"${node}"`),`rules missing ${node}`);

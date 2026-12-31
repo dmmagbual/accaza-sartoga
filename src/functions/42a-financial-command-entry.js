@@ -8,9 +8,10 @@ function normalizePayableBatchAllocations(raw) {
   if (unique.length < 1 || unique.length !== rows.length) throw new HttpsError("invalid-argument", "Select at least one distinct supplier bill with a positive allocation.");
   return unique;
 }
+let postFinancialCommandRequest; // the same handler, callable by savePurchase
 exports.postFinancialCommand = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 60, memory: "256MiB"},
-  async (request) => observeFinancialOperation(request, "postFinancialCommand", async () => {
+  postFinancialCommandRequest = async (request) => observeFinancialOperation(request, "postFinancialCommand", async () => {
     // A journal linked to a cash difference waits for any review or late void of that same shift.
     const run = async () => {
     const db = getDatabase(); const data = request.data || {}; const action = financeText(data.action, 40);

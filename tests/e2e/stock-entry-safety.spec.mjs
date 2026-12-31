@@ -28,14 +28,14 @@ test('the expiry view loads on demand, edits an expiry and discards a lot',async
 
 test('the unit cost warning shows both costs and needs a reason; going back posts nothing',async({page})=>{
   await page0(page);await page.addScriptTag({url:'/assets/js/admin/form-dialog.js'});
-  const read=f=>fs.readFileSync('src/admin/pos/'+f+'.js','utf8'),w=read('11h-purchase-workspace');
+  const read=f=>fs.readFileSync('src/admin/pos/'+f+'.js','utf8'),w=read('11h-purchase-workspace'),shared=read('00-shared-state');
   await page.evaluate(()=>{
     window.posted=[];window.AccazaDate={key:()=>'2026-12-31'};const items={tissue:{name:'Brown tissue',unit:'pc',stock:100,cost:0.134238}};
     Object.assign(window,{inventoryMap:items,inventorySkuMap:{},purchaseInvoicesMap:{},peso:n=>'P'+n,num:n=>String(n),uid:p=>p+'1',uNorm:s=>String(s||''),compatUnits:i=>[i.unit],convertToStock:q=>q,ings:()=>[{id:'tissue',...items.tissue}],invNameKey:s=>String(s||''),recipeUsesInventory:()=>false,inventoryIsRecipeType:()=>false,purchaseSupplierById:()=>({name:'S'}),movementId:(...a)=>a.join('_'),postMovements:async()=>{window.posted.push('stock');},renderPurchases(){},F:()=>window.AccazaFormDialog,
-      A:()=>({db:{},ref:()=>'',manageSupplier:async()=>{},update:async(_r,u)=>{window.posted.push(u);},reconcilePurchasePayable:async()=>{}})});
+      A:()=>({savePurchase:async entry=>{window.posted.push(entry);return{data:{documentNo:'PUR-2026-0001'}};}})});
     window.__purch={supplierId:'s',pay:'account',lines:[{mode:'existing',ing:'tissue',costMode:'total',qty:8,lineTotal:635}]};
   });
-  await page.addScriptTag({content:w.slice(w.indexOf('function purchCalc('),w.indexOf('function purchaseAccountOptions('))+read('20a-purchase-posting')});
+  await page.addScriptTag({content:w.slice(w.indexOf('function purchCalc('),w.indexOf('function purchaseAccountOptions('))+read('20a-purchase-posting')+shared.slice(shared.indexOf('function saveStockEntry('),shared.indexOf('function esc('))});
   page.on('dialog',d=>d.accept());
   await page.evaluate(()=>postPurchases());
   const box=page.getByRole('dialog');
@@ -45,6 +45,6 @@ test('the unit cost warning shows both costs and needs a reason; going back post
   await page.evaluate(()=>postPurchases());
   await box.getByRole('button',{name:'Cost is correct, post'}).click();await expect(box).toContainText('Why is the cost different? is required.');
   await box.locator('input').fill('New pack');await box.getByRole('button',{name:'Cost is correct, post'}).click();
-  await expect.poll(()=>page.evaluate(()=>window.posted.length)).toBe(2);
-  expect(await page.evaluate(()=>window.posted[1]['purchaseInvoices/pinv_1'].costCheck.reason)).toBe('New pack');
+  await expect.poll(()=>page.evaluate(()=>window.posted.length)).toBe(1);
+  expect(await page.evaluate(()=>window.posted[0].costCheck.reason)).toBe('New pack');
 });

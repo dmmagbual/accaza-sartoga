@@ -44,7 +44,7 @@ const scanStart=scanSource.indexOf('async function scanOperationalExceptions(');
 const scanEnd=scanSource.indexOf('// Background-task dead letters',scanStart);
 let journalReads=0;
 const ref={orderByChild(){return this;},startAt(){return this;},limitToLast(){return this;},limitToFirst(){return this;},equalTo(){return this;},async get(){return {val:()=>null,exists:()=>false};}};
-ctx.financeDateFromTimestamp=()=> '2026-11-12';ctx.OperationalExceptions={DEAD_LETTER_WINDOW_MS:1,TOTAL_CHECK_WINDOW_MS:1};ctx.RetryGuard={DEAD_LETTER_ROOT:'dead'};
+ctx.unfinishedStockEntries=async()=>({});ctx.financeDateFromTimestamp=()=> '2026-11-12';ctx.OperationalExceptions={DEAD_LETTER_WINDOW_MS:1,TOTAL_CHECK_WINDOW_MS:1};ctx.RetryGuard={DEAD_LETTER_ROOT:'dead'};
 vm.runInContext(scanSource.slice(scanStart,scanEnd),ctx);
 await assert.rejects(ctx.scanOperationalExceptions({ref(path){if(path==='/books/journal')journalReads++;return ref;}},Date.now(),true),/requires the monthly Books summary/);
 assert.equal(journalReads,0,'automatic scan never reads full journal when summary is missing');
