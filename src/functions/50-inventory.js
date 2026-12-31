@@ -186,7 +186,7 @@ async function postInventoryMovementToBooks(db, movement, item, actor, context) 
   const type = String(movement && movement.type || "");
   if (!INVENTORY_BOOK_POSTING_TYPES.has(type) || (context && context.nothingPosted)) return;
   const value = Financial.money(movement.totalCost); // signed: negative = stock out
-  if (Math.abs(value) < 0.005) return;
+  if (Math.abs(value) < 0.005 && type !== "usage_reversal") return;
   const invCode = inventoryBookAccountCode(item);
   const label = `${type.replace(/_/g, " ")} \u00b7 ${String(item && item.name || movement.itemId || "").slice(0, 120)}`;
   const varianceBasket = type === "adjustment" || type === "manual_edit",usageBasket=type==="staff_use"||type==="rnd_testing"?internalUsageAccount(type,movement):"",adjustmentOffset=inventoryAdjustmentOffset(type,movement);
@@ -204,6 +204,43 @@ async function postInventoryMovementToBooks(db, movement, item, actor, context) 
   }
   const mv = Financial.movement(`inventory_${type}`, "inventoryMovement", String(movement.id || ""), lines, {occurredAt: Number(movement.occurredAt || movement.createdAt || Date.now()), actorName: String(actor && actor.role || "server"), itemId: String(movement.itemId || ""), invAccount: invCode,inventorySourceType:String(movement.sourceType||""),adjustmentOffsetAccount:adjustmentOffset,adjustmentNature:String(movement.adjustmentNature||""),usageAccount:usageBasket||String(originalUsageAccount(context)||"")});
   await commitFinancial(db, `invmove_${String(movement.id || "")}`, mv, actor || {uid: "server", role: "server"});
+}
+// Receipts that meet a negative balance (31 Dec 2026). Units already sold beyond stock were charged to cost of
+// sales at the old cost; the receipt then values them at its own cost, and until now nothing posted that
+// difference, so stock value and Finance Books drifted apart. As in NetSuite and QuickBooks, it goes to the
+// item's cost account. The same applies to what is left when a reversed purchase takes stock to zero.
+// Purchase amendments post their own stock difference (43l), so they are left out.
+const STOCK_TRUE_UP_TYPES = new Set(["purchase", "purchase_reversal", "purchase_quantity_correction", "production", "production_reversal"]);
+// Returned stock comes back at today's cost while Finance Books reverse the cost originally charged. The
+// difference goes back to the same cost account, so a voided sale leaves no cost of sales behind.
+const STOCK_RETURN_TYPES = new Set(["void_reversal", "refund_reversal", "usage_reversal"]);
+async function returnedStockValue(db, type, reversalOf, qty) {
+  if (!STOCK_RETURN_TYPES.has(type) || !/^[A-Za-z0-9_-]{1,160}$/.test(String(reversalOf || ""))) return null;
+  const original = (await db.ref(`/inventoryMovements/${reversalOf}`).get()).val();
+  return original && qty6(original.qty) ? money(Math.abs(Number(original.totalCost) || 0) * Math.abs(qty / qty6(original.qty))) : null;
+}
+function stockTrueUpApplies(type, sourceType) {return STOCK_TRUE_UP_TYPES.has(type) && sourceType !== "purchase-amend";}
+function stockTrueUpValue(movement, returnedValue) {
+  if (returnedValue !== null) {
+    const change = money(Number(movement.totalCost || 0) - returnedValue);
+    return Math.abs(change) >= 0.05 ? change : 0; // a few centavos per returned ingredient is not worth a journal
+  }
+  const before = qty6(movement.balanceBefore), after = qty6(movement.balanceAfter);
+  if (!stockTrueUpApplies(movement.type, movement.sourceType)) return 0;
+  const value = money(after * qty6(movement.costAfter) - before * qty6(movement.costBefore) - Number(movement.totalCost || 0));
+  // Unit costs keep six decimals, so ordinary receipts differ by a rounding of centavos. That is not posted.
+  return before < 0 || after === 0 || Math.abs(value) > 0.01 + 0.000001 * (Math.abs(before) + Math.abs(after)) ? value : 0;
+}
+async function postStockTrueUpToBooks(db, movement, item, actor, context) {
+  if (!movement || !movement.stockTrueUp) return;
+  const value = Financial.money(movement.stockTrueUp); if (Math.abs(value) < 0.005) return;
+  const inventory = inventoryBookAccountCode(item), cost = originalUsageAccount(context) || BooksBridge.itemAccounts(item).cost || "5090", amount = Math.abs(value), label = `${STOCK_RETURN_TYPES.has(movement.type) ? "Cost change on returned" : "Cost of"} ${String(item && item.name || movement.itemId || "").slice(0, 100)}${STOCK_RETURN_TYPES.has(movement.type) ? "" : " sold before it was received"}`;
+  // Dated with its source document. Stock has already moved, so a month closed in the meantime moves the
+  // posting to the day of the movement instead of failing it.
+  const wanted = Number(movement.accountingAt || movement.occurredAt || movement.createdAt || Date.now());
+  const occurredAt = await assertAccountingPeriodOpen(db, wanted, "revaluing this stock").then(() => wanted, (error) => {if (error instanceof HttpsError) return Number(movement.createdAt || Date.now()); throw error;});
+  const lines = [Financial.line(`coa:${cost}`, value < 0 ? amount : 0, value > 0 ? amount : 0, label), Financial.line(`coa:${inventory}`, value > 0 ? amount : 0, value < 0 ? amount : 0, label)];
+  await commitFinancial(db, `invmove_${String(movement.id || "")}_trueup`, Financial.movement("inventory_shortage_revaluation", "inventoryMovement", String(movement.id || ""), lines, {occurredAt, actorName: String(actor && actor.role || "server"), itemId: String(movement.itemId || ""), invAccount: inventory, inventorySourceType: String(movement.sourceType || "")}), actor || {uid: "server", role: "server"});
 }
 function originalUsageAccount(context){const original=context&&context.originalFinancial,line=original&&Array.isArray(original.lines)&&original.lines.find((row)=>/^coa:(5900|60\d{2})$/.test(String(row.account||"")));return line?String(line.account).slice(4):"";}
 function openingCostMissing(item, itemId) {
@@ -246,6 +283,7 @@ async function prepareInventoryMovement(db, raw) {
   const itemRef = db.ref(`/inventory/${itemId}`);
   const item = (await itemRef.get()).val();
   if (!item) throw new HttpsError("not-found", "Inventory item no longer exists.");
+  if (type === "manual_edit" && setCost && !(requestedCost > 0) && qty6(item.stock) + qty > 0) throw new HttpsError("invalid-argument", `${String(item.name || itemId)} would have stock without a unit cost. Enter its cost per unit.`);
   let postingContext={};
   if(type==="staff_use"||type==="rnd_testing"){
     const chart=await ensureBooksChart(db),usageAccount=internalUsageAccount(type,raw),row=chart[usageAccount];
@@ -275,6 +313,8 @@ async function prepareInventoryMovement(db, raw) {
   if (INVENTORY_BOOK_POSTING_TYPES.has(type)) {
     inventoryAdjustmentOffset(type, {offsetAccount: String(raw.offsetAccount || "").slice(0, 4), adjustmentNature: String(raw.adjustmentNature || "").slice(0, 80), note: String(raw.note || "").slice(0, 500)});
     await assertAccountingPeriodOpen(db, Number(raw.occurredAt || now), `recording this ${type.replace(/_/g, " ")}`);
+  } else if (qty6(item.stock) < 0 && stockTrueUpApplies(type, String(raw.sourceType || type))) {
+    await assertAccountingPeriodOpen(db, Number(raw.accountingAt || raw.occurredAt || now), "receiving stock on an item that is below zero");
   }
   // A legacy item with stock but no cost and no ledger is refused below as well; read only in that rare case.
   if (type !== "purchase" && qty6(item.stock) > 0 && !(qty6(item.cost) > 0) && !(await db.ref(`/inventoryAccounting/${itemId}`).get()).exists()) throw openingCostMissing(item, itemId);
@@ -292,6 +332,7 @@ async function applyInventoryMovement(db, movementInput, actor, prepared) {
     // Already applied and projected: never touch the balance again.
     const projected = projectedSnap.val();
     await postInventoryMovementToBooks(db, projected, item, actor, postingContext);
+    await postStockTrueUpToBooks(db, projected, item, actor, postingContext);
     await repairInventoryProjections(db, itemId, existingAccounting, item);
     return {movement: projected, duplicate: true};
   }
@@ -300,6 +341,7 @@ async function applyInventoryMovement(db, movementInput, actor, prepared) {
   // before the server value arrives.  A purchase reversal must not seed that
   // pass from the legacy inventory projection because its stock can be stale.
   // Preload the authoritative ledger so the first pass uses the real balance.
+  const returnedValue = await returnedStockValue(db, type, raw.reversalOf, qty);
   const accountingSeed = existingAccounting || seedInventoryAccounting(itemId, item, now);
   const result = await accountingRef.transaction((current) => {
     negativeCost = false;
@@ -333,6 +375,11 @@ async function applyInventoryMovement(db, movementInput, actor, prepared) {
       // the current carrying value and spread it over the corrected quantity.
       // Oversold stock has no carrying value to keep: like a purchase, the corrected line sets the cost.
       costAfter = before > 0 && after > 0 ? qty6((before * costBefore) / after) : after > 0 && requestedCost >= 0 ? requestedCost : costBefore;
+    } else if ((type === "production" || type === "production_reversal") && requestedCost > 0) {
+      // A bake blends into the pastries already on hand, as a purchase does (31 Dec 2026). It used to reprice all of
+      // them at the new batch's cost. A bake taken back removes its own value the same way.
+      const blended = (before * costBefore) + (qty * requestedCost);
+      costAfter = before > 0 && after > 0 && blended > 0 ? qty6(blended / after) : before <= 0 && qty > 0 ? requestedCost : costBefore;
     } else if (setCost) {
       costAfter = requestedCost;
     }
@@ -342,11 +389,14 @@ async function applyInventoryMovement(db, movementInput, actor, prepared) {
     const movement = {
       id: movementId, itemId,
       itemName: String(item.name || itemId).slice(0, 160), unit: String(item.unit || "").slice(0, 40),
-      type, qty, unitCost: type === "purchase_cost_correction" ? costAfter : (type === "revaluation" || ["purchase", "purchase_reversal", "production", "production_reversal"].includes(type)) ? requestedCost : costBefore,
+      type, qty, unitCost: type === "purchase_cost_correction" ? costAfter : (type === "revaluation" || (type === "manual_edit" && setCost) || ["purchase", "purchase_reversal", "production", "production_reversal"].includes(type)) ? requestedCost : costBefore,
       /* A revaluation moves no quantity, so qty * cost is zero and nothing would reach the ledger.
          Its value is the restatement of the stock still on hand: qty on hand * (new cost - old cost). */
       ...(type === "purchase_cost_correction" ? {valueDelta: costCorrectionValue, stockValueDelta: costCorrectionStock, usedValueDelta: Math.round((costCorrectionValue - costCorrectionStock) * 100) / 100, lineQty: costCorrectionLineQty} : {}),
-      totalCost: type === "purchase_cost_correction" ? costCorrectionStock : type === "purchase_quantity_correction" ? 0 : type === "revaluation" ? money(before * (requestedCost - costBefore)) : money(qty * (["purchase", "purchase_reversal", "production", "production_reversal"].includes(type) ? requestedCost : costBefore)),
+      totalCost: type === "purchase_cost_correction" ? costCorrectionStock : type === "purchase_quantity_correction" ? 0 : type === "revaluation" ? money(before * (requestedCost - costBefore)) :
+        /* An entry that sets the cost (opening stock of a new item, a stock import) is worth the whole change in
+           value. At the old cost a new item's opening stock was worth zero and never reached Finance Books. */
+        type === "manual_edit" && setCost ? money(after * costAfter - before * costBefore) : money(qty * (["purchase", "purchase_reversal", "production", "production_reversal"].includes(type) ? requestedCost : costBefore)),
       balanceBefore: before, balanceAfter: after, costBefore, costAfter,
       sourceType: String(raw.sourceType || type).slice(0, 80),
       sourceId: String(raw.sourceId || "").slice(0, 160),
@@ -357,9 +407,10 @@ async function applyInventoryMovement(db, movementInput, actor, prepared) {
          not the cashier who happens to own the open POS shift. Sales and usage keep the on-duty
          staff name their caller supplies. */
       actorName: String((["adjustment", "waste", "manual_edit", "revaluation", "production", "production_reversal"].includes(type) && actor && actor.name) ? actor.name : (raw.actorName || actor && actor.role || "server")).slice(0, 120),
-      occurredAt: Number(raw.occurredAt || now), createdAt: now,
+      occurredAt: Number(raw.occurredAt || now), createdAt: now, ...(Number(raw.accountingAt) ? {accountingAt: Number(raw.accountingAt)} : {}),
       reversalOf: String(raw.reversalOf || "").slice(0, 160), usageKind:String(raw.usageKind||"").slice(0,80),usageAccount:String(raw.usageAccount||"").slice(0,4),offsetAccount:String(raw.offsetAccount||"").slice(0,4),adjustmentNature:String(raw.adjustmentNature||"").slice(0,80),importPurpose:String(raw.importPurpose||"").slice(0,20),classificationConfirmed:raw.classificationConfirmed===true, version, schemaVersion: 3,
     };
+    const trueUp = stockTrueUpValue(movement, returnedValue); if (Math.abs(trueUp) >= 0.005) movement.stockTrueUp = trueUp;
     state.balance = after; state.unitCost = costAfter; state.version = version;
     state.lastMovementId = movementId; state.lastMovementAt = now;
     state.applied[movementId] = movement;
@@ -379,6 +430,7 @@ async function applyInventoryMovement(db, movementInput, actor, prepared) {
   if (!movement && inventoryAppliedMarker(appliedEntry)) movement = (await db.ref(`/inventoryMovements/${movementId}`).get()).val();
   if (Object.keys(writes).length) await markInventoryProjected(db, itemId, [opening && opening.id, (accounting.applied || {})[movementId] === movement ? movementId : ""], accounting.version, Date.now());
   if (movement) await postInventoryMovementToBooks(db, movement, item, actor, postingContext);
+  if (movement) await postStockTrueUpToBooks(db, movement, item, actor, postingContext);
   /* A stock adjustment that clears a large (or negative-book) difference is already its own
      treatment: the adjuster chose the reason and the Finance offset account, the movement posted
      the ledger entry, and /inventoryAdjustments/{id} keeps that audit record. The discrepancy row

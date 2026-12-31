@@ -273,7 +273,8 @@ exports.postBatchCard = onCall(
     });
     const totalCost = money(lines.reduce((sum, line) => sum + line.value, 0));
     if (!(totalCost > 0)) throw new HttpsError("failed-precondition", "The batch value came out as zero. Receive a purchase for these ingredients, then post the card again.");
-    const costPerPiece = money(totalCost / pieces);
+    // Six decimals, like every stock cost: rounding to centavos lost up to half a centavo on every piece.
+    const costPerPiece = qty6(totalCost / pieces);
 
     const pastryMovement = (await applyInventoryMovement(db, {
       movementId: `mv_${batchId}_out`.slice(0, 160),

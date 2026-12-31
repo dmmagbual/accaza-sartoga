@@ -89,7 +89,7 @@ function purchaseStockMovements(invoiceId, invoice) {
   return Object.keys(totals).map((itemId) => ({
     movementId: stockMovementKey("purchase", invoiceId, itemId), itemId, type: "purchase", qty: totals[itemId].qty,
     unitCost: totals[itemId].qty > 0 ? qty6(totals[itemId].value / totals[itemId].qty) : 0, sourceType: "purchase-invoice", sourceId: invoiceId,
-    note: `${invoice.supplier || "Supplier"}${invoice.ref ? ` · ${invoice.ref}` : ""}`, actorName: invoice.by || "Admin", occurredAt: Number(invoice.ts),
+    note: `${invoice.supplier || "Supplier"}${invoice.ref ? ` · ${invoice.ref}` : ""}`, actorName: invoice.by || "Admin", occurredAt: Number(invoice.ts), accountingAt: Date.parse(`${invoice.date}T00:00:00+08:00`),
   }));
 }
 // Everything a purchase creates before it posts, so a refused purchase leaves no trace.

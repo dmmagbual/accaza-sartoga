@@ -145,7 +145,7 @@
     "test:recipe-costing-verifier": "node tests/recipe-costing-verifier-check.mjs",
     "test:option-reduce": "node tests/option-reduce-check.mjs",
     "test:till-defaults": "node tests/till-defaults-check.mjs",
-    "test:stock-entry-safety": "node tests/stock-entry-safety-check.mjs && node tests/stock-entry-server-check.mjs && node tests/purchase-cost-warning-check.mjs",
+    "test:stock-entry-safety": "node tests/stock-entry-safety-check.mjs && node tests/stock-entry-server-check.mjs && node tests/stock-books-sync-check.mjs && node tests/purchase-cost-warning-check.mjs",
     "test:option-library": "node tests/option-library-check.mjs",
     "test:ai-fallback": "node tests/accaza-ai-fallback-check.mjs && node tests/accaza-ai-campaign-check.mjs",
     "test:ai-download-guard": "node tests/ai-record-download-guard-check.mjs",
