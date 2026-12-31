@@ -198,7 +198,7 @@ for (const marker of [
   '`/inventoryAccounting/${itemId}`',
   'const lines = resolved.map((line, index) => {',
   'const value = money(Math.abs(qty6(posted.totalCost)))',
-  'const costPerPiece = money(totalCost / pieces)',
+  'const costPerPiece = qty6(totalCost / pieces)',
   'setCost: true',
   'mapping.fingerprint || ""',
 ]) assert.ok(baking.includes(marker), `server-derived value missing: ${marker}`);

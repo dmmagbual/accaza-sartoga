@@ -87,6 +87,10 @@
     (recipe.base||[]).forEach(function(row){if(rowMatchesSelections(item,row,optLabels,ctx.optionGroups||{}))out.push({row:row,source:byIng[row.ing]?'base_override':'base_recipe'});});
     return out;
   }
+  /* Hot or Iced says how a drink is served. Its cup, lid and straw come from the packaging rules and its
+     ingredients from rows scoped to it, so on its own it needs no ingredient.
+     A drink left with no base ingredient at all under that choice is still reported. */
+  function isServingTemperature(item,label,groups){var gid=groupIdForLabel(item,label,groups||{}),group=gid&&(groups||{})[gid]||{};return(/temperature/i.test(group.name||'')||/temp/i.test(gid||''))&&/^(hot|iced)$/i.test(String(label||'').trim());}
   function selectedServingStyle(item,optLabels,groups){var selected='';(optLabels||[]).some(function(label){var gid=groupIdForLabel(item,label,groups||{}),group=gid&&(groups||{})[gid]||{};if((/temperature/i.test(group.name||'')||/temp/i.test(gid||''))&&/^(hot|iced)$/i.test(String(label||''))){selected=/^hot$/i.test(label)?'Hot':'Iced';return true;}return false;});if(selected)return selected;var cat=String(item&&item.cat||'').toLowerCase();return cat==='frappe'||cat==='nonfrappe'?'Blended':'';}
   function rowMatchesSelections(item,row,optLabels,groups){var useFor=Array.isArray(row&&row.useFor)?row.useFor:[],style=selectedServingStyle(item,optLabels,groups);if(useFor.length&&!useFor.some(function(label){return optKey(label)===optKey(style);}))return false;var when=row&&row.when||{};return Object.keys(when).every(function(gid){return (optLabels||[]).some(function(selected){return groupIdForLabel(item,selected,groups||{})===gid&&optKey(selected)===optKey(when[gid]);});});}
   function optionRows(item,recipe,label,size,ctx,optLabels){
@@ -153,8 +157,8 @@
       if(!hasRecipe&&needsRecipe){warnings.push({code:'MISSING_RECIPE',itemKey:li.itemKey,message:(item.name||li.itemKey)+' has no recipe.'});return;}
       var useRecipe=hasRecipe&&needsRecipe,contributions=[];
       if(useRecipe){
-        contributions=effectiveBaseRows(item,recipe,ctx,warnings,li.optLabels||[]);
-        (li.optLabels||[]).forEach(function(label){var found=optionRows(item,recipe,label,size,ctx,li.optLabels||[]);if(!found.length)warnings.push({code:'UNMAPPED_OPTION',itemKey:li.itemKey,label:label,message:'No ingredient cost is mapped to option '+label+'.'});contributions=contributions.concat(found);});
+        contributions=effectiveBaseRows(item,recipe,ctx,warnings,li.optLabels||[]);var baseRows=contributions.length;
+        (li.optLabels||[]).forEach(function(label){var found=optionRows(item,recipe,label,size,ctx,li.optLabels||[]);if(!found.length&&!(baseRows&&isServingTemperature(item,label,ctx.optionGroups)))warnings.push({code:'UNMAPPED_OPTION',itemKey:li.itemKey,label:label,message:'No ingredient cost is mapped to option '+label+'.'});contributions=contributions.concat(found);});
       }
       var serveStyle=serveStyleFor(item,li.optLabels,ctx);
       if(serveStyle){

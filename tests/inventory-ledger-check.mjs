@@ -1,3 +1,4 @@
+import {createRequire} from 'node:module';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
@@ -44,9 +45,12 @@ for(const marker of ['usage:positiveOrderInventoryUsage(costing.usage)','const u
 const start=functions.indexOf('const INVENTORY_MOVEMENT_TYPES');
 const end=functions.indexOf('exports.postInventoryMovements',start);
 assert(start>=0&&end>start,'could not isolate production ledger functions for failure test');
+const posted={};
 const sandbox={
   HttpsError:class HttpsError extends Error{},
   money:(value)=>Math.round((Number(value)||0)*100)/100,
+  Financial:createRequire(import.meta.url)('../functions/lib/financial.js'),BooksBridge:createRequire(import.meta.url)('../functions/lib/books-bridge.js'),
+  assertAccountingPeriodOpen:async()=>{},commitFinancial:async(_db,id,movement)=>{posted[id]=movement;},
   console,
 };
 const api=vm.runInNewContext(`(function(){${functions.slice(start,end)};return {applyInventoryMovement};})()`,sandbox);
@@ -77,6 +81,8 @@ state.inventory.powder={name:'Powder',unit:'g',stock:-100,cost:2,inventoryAccoun
 await api.applyInventoryMovement(db,{movementId:'purchase_doc2_powder',itemId:'powder',type:'purchase',qty:50,unitCost:10,sourceId:'doc2'},{uid:'tester',role:'manager'});
 assert(state.inventory.powder.stock===-50,'negative stock purchase balance is incorrect');
 assert(state.inventory.powder.cost===10,'receipt against negative stock produced an invalid blended WAC');
+assert(JSON.stringify(posted['invmove_purchase_doc2_powder_trueup'].lines.map(l=>[l.account,l.debit,l.credit]))==='[["coa:5020",800,0],["coa:1220",0,800]]','the 100 g already sold at 2 must be charged the other 8 each when the receipt costs 10');
+assert(!posted['invmove_purchase_doc1_milk_trueup'],'a receipt on positive stock posts no revaluation');
 
 // A stale legacy projection must not block a valid reversal when RTDB invokes
 // the transaction updater once with an empty local cache.

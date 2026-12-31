@@ -25,7 +25,7 @@ must(correction,'if(delta<0){const receiptTime=','A downward correction must ins
 must(correction,'orderByChild("occurredAt").startAt(receiptTime)','Later stock-out activity is read from the receipt time onward, not the whole movement history.');
 must(correction,'movements=Object.assign({},undatedSnap.val()||{},laterSnap.val()||{}),laterUsage=','Undated movements are still inspected.');
 must(correction,'A downward source-quantity correction could remove replacement stock','Unsafe downward corrections after consumption must be refused.');
-must(correction,'financialImpact:0,financeBooksPosting:false','The audit and response must explicitly record zero Finance impact.');
+must(correction,'financialImpact:Financial.money(applied.movement.stockTrueUp)','The response must report the cost of sales posted when the item was below zero, and zero otherwise.');
 must(correction,'[`purchaseInvoices/${invoiceId}/lines`]:correctedLines','The source purchase line must be corrected.');
 must(correction,'[`stockReceipts/${receiptId}/qty`]:newQty','The linked stock receipt must be corrected.');
 must(correction,'[`inventoryBatch/${batchId}/qtyRecv`]:newQty','The linked inventory batch must be corrected.');

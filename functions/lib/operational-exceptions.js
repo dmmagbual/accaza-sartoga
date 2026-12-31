@@ -24,6 +24,8 @@ const CLEARING_ACCOUNTS = [
 const CLEARING_CODES = new Set(CLEARING_ACCOUNTS.map((a) => a.code));
 // A standing General Ledger residual above this many pesos is flagged for review.
 const CLEARING_RESIDUAL_THRESHOLD = 50;
+// Smallest difference per inventory account that is reported.
+const STOCK_BOOKS_GAP = 100;
 // Dead-lettered background events stay on the live exception list for this long.
 const DEAD_LETTER_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 function round2(n) {return Math.round((Number(n) || 0) * 100) / 100;}
@@ -216,6 +218,10 @@ function buildOperationalExceptions(input, now = Date.now()) {
     const bal = round2(clearingBalances[code] || 0);
     if (Math.abs(bal) > clearingThreshold) exceptions.push(item("clearing_residual", "warning", `clearing_${code}`, `${name} (${code}) has not cleared to zero`, `Books General Ledger shows a ${bal > 0 ? "debit" : "credit"} residual of PHP ${Math.abs(bal).toFixed(2)} in ${code} ${name}. This clearing/suspense account must settle to zero \u2014 review and clear the pending posting in Finance Books.`, now, "cashflow"));
   });
+  // Stock value against the inventory accounts (31 Dec 2026). Every stock movement now posts its full value, so
+  // a lasting gap means something moved one side only. PHP 100 leaves room for a sale still being posted.
+  const stockGaps = ((input.stockBooks || {}).rows || []).filter((row) => row.code !== "1290" && Math.abs(Number(row.difference) || 0) >= STOCK_BOOKS_GAP);
+  if (stockGaps.length) exceptions.push(item("stock_books_gap", "warning", "stock_books_gap", "Stock value and Finance Books do not match", `${stockGaps.map((row) => `${row.code}: stock PHP ${Number(row.stockValue).toFixed(2)}, books PHP ${Number(row.booksValue).toFixed(2)}, difference PHP ${Number(row.difference).toFixed(2)}`).join("; ")}. Total difference PHP ${stockGaps.reduce((sum, row) => sum + Number(row.difference), 0).toFixed(2)}.`, now, "inventory"));
   paymentRoutingIssues(input.payMethods, input.cfAccounts, now, input.paymentSettings).forEach((x) => exceptions.push(x));
   cashLedgerCoverageIssues(input.booksChart, input.cashAccountMap, input.cfAccounts, now).forEach((x) => exceptions.push(x));
   // Shift crew safeguards: a POS sale the server refused is money in the drawer with no

@@ -66,6 +66,7 @@ function importInventoryXlsx(file,purpose){
         var fallbackType=match?ingType(match):'base';
         var type=has('type')?String(r.type).trim().toLowerCase().replace(/\s+/g,'_'):fallbackType;
         if(['base','option','both','consumable','operating_supply','office_supply'].indexOf(type)<0)type=fallbackType;
+        ['stock','cost'].forEach(function(k){if(has(k)&&!Number.isFinite(Number(r[k])))throw new Error('“'+name+'” has a '+k+' that is not a number: '+r[k]+'. Nothing was imported.');});
         var desiredStock=has('stock')?(Number(r.stock)||0):(match?(Number(match.stock)||0):0);
         var desiredCost=has('cost')?(Number(r.cost)||0):(match?(Number(match.cost)||0):0);
         var o=match?{}:{reorder:0};

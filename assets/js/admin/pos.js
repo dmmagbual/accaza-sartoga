@@ -655,7 +655,7 @@ function openSkuManager(id,onUse){
 }
 /* Expiry / batch dashboard: the screen lives in assets/js/admin/expiry-batches.mjs and loads on demand. */
 function openExpiryView(){
-  import('./expiry-batches.mjs?v=813').then(function(m){m.openExpiryView({A:A,esc:esc,num:num,items:function(){return inventoryMap;},finalizeAdjust:finalizeAdjust});}).catch(function(e){alert('Could not open expiry dates. Check the connection and try again: '+((e&&e.message)||e));});
+  import('./expiry-batches.mjs?v=814').then(function(m){m.openExpiryView({A:A,esc:esc,num:num,items:function(){return inventoryMap;},finalizeAdjust:finalizeAdjust});}).catch(function(e){alert('Could not open expiry dates. Check the connection and try again: '+((e&&e.message)||e));});
 }
 /* ══════════ INVENTORY ARCHITECTURE v2 — Phase 3: Standard vs Actual costing ══════════
    Standard cost = pricing lens (menu margin, food-cost %). Actual COGS stays weighted-average
@@ -985,6 +985,7 @@ function importInventoryXlsx(file,purpose){
         var fallbackType=match?ingType(match):'base';
         var type=has('type')?String(r.type).trim().toLowerCase().replace(/\s+/g,'_'):fallbackType;
         if(['base','option','both','consumable','operating_supply','office_supply'].indexOf(type)<0)type=fallbackType;
+        ['stock','cost'].forEach(function(k){if(has(k)&&!Number.isFinite(Number(r[k])))throw new Error('“'+name+'” has a '+k+' that is not a number: '+r[k]+'. Nothing was imported.');});
         var desiredStock=has('stock')?(Number(r.stock)||0):(match?(Number(match.stock)||0):0);
         var desiredCost=has('cost')?(Number(r.cost)||0):(match?(Number(match.cost)||0):0);
         var o=match?{}:{reorder:0};
@@ -1718,7 +1719,7 @@ function tillOpen(item,sel){
 }
 /* The set-up panel loads only on the Recipes screen, so the till never carries it. */
 function drawTillDefaults(item){
-  import('./till-defaults.mjs?v=813').then(function(m){m.drawTillDefaults(item,{A:A,esc:esc,sizes:tillSizes,groups:tillGroups,free:tillFree,from:tillDefaultsFrom,ask:tillAsk,size:recSize||'M'});}).catch(function(){var box=document.getElementById('tillDefaults');if(box)box.textContent='Till default panel did not load. Reopen this recipe to retry.';});
+  import('./till-defaults.mjs?v=814').then(function(m){m.drawTillDefaults(item,{A:A,esc:esc,sizes:tillSizes,groups:tillGroups,free:tillFree,from:tillDefaultsFrom,ask:tillAsk,size:recSize||'M'});}).catch(function(){var box=document.getElementById('tillDefaults');if(box)box.textContent='Till default panel did not load. Reopen this recipe to retry.';});
 }
 /* Runs when the till opens an item. Goes through toggleOpt, so price and cart behave exactly as if the cashier had tapped. */
 function applyTillDefaults(item){
