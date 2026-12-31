@@ -34,8 +34,9 @@ jobs:
         # A warning, not a gate: a new advisory or a registry outage must never hold back an urgent till fix.
         continue-on-error: true
         run: npm audit --omit=dev --audit-level=high && npm audit --prefix functions --omit=dev --audit-level=high
+      # Pinned: the tool holds production deployment access, so a new release is chosen, never picked up on its own.
       - name: Install Firebase CLI
-        run: npm install --global firebase-tools
+        run: npm install --global firebase-tools@16.0.1
       - name: Install Chromium for browser smoke tests
         run: npx playwright install --with-deps chromium
       - name: Run application tests

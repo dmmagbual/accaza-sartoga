@@ -64,6 +64,7 @@ function isServiceChannelOrder(order) {return !!order && order.source === "pos" 
 function fullyRefunded(order) {const refund = money(order && order.refundAmount);return refund > 0 && refund >= money(order.total) - 0.009;}
 function serviceState(order) {return String((order && order.service && order.service.state) || "");}
 
+const ROUTINE_SERVICE_ACTIONS = new Set(["start_preparing", "mark_ready", "serve"]);
 const BELIEVED_STAGES = new Set(["queued", "preparing", "ready", "served", "not_collected"]);
 // The stage the device believed it was acting on. Kept only as a bounded label for the attempt
 // trace below, so a stale card can be told apart from a genuine staff action.
@@ -220,7 +221,9 @@ async function applyAction(options, order, action, requestId, detail, now) {
     const activeShift = (await db.ref(require("./event-register").activePath(order.shiftId)).get()).val() || null;
     writes[`activeOrders/${order.id}`] = shouldProjectOrder(updated, activeShift, now) ? activeOrderProjection(updated) : null;
   }
-  writes[`operationalAudit/${now}_service_${requestId}`] = {action: `order_service_${action}`, sourceType: "order", sourceId: order.id, shiftId: order.shiftId || "", channel: order.channel || "", actorUid: actor.uid, actorRole: actor.role, reason: cleanText(detail.reason || detail.note, 300), requestId, ts: now, schemaVersion: 1};
+  // The normal steps (start, ready, served) are kept with name and time in the order's own service history, so only
+  // the exceptions go to the operational audit. They were 65% of it (31 Dec 2026).
+  if (!ROUTINE_SERVICE_ACTIONS.has(action) || detail.closeReview === true) writes[`operationalAudit/${now}_service_${requestId}`] = {action: `order_service_${action}`, sourceType: "order", sourceId: order.id, shiftId: order.shiftId || "", channel: order.channel || "", actorUid: actor.uid, actorRole: actor.role, reason: cleanText(detail.reason || detail.note, 300), requestId, ts: now, schemaVersion: 1};
   await db.ref().update(writes);
   return {orderId: order.id, action, state: result.service.state, duplicate: false};
 }

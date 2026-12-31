@@ -51,8 +51,9 @@ jobs:
         working-directory: functions
         run: if [ -f package-lock.json ]; then npm ci; else npm install --no-audit --no-fund; fi
 
+      # Pinned: the tool holds production deployment access, so a new release is chosen, never picked up on its own.
       - name: Install Firebase CLI
-        run: npm install -g firebase-tools
+        run: npm install -g firebase-tools@16.0.1
 
       - name: Install Chromium for browser smoke tests
         run: npx playwright install --with-deps chromium

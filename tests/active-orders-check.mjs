@@ -49,6 +49,11 @@ const projected=activeOrderProjection({id:'O1',proof:'data:image/png;base64,larg
 if('proof' in projected||'proofData' in projected)fail('embedded proof leaked into active projection');
 if('orderInventoryPlan' in projected||'cogsDetail' in projected)fail('accounting-heavy evidence leaked into active projection');
 if(projected.proofPath!=='payment-proofs/u/O1.png'||projected.total!==100||projected.projectionVersion!==2)fail('active projection lost required fields');
+const liveSource={id:'O2',total:100,syncedByUid:'u',deductedBy:'server',inventoryDeductedAt:1,cumulativeGrandTotalCents:9,inventoryDeducted:true,soldByUid:'u',service:{state:'served',servedAt:5,servedByUid:'u',servedByRole:'staff',servedByName:'Joy',history:{r1:{action:'serve'}}}};
+const slim=activeOrderProjection(liveSource);
+for(const field of ['syncedByUid','deductedBy','inventoryDeductedAt','cumulativeGrandTotalCents'])if(field in slim)fail('the live list carries a stamp no screen reads: '+field);
+if(JSON.stringify(slim.service)!==JSON.stringify({state:'served',servedAt:5,servedByName:'Joy'})||slim.inventoryDeducted!==true||slim.soldByUid!=='u')fail('the live list lost a field the till draws');
+if(!liveSource.service.history||liveSource.service.servedByUid!=='u'||liveSource.syncedByUid!=='u')fail('trimming the live list must never change the order record');
 const archived=archivedOrderRecord({id:'O1',status:'Completed',total:100},now,'test');
 if(archived.timestamp!==now)fail('Archived orders must retain a numeric report-query timestamp');
 if(archived.status!=='Archived'||archived.prevStatus!=='Completed'||archived.archivedAt!==now||archived.archiveReason!=='test')fail('archive record is incomplete');

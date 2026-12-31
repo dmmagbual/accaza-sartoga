@@ -7,12 +7,21 @@ function readyForAutoComplete(order, now = Date.now()) {
 }
 
 function activeOrderProjection(order) {
+  // Posting stamps no screen reads. Every open till and manager screen downloads the whole live list, so they
+  // stay on /orders only (31 Dec 2026: 269 live orders had reached 857 KB, a quarter of it serving history).
+  const serverOnly = ["syncedByUid", "deductedBy", "inventoryDeductedAt", "cumulativeGrandTotalCents", "cogsCategorySnapshotVersion", "cogsAccountSnapshotVersion", "costingEngineVersion"];
+  const serviceServerOnly = ["history", "preparingByUid", "preparingByRole", "readyByUid", "readyByRole", "servedByUid", "servedByRole"];
   if (!order || typeof order !== "object") return null;
   const projected = Object.assign({}, order, {projectionVersion: 2});
   // serviceAttempt is the order-flow attempt trace (a no-change or refused tap, see
   // functions/lib/order-service.js). It is diagnostic evidence for the order record, never
   // something a live screen draws, so it stays out of the projection the rail downloads.
-  ["proof", "proofData", "orderInventoryPlan", "inventoryUsage", "cogsDetail", "cogsDetailSource", "cogsCategorySnapshot", "cogsAccountSnapshot", "audit", "history", "serviceAttempt"].forEach((field) => delete projected[field]);
+  [...serverOnly, "proof", "proofData", "orderInventoryPlan", "inventoryUsage", "cogsDetail", "cogsDetailSource", "cogsCategorySnapshot", "cogsAccountSnapshot", "audit", "history", "serviceAttempt"].forEach((field) => delete projected[field]);
+  // Who tapped each serving step, and when, stays on the order record; the screens only draw the current stage.
+  if (projected.service && typeof projected.service === "object") {
+    projected.service = Object.assign({}, projected.service);
+    serviceServerOnly.forEach((field) => delete projected.service[field]);
+  }
   return projected;
 }
 
@@ -683,18 +692,27 @@ exports.syncActiveOrderProjection = onValueWritten(
 // changes. Same-shift writes do nothing and cost no read.
 async function pruneClosedShiftOrders(db, before, after) {
   if (!before || !before.id || (after && after.id === before.id)) return;
+  const finished = (order) => !!order && order.source === "pos" && !shouldProjectOrder(order, after || null) && !isPlatformRekeyOrder(order);
   const snap = await db.ref("/orders").orderByChild("shiftId").equalTo(before.id).get();
-  const writes = {};
-  snap.forEach((child) => {
-    const order = child.val();
-    if (!shouldProjectOrder(order, after || null) && order && order.source === "pos" && !isPlatformRekeyOrder(order)) {
-      const now = Date.now();
-      writes[`archivedOrders/${child.key}`] = archivedOrderRecord(order, now);
-      writes[`activeOrders/${child.key}`] = null;
-      writes[`orders/${child.key}`] = null;
-    }
-  });
-  if (Object.keys(writes).length) await db.ref().update(writes);
+  const ids = [];
+  snap.forEach((child) => {if (finished(child.val())) ids.push(child.key);});
+  // Ten orders at a time: a whole shift at once started a history copy per order in the same second, more than the
+  // two copy workers accept, and the refused ones retried as errors. Each group is read again just before it moves,
+  // so a posting, refund or void that finished meanwhile is archived with the order, never overwritten.
+  const ordersPerWrite = 10, pauseMs = 1000;
+  for (let start = 0; start < ids.length; start += ordersPerWrite) {
+    if (start) await new Promise((resolve) => setTimeout(resolve, pauseMs));
+    const group = ids.slice(start, start + ordersPerWrite), now = Date.now(), writes = {};
+    const orders = await Promise.all(group.map((id) => db.ref(`/orders/${id}`).get()));
+    orders.forEach((current, index) => {
+      const id = group[index], order = current.val();
+      if (!finished(order)) return;
+      writes[`archivedOrders/${id}`] = archivedOrderRecord(order, now);
+      writes[`activeOrders/${id}`] = null;
+      writes[`orders/${id}`] = null;
+    });
+    if (Object.keys(writes).length) await db.ref().update(writes);
+  }
 }
 
 // Publish only the customer-safe availability bit. Cashier and shift details

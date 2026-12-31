@@ -62,7 +62,8 @@ assert.equal(served.status,'Completed');assert.equal(served.total,150);
 for(const k of ['total','subtotal','payments','lineItems','payment','shiftId','soldByUid'])assert.deepEqual(served[k],before[k],'serving never changes '+k);
 assert.equal((await call({action:'serve',orderId:a.order.id,requestId:'serve_req_0001'},BAR,now+61000)).duplicate,true,'a retried tap is a duplicate');
 assert.equal((await call({action:'serve',orderId:a.order.id,requestId:'serve_req_0002'},CASHIER,now+62000)).duplicate,true,'a second device tapping Served is harmless');
-assert.ok(Object.keys(read('/operationalAudit')).some(k=>k.endsWith('_service_serve_req_0001')),'serving is audited');
+assert.ok(!Object.keys(read('/operationalAudit')||{}).some(k=>k.endsWith('_service_serve_req_0001')),'a normal serve writes no operational audit row');
+assert.ok(Object.values(read('/orders/'+a.order.id+'/service/history')||{}).some(h=>h.action==='serve'&&h.byUid&&h.at),'the order itself keeps who served it and when');
 assert.equal(Service.needsService(read(`/orders/${a.order.id}`)),false);
 assert.equal(read(`/activeOrders/${a.order.id}/service/state`),'served','served orders remain in Shift Orders while their shift is open');
 
