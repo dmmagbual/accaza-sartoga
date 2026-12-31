@@ -465,6 +465,8 @@ exports.replicateArchivedOrderToFirestore = onValueWritten(
       await removeHistoricalReplica(db, firestore, orderId, now);
       return;
     }
+    // A manager's archive writes a pending copy first and finishes it a moment later; that second write is copied.
+    if (order.archivePending === true) return;
     const result = await replicateHistoricalOrder(db, firestore, orderId, order, now, {publishUnchanged: true});
     // Always publish after the Firestore transaction. If the marker write is
     // the only failed step, a retry must still wake readers after the document

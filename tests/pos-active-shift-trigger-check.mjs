@@ -22,7 +22,7 @@ function harness({store = {}, failPublic = false} = {}) {
   const db = {
     ref(path) {
       return {
-        async get() { if (path === '/publicOrderStatus') { calls.statusReads++; if (failPublic) throw new Error('status read failed'); } return {val: () => store[path] ?? null}; },
+        async get() { const one = /^\/orders\/(.+)$/.exec(path); if (one) { if (store.onOrderRead) store.onOrderRead(one[1], store.orders); return {val: () => (store.orders || {})[one[1]] ?? null}; } if (path === '/publicOrderStatus') { calls.statusReads++; if (failPublic) throw new Error('status read failed'); } return {val: () => store[path] ?? null}; },
         async set(value) { calls.sets.push([path, value]); store[path] = value; },
         async update(value) { calls.updates.push(value); },
         orderByChild() { return {equalTo: (id) => ({get: async () => { calls.orderQueries++; const rows = Object.entries(store.orders || {}).filter(([, o]) => o.shiftId === id); return {forEach: (fn) => rows.forEach(([key, val]) => fn({key, val: () => val}))}; }})}; },
@@ -61,6 +61,17 @@ function harness({store = {}, failPublic = false} = {}) {
   assert.deepEqual(h.calls.floatPosts, [[5000, 'register_float_synced']]);
   assert.equal(h.calls.updates.length, 1);
   assert.deepEqual(Object.keys(h.calls.updates[0]).sort(), ['activeOrders/o1', 'archivedOrders/o1', 'orders/o1']);
+}
+// 2b. A busy shift is archived in groups of ten, each order still in one atomic write.
+{
+  const orders = Object.fromEntries(Array.from({length: 23}, (_, i) => [`b${i}`, {shiftId: 's1', source: 'pos', status: 'completed'}]));
+  const onOrderRead = (id, live) => { if (id === 'b9') { live.b15 = {...live.b15, inventoryDeducted: true}; live.b22 = {...live.b22, status: 'preparing'}; } };
+  const h = harness({store: {'/publicOrderStatus': {acceptingOrders: true, updatedAt: Date.now()}, orders, onOrderRead}});
+  await h.run({id: 's1', status: 'open', openingFloat: 4000}, {id: 's2', status: 'open', openingFloat: 4000});
+  assert.deepEqual(h.calls.updates.map((u) => Object.keys(u).length), [30, 30, 6]);
+  assert.equal(h.calls.updates[1]['archivedOrders/b15'].inventoryDeducted, true, 'a posting that finished while earlier groups moved is archived with its order');
+  assert.ok(!h.calls.updates.some((u) => 'orders/b22' in u), 'an order that went live again meanwhile stays where it is');
+  for (const u of h.calls.updates) for (const key of Object.keys(u).filter((k) => k.startsWith('orders/'))) assert.ok(u[`archivedOrders/${key.slice(7)}`] && u[key] === null && u[`activeOrders/${key.slice(7)}`] === null);
 }
 // 3. Same float amount on a new shift posts nothing (fixed float setting wins on both sides).
 {

@@ -410,6 +410,8 @@ async function applyInventoryMovement(db, movementInput, actor, prepared) {
       occurredAt: Number(raw.occurredAt || now), createdAt: now, ...(Number(raw.accountingAt) ? {accountingAt: Number(raw.accountingAt)} : {}),
       reversalOf: String(raw.reversalOf || "").slice(0, 160), usageKind:String(raw.usageKind||"").slice(0,80),usageAccount:String(raw.usageAccount||"").slice(0,4),offsetAccount:String(raw.offsetAccount||"").slice(0,4),adjustmentNature:String(raw.adjustmentNature||"").slice(0,80),importPurpose:String(raw.importPurpose||"").slice(0,20),classificationConfirmed:raw.classificationConfirmed===true, version, schemaVersion: 3,
     };
+    // These describe special entries only. A sale left all seven blank, one sixth of every stock record (31 Dec 2026).
+    ["reversalOf", "usageKind", "usageAccount", "offsetAccount", "adjustmentNature", "importPurpose", "classificationConfirmed"].forEach((field) => {if (!movement[field]) delete movement[field];});
     const trueUp = stockTrueUpValue(movement, returnedValue); if (Math.abs(trueUp) >= 0.005) movement.stockTrueUp = trueUp;
     state.balance = after; state.unitCost = costAfter; state.version = version;
     state.lastMovementId = movementId; state.lastMovementAt = now;

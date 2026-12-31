@@ -39,7 +39,8 @@ const value = async (w, id = 'straw') => cents(await w.read(`inventoryAccounting
 {
   const w = world({straw: item(10, 1)});
   assert.equal((await w.move({movementId: 'p1', type: 'purchase', qty: 5, unitCost: 4, sourceType: 'purchase-invoice'})).stockTrueUp, undefined);
-  await w.move({movementId: 's1', type: 'sale_usage', qty: -30, sourceType: 'order'});
+  const plainSale = await w.move({movementId: 's1', type: 'sale_usage', qty: -30, sourceType: 'order'});
+  for (const field of ['reversalOf', 'usageKind', 'usageAccount', 'offsetAccount', 'adjustmentNature', 'importPurpose', 'classificationConfirmed']) assert.ok(!(field in plainSale), `an ordinary sale stores no blank ${field}`);
   assert.equal((await w.move({movementId: 'p2', type: 'purchase', qty: 5, unitCost: 9, sourceType: 'purchase-amend'})).stockTrueUp, undefined); assert.equal(await w.read('financialMovements'), null);
   await w.db.ref('accountingPeriods/2026-12').set({status: 'closed'}); const before = await w.read('inventoryAccounting/straw/balance');
   await assert.rejects(w.move({movementId: 'p3', type: 'purchase', qty: 5, unitCost: 9, sourceType: 'purchase-invoice'}), /closed/); assert.equal(await w.read('inventoryAccounting/straw/balance'), before);
