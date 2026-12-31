@@ -46,7 +46,7 @@ foreach ($role in $roles) {
 }
 
 # Functions run as accaza-functions; Google builds them as the default compute account. Deploying needs leave to use both.
-# The compute account still holds Editor, so this sign-in stays powerful until builds get a narrower account.
+# The compute account is narrowed to building by limit-build-account.ps1, so this gives no wider access.
 foreach ($used in "accaza-functions@$project.iam.gserviceaccount.com", "$number-compute@developer.gserviceaccount.com") {
   Step "may deploy as $used" { gcloud iam service-accounts add-iam-policy-binding $used --project $project --member "serviceAccount:$email" --role roles/iam.serviceAccountUser --quiet }
 }
