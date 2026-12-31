@@ -11,6 +11,14 @@ const TERMINAL = new Set(["Completed", "Received", "Rejected", "Archived"]);
 const FINALIZED = new Set(["Completed", "Received"]);
 function rows(value) {return Object.keys(value || {}).map((id) => Object.assign({id}, value[id] || {}));}
 function stamp(row) {return Number(row.updatedAt || row.completedAt || row.receivedAt || row.timestamp || row.createdAt || row.closedAt || 0);}
+const NEGATIVE_STOCK_SHOWN = 20;
+// Archived items are out of use. Half a cent of a unit is rounding, not a shortage.
+function negativeStock(inventory) {
+  return Object.keys(inventory || {}).map((id) => {
+    const row = inventory[id] || {}, stock = Number(row.stock);
+    return {id, name: String(row.name || id).slice(0, 80), unit: String(row.unit || "").slice(0, 20), stock, value: stock * (Number(row.cost) || 0), archived: !!row.archivedAt};
+  }).filter((row) => !row.archived && Number.isFinite(row.stock) && row.stock < -0.005).sort((a, b) => a.value - b.value || a.stock - b.stock || a.name.localeCompare(b.name));
+}
 function item(category, severity, id, title, detail, at, tab) {return {category, severity, id: String(id || "").slice(0, 160), title, detail, at: Number(at || 0), tab};}
 
 // M-3: clearing/suspense accounts that must always settle to zero.
@@ -222,6 +230,10 @@ function buildOperationalExceptions(input, now = Date.now()) {
   // a lasting gap means something moved one side only. PHP 100 leaves room for a sale still being posted.
   const stockGaps = ((input.stockBooks || {}).rows || []).filter((row) => row.code !== "1290" && Math.abs(Number(row.difference) || 0) >= STOCK_BOOKS_GAP);
   if (stockGaps.length) exceptions.push(item("stock_books_gap", "warning", "stock_books_gap", "Stock value and Finance Books do not match", `${stockGaps.map((row) => `${row.code}: stock PHP ${Number(row.stockValue).toFixed(2)}, books PHP ${Number(row.booksValue).toFixed(2)}, difference PHP ${Number(row.difference).toFixed(2)}`).join("; ")}. Total difference PHP ${stockGaps.reduce((sum, row) => sum + Number(row.difference), 0).toFixed(2)}.`, now, "inventory"));
+  // Stock below zero (31 Dec 2026): in December 23% of deductions came off items already below zero. One card names
+  // them all, worst value first, because staff can only fix them by finding the missing purchase or counting.
+  const belowZero = negativeStock(input.inventory);
+  if (belowZero.length) exceptions.push(item("negative_stock", "warning", "negative_stock", `${belowZero.length} stock item${belowZero.length === 1 ? " is" : "s are"} below zero`, `${belowZero.slice(0, NEGATIVE_STOCK_SHOWN).map((row) => `${row.name}: ${row.stock.toLocaleString("en-PH", {maximumFractionDigits: 2})} ${row.unit}`.trim()).join("; ")}${belowZero.length > NEGATIVE_STOCK_SHOWN ? `; and ${belowZero.length - NEGATIVE_STOCK_SHOWN} more` : ""}. Sales are never held up. The shop used more than the records show as bought.`, now, "inventory"));
   paymentRoutingIssues(input.payMethods, input.cfAccounts, now, input.paymentSettings).forEach((x) => exceptions.push(x));
   cashLedgerCoverageIssues(input.booksChart, input.cashAccountMap, input.cfAccounts, now).forEach((x) => exceptions.push(x));
   // Shift crew safeguards: a POS sale the server refused is money in the drawer with no

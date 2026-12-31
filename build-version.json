@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "builds": {
-    "admin": 815,
+    "admin": 816,
     "books": 169,
     "customer": 110
   }
