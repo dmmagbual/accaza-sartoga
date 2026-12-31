@@ -22,13 +22,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  # The tests run third-party code, so they get no access to production.
+  test:
     runs-on: ubuntu-latest
-    environment: production
-    # Both deploy steps can retry after a transient Cloud Functions API error, and functions left on
-    # their previous version are redeployed in batches (about 90 seconds each). A timeout kill in
-    # the middle of a deploy is worse than a longer wait.
-    timeout-minutes: 75
+    timeout-minutes: 30
     steps:
       - name: Check out repo
         uses: actions/checkout@v5
@@ -61,12 +58,51 @@ jobs:
       - name: Run Accaza quality gate
         run: npm run test:ci
 
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write   # short-lived sign-in to Google, see tools/access/setup-deployer.ps1
+    env:
+      # The CLI's advance check asks for rights on the App Engine account, which these functions do not use and which
+      # holds Editor. Google still checks the rights that matter when each function is deployed.
+      FIREBASE_SKIP_INFORMATIONAL_IAM: "1"
+    # Both deploy steps can retry after a transient Cloud Functions API error, and functions left on
+    # their previous version are redeployed in batches (about 90 seconds each). A timeout kill in
+    # the middle of a deploy is worse than a longer wait.
+    timeout-minutes: 75
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Install function dependencies
+        working-directory: functions
+        run: if [ -f package-lock.json ]; then npm ci; else npm install --no-audit --no-fund; fi
+
+      # Pinned: the tool holds production deployment access, so a new release is chosen, never picked up on its own.
+      - name: Install Firebase CLI
+        run: npm install -g firebase-tools@16.0.1
+
+      # Google checks that this is the deploy workflow on main, then signs it in as accaza-deployer for an hour at a
+      # time. There is no stored key. The action is pinned to the reviewed release v3.1.0.
+      - name: Sign in to Google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77
+        with:
+          project_id: accaza-sartoga
+          workload_identity_provider: projects/315522485228/locations/global/workloadIdentityPools/github/providers/accaza-deploy
+          service_account: accaza-deployer@accaza-sartoga.iam.gserviceaccount.com
+
       - name: Verify the default Firestore database exists
         run: |
           firebase firestore:databases:list --project accaza-sartoga --json > firestore-databases.json
           node -e "const x=require('./firestore-databases.json');if(!(x.result||[]).some(d=>String(d.name||'').endsWith('/databases/(default)')))throw new Error('Create the default Firestore database in asia-southeast1 before deployment.');"
-        env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
 
       # Firebase requires an explicit acknowledgement when a function enables
       # retry-on-failure. Keep --force scoped to these named functions so the
@@ -118,8 +154,6 @@ jobs:
             fi
           done
           if [ -n "$batch" ]; then deploy_batch "$batch"; fi
-        env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
 
       - name: Retire obsolete custody projection trigger
         run: |
@@ -132,8 +166,6 @@ jobs:
           else
             echo "syncCashCustodyPageIndex is already absent; continuing."
           fi
-        env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
 
       # 17 Oct 2026 Cloud Functions cost trim: the nightly backup is a full copy again, so the 34
       # per-record backup-marker triggers (markBackupDirty*) are retired, and the two loyalty order
@@ -166,8 +198,6 @@ jobs:
               sleep 20
             done
           fi
-        env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
 
       # App Check enforcement is deliberately NOT configured here. A step's env: is shell
       # environment for the firebase CLI process only and is never forwarded into a deployed
@@ -208,5 +238,3 @@ jobs:
           done
           echo "::error title=Functions deploy incomplete::Some functions are still on the previous version. Re-run this job; do not treat this commit as live."
           exit 1
-        env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}

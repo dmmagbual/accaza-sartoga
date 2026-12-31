@@ -137,6 +137,13 @@ if (retryTriggers < 20) fail(`Expected the reviewed retry:true trigger set, foun
   const live = exportedFunctionNames(functionsIndex);
   if (live.length < 100 || new Set(live.map((name) => name.toLowerCase())).size !== live.length) fail('Function names must be readable from functions/index.js and unique when lower-cased.');
   const workflow = read('.github/workflows/deploy-functions.yml');
+  // 31 Dec 2026: deployment signs in for an hour at a time as an account that can only deploy, and the job that runs
+  // third-party test code gets no sign-in at all. Functions run as the limited account, never the default Editor one.
+  if (/FIREBASE_TOKEN|secrets\./.test(workflow)) fail('The deploy workflow must not use a stored key.');
+  const testJob = workflow.slice(workflow.indexOf('\n  test:'), workflow.indexOf('\n  deploy:'));
+  if (!testJob.includes('npm run test:ci') || /id-token|google-github-actions/.test(testJob)) fail('The test job must run the gate without production access.');
+  if (!/google-github-actions\/auth@[0-9a-f]{40}/.test(workflow) || !workflow.includes('needs: test')) fail('Deployment must wait for the tests and sign in with the pinned action.');
+  if (!read('functions/index.js').includes('setGlobalOptions({serviceAccount: `accaza-functions@${process.env.GCLOUD_PROJECT}.iam.gserviceaccount.com`});')) fail('Functions must run as the limited account.');
   const step = workflow.slice(workflow.indexOf('name: Deploy Functions and rules'));
   for (const marker of ['stragglers="$(node tools/deploy-stragglers.mjs)"', '[ "$status" -eq 0 ] && [ -z "$stragglers" ]', "printf 'functions:%s,'"]) if (!step.includes(marker)) fail(`The production deploy must verify and repair functions left on their previous version: ${marker}`);
   if (!/::error[^\n]*\n\s+exit 1\b/.test(step)) fail('The production deploy must fail while any function is still on its previous version.');

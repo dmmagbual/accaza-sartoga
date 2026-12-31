@@ -31,12 +31,13 @@ export function findStragglers(functionNames, services) {
 
 async function accessToken() {
   if (process.env.GOOGLE_ACCESS_TOKEN) return process.env.GOOGLE_ACCESS_TOKEN;
-  if (!process.env.FIREBASE_TOKEN) throw new Error('FIREBASE_TOKEN is not set.');
-  // The same exchange the Firebase CLI performs for FIREBASE_TOKEN.
-  const cli = path.join(execSync('npm root -g', {encoding: 'utf8'}).trim(), 'firebase-tools', 'lib', 'auth.js');
-  const tokens = await createRequire(import.meta.url)(cli).getAccessToken(process.env.FIREBASE_TOKEN, []);
-  if (!tokens || !tokens.access_token) throw new Error('The Firebase CLI returned no access token.');
-  return tokens.access_token;
+  if (!process.env.GOOGLE_APPLICATION_CREDENTIALS) throw new Error('Not signed in to Google: run after the sign-in step, or set GOOGLE_ACCESS_TOKEN.');
+  // The sign-in the deploy itself uses, read with the library the Firebase CLI ships.
+  const cli = path.join(execSync('npm root -g', {encoding: 'utf8'}).trim(), 'firebase-tools', 'package.json');
+  const {GoogleAuth} = createRequire(cli)('google-auth-library');
+  const token = await new GoogleAuth({scopes: ['https://www.googleapis.com/auth/cloud-platform']}).getAccessToken();
+  if (!token) throw new Error('Google returned no access token.');
+  return token;
 }
 
 // A brief API error must not turn a good deploy red, so only repeated failure counts.
