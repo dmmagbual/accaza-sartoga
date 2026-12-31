@@ -13,7 +13,6 @@
 
 const TYPES = ["Asset","Liability","Equity","Income","COGS","Expense"];
 const DEBIT_NORMAL = {Asset:true, COGS:true, Expense:true, Liability:false, Equity:false, Income:false};
-const TYPE_ORDER = {Asset:1, Liability:2, Equity:3, Income:4, COGS:5, Expense:6};
 // Server-authoritative: the same postingRule/correctionMessage fields the
 // server enforces in postFinancialCommand live on each /booksChart record
 // and are synced verbatim into window.__booksChart (see live-pos.mjs). No
@@ -162,7 +161,6 @@ function groupBalance(group, entries){
 function todayStr(){ return window.AccazaDate.key(); }
 
 /* Shared statement periods: current month is always the initial view. */
-const REPORT_PERIOD_KEY = "accaza-report-period";
 let PERIOD = (window.AccazaReportPeriod&&window.AccazaReportPeriod.get?window.AccazaReportPeriod.get().mode:"month");
 /* Browser entries are retained only as a recovery backup. Authoritative
    statements consume shared server entries exclusively, on every device. */
@@ -176,10 +174,7 @@ function entriesInPeriod(){ return ENTRIES().filter(entryInPeriod); }
 function entriesThroughPeriodEnd(){const end=periodBounds().end;return ENTRIES().filter(e=>{const d=String(e&&e.date||"").slice(0,10);return !!d&&(!end||d<=end);});}
 function isBalanceSheetType(type){return type==='Asset'||type==='Liability'||type==='Equity';}
 function accountReportEntries(code){const a=acc(code);return isBalanceSheetType(a&&a.type)?entriesThroughPeriodEnd():entriesInPeriod();}
-function monthLabel(ym){ if(!ym) return "Current month"; const [y,m]=ym.split("-"); return ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][+m-1]+" "+y; }
 function periodLabel(){var p=window.AccazaReportPeriod&&window.AccazaReportPeriod.get?window.AccazaReportPeriod.get():{};return p.label||'This month';}
-function periodOptions(){return '<option value="month">Monthly</option><option value="quarter">Quarterly</option><option value="year">Annually</option><option value="custom">Custom dates</option>';}
-function periodButtons(){return '<div class="report-periods" aria-label="Financial reporting period"><span class="tiny muted">Shared period: '+esc(periodLabel())+'</span></div>';}
 function linkedCustomerPayableId(entry){const payables=window.__apMap||{},exact=Object.keys(payables).filter(id=>{const p=payables[id]||{};return p.type==='customer_change_refund'&&p.status==='open'&&(id===entry.linkedPayableId||p.movementId===entry.id||(entry.sourceId&&p.discrepancyId===entry.sourceId));});return exact.length===1?exact[0]:'';}
 
 /* Append-only journal authority: originals and reversing entries are both posted lines. */

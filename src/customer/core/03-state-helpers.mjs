@@ -47,7 +47,7 @@ onValue(ref(db,'.info/connected'),function(snap){
   customerLiveConnected=snap.val()===true;
   renderPublicOrderStatus();
 },function(){customerLiveConnected=false;renderPublicOrderStatus();});
-let optionGroupsMap={},optSeedStarted=false,itemOptMigrated=false;
+let optionGroupsMap={},itemOptMigrated=false;
 let knownOrderIds=null,unseenOrders=0,orderChimeTimer=null,audioCtx=null;
 let orderType='pickup',paymentType='gcash',contactMethod='whatsapp',resContactMethod='whatsapp',paymentRow='',paymentSettings={};
 function storedIdList(key,limit){try{var value=JSON.parse(localStorage.getItem(key)||'[]'),trimmed=recentOwnedIds(Array.isArray(value)?value:[],limit);if(!Array.isArray(value)||value.length!==trimmed.length)localStorage.setItem(key,JSON.stringify(trimmed));return trimmed;}catch(e){try{localStorage.removeItem(key);}catch(_e){}return[];}}
@@ -70,7 +70,6 @@ function getCatLabel(id){const c=categoriesMap[id];return c?c.icon+' '+c.label:i
 function getCatIcon(id){const c=categoriesMap[id];return c?c.icon:'☕';}
 function getMenuItems(){if(!menuItemsListCache)menuItemsListCache=Object.entries(menuItemsMap).map(([k,v])=>({...v,key:k}));return menuItemsListCache;}
 function isAvail(name){return availability[name]!==false;}
-function isDrink(cat){return DRINK_CATS.includes(cat);}
 function formatPrice(item){if(item.priceM&&item.priceL)return'S ₱'+item.priceS+' · M ₱'+item.priceM+' · L ₱'+item.priceL;return'₱'+item.priceS;}
 function scheduleCatalogRender(){if(catalogRenderPending)return;catalogRenderPending=true;var run=function(){catalogRenderPending=false;renderMenuSection();renderOrderSection();};if(typeof requestAnimationFrame==='function')requestAnimationFrame(run);else setTimeout(run,0);}
 

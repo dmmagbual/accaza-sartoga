@@ -90,7 +90,6 @@ function recordUsage(){
   var recipient=((document.getElementById('usageRecipient')||{}).value||'').trim();
   var reason = ((document.getElementById('usageReason')||{}).value||'');
   var note = ((document.getElementById('usageRnote')||{}).value||'').trim();
-  var category = '';
   function mkLines(tag){return (usageRows[tag]||[]).filter(function(r){return r.ing&&Number(r.qty);}).map(function(r){var q=Number(r.qty)||0;var nm=(inventoryMap[r.ing]&&inventoryMap[r.ing].name)||r.ing;return {ing:r.ing,name:nm,qty:q,unit:ingUnit(r.ing),cost:Math.round(q*ingCost(r.ing)*100)/100};});}
   var usage={},itemKey=null,size=null,qty=1,adhocLines=null,label='',addonLines=null,sections=null,recipeName=null;
   if(usageAdhoc){

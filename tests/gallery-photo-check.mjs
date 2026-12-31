@@ -38,16 +38,15 @@ for(const file of onDisk){
 }
 if(fullTotal>FULL_TOTAL_MAX_BYTES)fail(`Full-size site photos total ${fullTotal} bytes; the limit is ${FULL_TOTAL_MAX_BYTES}`);
 
-const lightboxSources={customer:'src/customer/core/16-startup-ui.mjs',admin:'assets/js/admin/core.mjs'};
+const lightboxSources={customer:'src/customer/core/16-startup-ui.mjs'};
 const referenced=new Set();
-for(const side of ['customer','admin']){
+for(const side of ['customer']){
   const story=read(`src/html/${side}/10-home-story.html`),footer=read(`src/html/${side}/30-engagement-footer.html`),core=read(lightboxSources[side]);
   for(const [file,text] of [[`src/html/${side}/10-home-story.html`,story],[`src/html/${side}/30-engagement-footer.html`,footer]])
     if(/<img[^>]+i\.postimg\.cc/.test(text))fail(`${file} still loads a site photo from postimg.cc`);
   const heroTag=(story.match(/<div class="hero-bg"><img[^>]*>/)||[])[0]||'';
   if(!heroTag.includes(`src="${dir}/hero-wallpaper.webp"`)||!heroTag.includes(`${dir}/hero-wallpaper-640.webp 640w`))fail(`${side} hero must use the local hero-wallpaper WebP with its 640px option`);
   if(side==='customer'&&(!heroTag.includes('fetchpriority="high"')||heroTag.includes('loading="lazy"')))fail('Customer hero must stay high priority and eager (it is the largest paint)');
-  if(side==='admin'&&!heroTag.includes('loading="lazy"'))fail('Admin hero must stay lazy so the hidden customer section never downloads on POS start-up');
   if(!story.includes(`src="${dir}/latte-art.webp"`))fail(`${side} story section must use the local latte photo`);
   const lightbox=JSON.parse((core.match(/var GALLERY = (\[[^\]]*\])/)||[])[1]||'null');
   const expectedLightbox=gallery.map(name=>`${dir}/${name}.webp`);
@@ -62,6 +61,8 @@ for(const side of ['customer','admin']){
   }
   for(const text of [story,footer,core])for(const match of text.matchAll(/assets\/img\/gallery\/([\w-]+\.webp)/g))referenced.add(match[1]);
 }
+// 31 Dec 2026: Admin no longer carries a hidden copy of the public website, so it must not name these photos.
+if([read('admin.html'),read('assets/js/admin/core.mjs')].some(text=>text.includes('assets/img/gallery')))fail('Admin must not carry the public website photos');
 for(const file of referenced)if(!onDisk.includes(file))fail(`Referenced photo is missing: ${dir}/${file}`);
 for(const file of onDisk)if(!referenced.has(file))fail(`Unused photo would be published: ${dir}/${file}`);
 if(read('sw.js').includes('assets/img/gallery'))fail('Site photos must not be precached by the service worker');

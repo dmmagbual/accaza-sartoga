@@ -13,7 +13,6 @@ function peso(n){n=Number(n)||0;return '₱'+n.toLocaleString('en-PH',{minimumFr
 // helper defined in one is not visible in another (the shift review crashed on num() until 3 Nov 2026).
 function num(n){n=Number(n)||0;return (Math.round(n*1000)/1000).toLocaleString('en-PH');}
 function uid(p){return p+Date.now().toString(36)+Math.random().toString(36).slice(2,5);}
-function shiftReference(value,fallback){return String(value||fallback||'Legacy shift').trim();}
 function isTab(n){var el=document.getElementById('tab-'+n);return el&&el.style.display!=='none';}
 function paysOf(o){return(o.payments&&o.payments.length)?o.payments:[{method:o.payment||'—',amount:Number(o.total)||0}];}
 function completedCorrectionElectronicKindR(o){var pay=paysOf(o);if(pay.length!==1)return'';var row=pay[0]||{},base=String(row.paymentMethod||row.method||'').split(' · ')[0].trim(),account=row.receivingAccountId&&(cashAccountsMap[row.receivingAccountId]||{}),type=String(account&&account.type||'').toLowerCase(),name=String(row.receivingAccountName||(account&&account.name)||'').trim();if(base.toLowerCase()==='bank transfer'||type==='bank')return'bank';if(/gcash|g-cash|maya|paymaya|e-wallet|ewallet|wallet/i.test(base+' '+name)||type==='ewallet')return'ewallet';return'';}

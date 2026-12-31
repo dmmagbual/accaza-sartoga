@@ -134,6 +134,4 @@ async function accazaAiFactPack(db,question,now,actor,history,access){
 }
 function accazaAiHistory(raw){return(Array.isArray(raw)?raw:[]).slice(-8).map(row=>({role:row&&row.role==="model"?"model":"user",text:accazaAiText(row&&row.text,800)})).filter(row=>row.text.length>=1);}
 function accazaAiWebQuestionBlocked(question){return /\b(accaza|finance books|supplier balance|our (sales|revenue|expense|expenses|profit|margin|cash|inventory|staff)|cashier|pos)\b/i.test(question);}
-function accazaAiGroundingSources(body){const seen=new Set();return(body&&body.candidates&&body.candidates[0]&&body.candidates[0].groundingMetadata&&body.candidates[0].groundingMetadata.groundingChunks||[]).map(chunk=>chunk&&chunk.web).filter(web=>web&&/^https:\/\//i.test(web.uri||"")).map(web=>({title:accazaAiText(web.title||web.uri,160),url:web.uri})).filter(source=>{if(seen.has(source.url))return false;seen.add(source.url);return true;}).slice(0,8);}
 function accazaAiProviderFailure(message){return new HttpsError("unavailable",message,{providerFailure:true});}
-function accazaAiAnswer(value){const answer=accazaAiText(value,5000);if(!answer)throw accazaAiProviderFailure("The provider returned an empty answer.");return answer;}

@@ -29,7 +29,7 @@ const ALLOWED={
   'src/customer/core/03-state-helpers.mjs':{count:4,why:'reservation calendar starts on the viewer\'s current month'},
   'src/customer/core/11-reservations.mjs':{count:12,why:'reservation calendar picks calendar days; no money or stock date'},
   'src/customer/core/16-startup-ui.mjs':{count:2,why:'archive range defaults for fields that do not exist on the customer page'},
-  'assets/js/admin/reservations.mjs':{count:20,why:'Admin reservation calendar picks calendar days; no money or stock date'}
+  'assets/js/admin/reservations.mjs':{count:6,why:'Admin reservation calendar picks calendar days; no money or stock date'}
 };
 const found={};
 for(const file of scanned){const matches=fs.readFileSync(path.join(root,file),'utf8').match(LOCAL_CALENDAR)||[];if(matches.length)found[file]=matches.length;}

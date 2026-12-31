@@ -87,15 +87,15 @@ if(!functionsSource.includes('REJECTED_ORDER_RETENTION_MS')||!functionsSource.in
 for(const marker of ["'manageOrderArchive'","'reviewDiscrepancy'","'managePettyVoucher'","'archiveActivityLog'"])if(!adminSource.includes(marker))fail(`Release 3E browser bridge missing: ${marker}`);
 // 2 Nov 2026: a cache-busting query (?v=735) is part of the import URL, not of the module boundary,
 const adminSourceSansVersion=adminSource.replace(/\?v=\d+/g,'');
-for(const boundary of ['from"./firebase-client.mjs"','from"./realtime-hub.mjs"','from"./history-pager.mjs"','from"./manager-approval.mjs"','from"./portal-auth.mjs"','from"./admin-orders.mjs','from"./order-display.mjs"','from"./customer-registry.mjs"','from"./reservations.mjs"',"'./catalog-admin.mjs'",'from"./app-customer-session.mjs"','from"./customer-order-tracker.mjs"','from"./shared-ui.mjs"'])if(!adminSourceSansVersion.includes(boundary))fail(`Phase 4 explicit module boundary missing: ${boundary}`);
+for(const boundary of ['from"./firebase-client.mjs"','from"./realtime-hub.mjs"','from"./history-pager.mjs"','from"./manager-approval.mjs"','from"./portal-auth.mjs"','from"./admin-orders.mjs','from"./order-display.mjs"','from"./customer-registry.mjs"','from"./reservations.mjs"',"'./catalog-admin.mjs'",'from"./shared-ui.mjs"'])if(!adminSourceSansVersion.includes(boundary))fail(`Phase 4 explicit module boundary missing: ${boundary}`);
 if((adminSource.match(/window\.renderAppCustomers=/g)||[]).length!==1)fail('Phase 4 customer registry must have one renderer owner');
 if((adminSource.match(/function renderReservations\(\)/g)||[]).length!==1)fail('Phase 4B reservations must have one renderer owner');
 if((adminSource.match(/function buildAvail\(\)/g)||[]).length!==1)fail('Phase 4B availability administration must have one renderer owner');
 if((adminSource.match(/function renderChannelPricing\(\)/g)||[]).length!==1)fail('Phase 4B channel pricing must have one renderer owner');
 if(!adminSource.includes("channelpricing:['pos','channelpricing']")||!adminSource.includes("channelpricing:'channel-pricing.js'"))fail('Phase 4B channel pricing is not independently lazy-loaded');
 if(adminSource.includes('printOrder:printOrder')||!adminSource.includes('printOrder:function(id){if(window.printOrder)'))fail('Phase 4B login startup can be blocked by an eager receipt callback');
-if((adminSource.match(/window\.appLoginSubmit=/g)||[]).length!==1)fail('Phase 4C app-customer session must have one login owner');
-if((adminSource.match(/function renderCustomerOrders\(\)/g)||[]).length!==1)fail('Phase 4C customer tracker must have one render bridge');
+// 31 Dec 2026: Admin's hidden copy of the public website was removed; it must not come back with its customer session, tracker, menu or cart.
+for(const publicPart of ['id="orderTracker"','id="menuGrid"','id="gallery"','id="appLoginOverlay"','maps.google.com','googletagmanager.com'])if(adminHtml.includes(publicPart))fail(`Admin carries the public website again: ${publicPart}`);
 const phase4cCore=adminScripts.find(item=>item.name==='core.mjs');
 if(phase4cCore&&(/function isAppMode\(\)|\bmyOrderIds\b|const statusConfig=/.test(phase4cCore.source)))fail('Phase 4C customer session or tracker state leaked back into admin core');
 if(!adminSource.includes('const callableNames=')||!adminSource.includes('function createSubscriptionHub(database,ops)'))fail('Phase 4 service registry or subscription engine missing');
@@ -120,9 +120,12 @@ if(!firebaseConfig.storage||firebaseConfig.storage.rules!=='storage.rules')fail(
 if(firebaseConfig.hosting)fail('Firebase Hosting must not be configured while production is published by GitHub Pages');
 
 const pagesConfig=fs.readFileSync(path.join(root,'_config.yml'),'utf8');
-for(const privatePath of ['functions','database.rules.json','storage.rules','firebase.json','release-manifest.json']){
+for(const privatePath of ['functions','src/admin','src/customer','src/functions','src/html','src/books/app','ops','docs','database.rules.json','storage.rules','firebase.json','release-manifest.json']){
   if(!pagesConfig.includes(`- ${privatePath}`))fail(`GitHub Pages exclusion missing: ${privatePath}`);
 }
+// Finance Books loads a few files straight from src/books, so an exclusion must never hide a file a page asks for.
+const pagesExcluded=pagesConfig.split(/\r?\n/).map(row=>(row.match(/^\s+-\s+"?([^"*]+)"?\s*$/)||[])[1]).filter(Boolean);
+for(const page of ['index.html','admin.html','books.html','ai.html','sw.js'])for(const match of fs.readFileSync(path.join(root,page),'utf8').matchAll(/["'(]\/?((?:src|assets|docs|ops)\/[\w./-]+)/g))if(pagesExcluded.some(entry=>match[1]===entry||match[1].startsWith(entry+'/')))fail(`${page} loads ${match[1]}, which GitHub Pages does not publish`);
 const deployWorkflow=fs.readFileSync(path.join(root,'.github','workflows','deploy-functions.yml'),'utf8');
 if(!deployWorkflow.includes('branches: [main]'))fail('production Firebase deployment is not restricted to main');
 const retireCustodyTriggerAt=deployWorkflow.indexOf('name: Retire obsolete custody projection trigger'), deployFunctionsAt=deployWorkflow.indexOf('name: Deploy Functions and rules');

@@ -12,10 +12,10 @@
     "productionDomain": "https://accazacoffee.com"
   },
   "builds": {
-    "admin": 814,
-    "books": 168,
-    "customer": 109,
-    "serviceWorkerCache": 819
+    "admin": 815,
+    "books": 169,
+    "customer": 110,
+    "serviceWorkerCache": 820
   },
   "authoritativeFiles": [
     "assets/js/admin/historical-period-store.mjs",
@@ -47,9 +47,6 @@
     "reservations.html",
     "contact.html",
     "src/html/admin/00-document-navigation.html",
-    "src/html/admin/10-home-story.html",
-    "src/html/admin/20-commerce.html",
-    "src/html/admin/30-engagement-footer.html",
     "src/html/admin/40-admin-catalog.html",
     "src/html/admin/50-admin-workspace.html",
     "src/html/admin/60-overlays.html",
@@ -67,7 +64,6 @@
     "assets/css/customer/retired-admin.css",
     "assets/css/customer/site.css",
     "assets/css/customer/packages.css",
-    "assets/css/admin/app-shell.css",
     "assets/css/admin/portal.css",
     "assets/css/admin/site.css",
     "assets/css/admin/rewards.css",

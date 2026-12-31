@@ -1,3 +1,5 @@
-/* Admin portal view: hide customer-facing sections (elements stay in DOM so JS is unaffected) */
-#home,#about,#reel,#menu,#order,#orderTracker,#reserve,#reviews,#feedback,#gallery,#contact,.footer{display:none!important;}
+/* The sign-in code shows each staff link; the installed app has no top menu. */
 nav .nav-links > li{display:none;}
+.app-mode .nav-links,.app-mode .hamburger{display:none!important;}
+/* Leaving for the website makes no sense inside the installed till app. */
+.app-mode #backToWebsite{display:none!important;}

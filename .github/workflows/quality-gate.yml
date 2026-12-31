@@ -30,6 +30,10 @@ jobs:
       - name: Install Function dependencies
         working-directory: functions
         run: if [ -f package-lock.json ]; then npm ci; else npm install --no-audit --no-fund; fi
+      - name: Check shipped dependencies for known high-risk flaws
+        # A warning, not a gate: a new advisory or a registry outage must never hold back an urgent till fix.
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high && npm audit --prefix functions --omit=dev --audit-level=high
       - name: Install Firebase CLI
         run: npm install --global firebase-tools
       - name: Install Chromium for browser smoke tests

@@ -13,7 +13,6 @@ function peso(n){n=Number(n)||0;return '₱'+n.toLocaleString('en-PH',{minimumFr
 // helper defined in one is not visible in another (the shift review crashed on num() until 3 Nov 2026).
 function num(n){n=Number(n)||0;return (Math.round(n*1000)/1000).toLocaleString('en-PH');}
 function uid(p){return p+Date.now().toString(36)+Math.random().toString(36).slice(2,5);}
-function shiftReference(value,fallback){return String(value||fallback||'Legacy shift').trim();}
 function isTab(n){var el=document.getElementById('tab-'+n);return el&&el.style.display!=='none';}
 function paysOf(o){return(o.payments&&o.payments.length)?o.payments:[{method:o.payment||'—',amount:Number(o.total)||0}];}
 function completedCorrectionElectronicKindR(o){var pay=paysOf(o);if(pay.length!==1)return'';var row=pay[0]||{},base=String(row.paymentMethod||row.method||'').split(' · ')[0].trim(),account=row.receivingAccountId&&(cashAccountsMap[row.receivingAccountId]||{}),type=String(account&&account.type||'').toLowerCase(),name=String(row.receivingAccountName||(account&&account.name)||'').trim();if(base.toLowerCase()==='bank transfer'||type==='bank')return'bank';if(/gcash|g-cash|maya|paymaya|e-wallet|ewallet|wallet/i.test(base+' '+name)||type==='ewallet')return'ewallet';return'';}
@@ -414,7 +413,6 @@ function cashDifferenceCase(id,d){
   var a=A(),short=Number(d.variance)<0,total=Math.abs(Number(d.variance)||0),already=Number(d.resolvedAmount)||0,remaining=Math.round((total-already)*100)/100,allocations=[];
   function chartOpts(types,exclude){return Object.keys(booksChartMap).map(function(k){return booksChartMap[k];}).filter(function(x){return x&&x.active!==false&&types.indexOf(x.type)>-1&&(!exclude||exclude.indexOf(String(x.code))<0);}).sort(function(x,y){return String(x.code).localeCompare(String(y.code));}).map(function(x){return{value:String(x.code),label:String(x.code)+' · '+String(x.name||'')};});}
   function cashOpts(){return[{value:'undeposited',label:'Undeposited Collection'},{value:'register',label:'Current Register Cash'}].concat(Object.keys(cashAccountsMap).filter(function(k){return cashAccountsMap[k]&&cashAccountsMap[k].active!==false;}).map(function(k){return{value:k,label:(cashAccountsMap[k].name||k)+' · '+(cashAccountsMap[k].type||'cash account')};}));}
-  function recoveryJournalOpts(amount){var rows=Object.keys(financialMovementsMap).map(function(k){return Object.assign({id:k},financialMovementsMap[k]||{});}).filter(function(m){if(m.reversalOf||m.reversedByMovementId)return false;var delta=(m.lines||[]).reduce(function(sum,l){return sum+(l.account==='asset:cash_awaiting_deposit'?(Number(l.debit)||0)-(Number(l.credit)||0):0);},0);return Math.abs(delta-amount)<.009;}).sort(function(a,b){return Number(b.occurredAt||b.postedAt||0)-Number(a.occurredAt||a.postedAt||0);});return[{value:'',label:rows.length?'Select the existing '+peso(amount)+' journal':'No matching '+peso(amount)+' Undeposited Collection journal loaded'}].concat(rows.map(function(m){var day=window.AccazaDate.key(m.occurredAt||m.postedAt||Date.now());return{value:m.id,label:day+' · '+(m.memo||m.reference||m.sourceId||m.id)+' · '+m.id};}));}
   function staffOpts(){return Object.keys(staffList).map(function(k){return{value:k,label:staffList[k].name||staffList[k].email||k};});}
   function oppositeVarianceOpts(amount){var rows=Object.keys(discMap).map(function(k){return Object.assign({id:k},discMap[k]||{});}).filter(function(x){if(x.id===id||x.kind!=='cash'||x.status==='reviewed')return false;var opposite=short?Number(x.variance)>0:Number(x.variance)<0;if(!opposite)return false;var total=Math.abs(Number(x.variance)||0),used=Number(x.resolvedAmount)||0;return total-used>=amount-.009;}).sort(function(x,y){return Number(y.ts||y.createdAt||0)-Number(x.ts||x.createdAt||0);});return[{value:'',label:rows.length?'Select the verified opposite variance':'No eligible opposite variance is available'}].concat(rows.map(function(x){var left=Math.max(0,Math.round((Math.abs(Number(x.variance)||0)-(Number(x.resolvedAmount)||0))*100)/100);return{value:x.id,label:(window.AccazaRef?AccazaRef.discrepancy(x):'Reference pending')+' · '+(Number(x.variance)<0?'Short':'Over')+' '+peso(Math.abs(Number(x.variance)||0))+' · remaining '+peso(left)};}));}
   function causes(){return short?[
@@ -759,7 +757,6 @@ function reverseStaffAdvanceSettlement(id){
 // advances is removed so the route cannot be revived by deleting one guard line. Supplier
 // payments are created in Cash Payments and funded from Undeposited Collection, Cash on Hand or
 // a bank account, which posts the advance and makes it allocatable in Purchases.
-function purchaseCashAdvance(){ alert('Supplier payments now come from Undeposited Collection. Open the Cash Payments tab, choose "Supplier advance", then itemize it in Purchases.'); }
 
 function cashMove(dir){
   if(activeShift&&activeShift.floatSource==='cashless')return alert('Cashless booth. No drawer movements are allowed.');
@@ -1279,34 +1276,6 @@ function addStaff(){var name=(document.getElementById('stName').value||'').trim(
 // Runs once per page when a manager sees a row that still carries PIN fields; the server is idempotent.
 var __posPinsSecuring=false;function securePosStaffPins(){if(__posPinsSecuring)return;var a=A();if(!a||!a.managePosStaffIdentity)return;var stale=Object.keys(staffList||{}).some(function(k){var r=staffList[k]||{};return r.pin!=null||r.pinHash!=null||r.pinSalt!=null;});if(!stale)return;__posPinsSecuring=true;a.managePosStaffIdentity({action:'secure_all'}).catch(function(e){/* one attempt per page load; a non-manager is refused by the server */if(window.AccazaTelemetry&&window.AccazaTelemetry.error)window.AccazaTelemetry.error('pos_pin_secure',e);});}
 function linkStaffIdentity(id){var s=staffList[id];if(!s)return;F().run({title:'Link '+s.name+' to Firebase login',subtitle:'Enter the email used for this person’s Firebase sign-in and set their own POS PIN.',submitLabel:'Link staff login',busyLabel:'Linking…',fields:[{name:'email',label:'Firebase account email',type:'email',required:true,maxLength:320},{name:'pin',label:'New POS PIN (4–6 digits)',type:'password',required:true,maxLength:6,validate:function(v){return /^[0-9]{4,6}$/.test(v)?'':'Enter a 4–6 digit PIN.';}}]},function(v){return A().managePosStaffIdentity({staffId:id,email:v.email,pin:v.pin});}).then(function(){alert('Staff login linked. This person can now only open and use their own POS shift.');}).catch(function(e){if(String((e&&e.code)||e).indexOf('cancelled')<0)alert('Could not link staff login: '+((e&&e.message)||e));});}
-function changeStaffPin(id){
-  var s=staffList[id]; if(!s)return;
-  var mask=document.createElement('div'); mask.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:1rem;';
-  mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:380px;width:100%;padding:1.2rem;">'
-    +'<div style="font-weight:700;color:var(--bd);margin-bottom:0.5rem;">Change PIN \u2014 '+esc(s.name)+'</div>'
-    +'<div><span class="pz-lbl">Current PIN</span><input class="pz-in" id="cpCur" type="password" inputmode="numeric"/></div>'
-    +'<div style="margin-top:0.5rem;"><span class="pz-lbl">New PIN (4–6 digits)</span><input class="pz-in" id="cpN1" type="password" inputmode="numeric"/></div>'
-    +'<div style="margin-top:0.5rem;"><span class="pz-lbl">Confirm new PIN</span><input class="pz-in" id="cpN2" type="password" inputmode="numeric"/></div>'
-    +'<div style="display:flex;gap:0.5rem;margin-top:1rem;"><button class="pz-btn ok" id="cpSubmit">Update PIN</button><button class="pz-btn sec" id="cpCancel">Cancel</button></div></div>';
-  document.body.appendChild(mask);
-  mask.querySelector('#cpCancel').onclick=function(){document.body.removeChild(mask);};
-  mask.querySelector('#cpSubmit').onclick=function(){
-    var cur=String(mask.querySelector('#cpCur').value||'').trim();
-    var n1=String(mask.querySelector('#cpN1').value||'').trim();
-    if(!/^[0-9]{4,6}$/.test(n1)){alert('New PIN must be 4–6 digits.');return;}
-    var n2=String(mask.querySelector('#cpN2').value||'').trim();
-    if(n1!==n2){alert('The two PINs do not match.');return;}
-    var a=A();if(!a||!a.managePosStaffIdentity){alert('Staff service unavailable. Refresh the portal.');return;}
-    // Audit SEC-03: the server checks the current PIN against its stored hash and saves the new one.
-    var btn=mask.querySelector('#cpSubmit');btn.disabled=true;btn.textContent='Updating…';
-    a.managePosStaffIdentity({action:'change_pin',staffId:id,currentPin:cur,newPin:n1}).then(function(){
-      if(window.__posLog)window.__posLog('pin-change',s.name,'');
-      document.body.removeChild(mask);
-      alert('PIN updated for '+s.name+'.');
-    }).catch(function(e){btn.disabled=false;btn.textContent='Update PIN';alert(String((e&&e.message)||e));});
-  };
-
-}
 
 /* ══════════ COMPANY INFORMATION (registered business identity) ══════════ */
 /* Owner-only registered business identity, audited by setCompanyInfo and reused by taxSettings. */

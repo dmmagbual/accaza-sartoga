@@ -107,31 +107,3 @@ function addStaff(){var name=(document.getElementById('stName').value||'').trim(
 // Runs once per page when a manager sees a row that still carries PIN fields; the server is idempotent.
 var __posPinsSecuring=false;function securePosStaffPins(){if(__posPinsSecuring)return;var a=A();if(!a||!a.managePosStaffIdentity)return;var stale=Object.keys(staffList||{}).some(function(k){var r=staffList[k]||{};return r.pin!=null||r.pinHash!=null||r.pinSalt!=null;});if(!stale)return;__posPinsSecuring=true;a.managePosStaffIdentity({action:'secure_all'}).catch(function(e){/* one attempt per page load; a non-manager is refused by the server */if(window.AccazaTelemetry&&window.AccazaTelemetry.error)window.AccazaTelemetry.error('pos_pin_secure',e);});}
 function linkStaffIdentity(id){var s=staffList[id];if(!s)return;F().run({title:'Link '+s.name+' to Firebase login',subtitle:'Enter the email used for this person’s Firebase sign-in and set their own POS PIN.',submitLabel:'Link staff login',busyLabel:'Linking…',fields:[{name:'email',label:'Firebase account email',type:'email',required:true,maxLength:320},{name:'pin',label:'New POS PIN (4–6 digits)',type:'password',required:true,maxLength:6,validate:function(v){return /^[0-9]{4,6}$/.test(v)?'':'Enter a 4–6 digit PIN.';}}]},function(v){return A().managePosStaffIdentity({staffId:id,email:v.email,pin:v.pin});}).then(function(){alert('Staff login linked. This person can now only open and use their own POS shift.');}).catch(function(e){if(String((e&&e.code)||e).indexOf('cancelled')<0)alert('Could not link staff login: '+((e&&e.message)||e));});}
-function changeStaffPin(id){
-  var s=staffList[id]; if(!s)return;
-  var mask=document.createElement('div'); mask.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:1rem;';
-  mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:380px;width:100%;padding:1.2rem;">'
-    +'<div style="font-weight:700;color:var(--bd);margin-bottom:0.5rem;">Change PIN \u2014 '+esc(s.name)+'</div>'
-    +'<div><span class="pz-lbl">Current PIN</span><input class="pz-in" id="cpCur" type="password" inputmode="numeric"/></div>'
-    +'<div style="margin-top:0.5rem;"><span class="pz-lbl">New PIN (4–6 digits)</span><input class="pz-in" id="cpN1" type="password" inputmode="numeric"/></div>'
-    +'<div style="margin-top:0.5rem;"><span class="pz-lbl">Confirm new PIN</span><input class="pz-in" id="cpN2" type="password" inputmode="numeric"/></div>'
-    +'<div style="display:flex;gap:0.5rem;margin-top:1rem;"><button class="pz-btn ok" id="cpSubmit">Update PIN</button><button class="pz-btn sec" id="cpCancel">Cancel</button></div></div>';
-  document.body.appendChild(mask);
-  mask.querySelector('#cpCancel').onclick=function(){document.body.removeChild(mask);};
-  mask.querySelector('#cpSubmit').onclick=function(){
-    var cur=String(mask.querySelector('#cpCur').value||'').trim();
-    var n1=String(mask.querySelector('#cpN1').value||'').trim();
-    if(!/^[0-9]{4,6}$/.test(n1)){alert('New PIN must be 4–6 digits.');return;}
-    var n2=String(mask.querySelector('#cpN2').value||'').trim();
-    if(n1!==n2){alert('The two PINs do not match.');return;}
-    var a=A();if(!a||!a.managePosStaffIdentity){alert('Staff service unavailable. Refresh the portal.');return;}
-    // Audit SEC-03: the server checks the current PIN against its stored hash and saves the new one.
-    var btn=mask.querySelector('#cpSubmit');btn.disabled=true;btn.textContent='Updating…';
-    a.managePosStaffIdentity({action:'change_pin',staffId:id,currentPin:cur,newPin:n1}).then(function(){
-      if(window.__posLog)window.__posLog('pin-change',s.name,'');
-      document.body.removeChild(mask);
-      alert('PIN updated for '+s.name+'.');
-    }).catch(function(e){btn.disabled=false;btn.textContent='Update PIN';alert(String((e&&e.message)||e));});
-  };
-
-}

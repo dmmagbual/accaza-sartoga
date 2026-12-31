@@ -54,7 +54,6 @@ async function accazaAiFetchJson(providerLabel,url,init,timeoutMs){
 // only as "could not answer right now").
 function accazaAiProviderMessage(body,fallback,status){const error=body&&body.error,first=body&&Array.isArray(body.errors)?body.errors[0]:null;const message=accazaAiText(error&&typeof error==="object"?error.message:error,200)||accazaAiText(body&&typeof body.message==="string"?body.message:"",200)||accazaAiText(first&&first.message,200)||fallback;return Number(status)>0?`HTTP ${Number(status)}: ${message}`:message;}
 // A reply cut off by the token cap ends at its last complete sentence instead of mid-word.
-function accazaAiTrimToSentence(text){const value=String(text||"").trim(),cut=Math.max(value.lastIndexOf(". "),value.lastIndexOf("! "),value.lastIndexOf("? "),value.lastIndexOf(".\n"),value.lastIndexOf("!\n"),value.lastIndexOf("?\n"));return cut>40?value.slice(0,cut+1).trim():value;}
 // Reply style shared by every mode (Danilo, 25 Sep 2026): clean chat-assistant replies,
 // paragraphs plus plain "• " / "1. " lists when useful, never raw Markdown.
 // General chat (admin General chat + standalone app): neutral assistant identity and no

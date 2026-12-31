@@ -93,7 +93,7 @@ sandbox.window.testHistory.set(data.orders,data.archivedOrders);
 const history=sandbox.window.testHistory.filtered();
 sandbox.ordersMap=data.orders;sandbox.archMap=data.archivedOrders;
 vm.runInContext(fs.readFileSync('src/admin/analytics/10-sales-model-history.js','utf8'),sandbox);
-const analytics=sandbox.salesBetween(p.startAt,p.endAt+1);
+const analytics=sandbox.allOrders().filter(sandbox.isSale).map(sandbox.saleFields).filter(s=>s.ts>=p.startAt&&s.ts<=p.endAt);
 const authority=sandbox.window.AccazaSales;
 const overview=mergeOverviewOrders([],Object.values(data.orders),Object.values(data.archivedOrders)).filter(o=>authority.qualifies(o)&&authority.stamp(o)>=p.startAt&&authority.stamp(o)<=p.endAt);
 const ids=rows=>Array.from(rows,o=>o.id).sort();assert.deepEqual(ids(history.map(x=>x.o)),ids(overview));assert.deepEqual(ids(analytics.map(x=>x.o)),ids(overview));

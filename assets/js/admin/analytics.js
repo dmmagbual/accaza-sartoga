@@ -78,7 +78,6 @@ function orderCOGS(o){var corrected=o.correctedCogsSnapshot!=null,_x=Number(corr
   if(corrected||o.cogsSnapshot!=null)return{cost:((Number(corrected?o.correctedCogsSnapshot:o.cogsSnapshot)||0)+(Number(o.costCorrectionTotal)||0)+_x)*(window.AccazaSales.recognizedShare?window.AccazaSales.recognizedShare(o):1),covered:o.cogsCovered!==false||(!!o.costCorrections&&!o.costPendingLines)};
   if(!lines)return{cost:_x,covered:false};var cost=0,any=false,all=true;lines.forEach(function(li){var c=itemCost(li);if(c==null)all=false;else{cost+=c;any=true;}});return{cost:cost+_x,covered:any&&all};}
 function saleFields(o){var v=window.AccazaSales.amounts(o);return{ts:window.AccazaSales.stamp(o),gross:v.gross,discount:v.discount,refund:v.refund,net:v.net,payment:o.payment||'—',type:o.type||'—',lineItems:o.correctedLineItems||o.lineItems||null,phone:(o.phone||'').replace(/[^0-9]/g,''),name:o.name||'Walk-in',o:o};}
-function salesBetween(from,to){return allOrders().filter(isSale).map(saleFields).filter(function(s){return s.ts>=from&&s.ts<to;});}
 // Day and month boundaries are Manila midnights (Asia/Manila, UTC+8, no daylight saving), whatever
 // time zone the viewing device uses (Sep 2026: the owner reviews reports from Port Moresby, UTC+10).
 function dayStart(d){var key=/^\d{4}-\d{2}-\d{2}$/.test(String(d))?String(d):businessDate(d instanceof Date?d.getTime():d);return Date.parse(key+'T00:00:00+08:00');}

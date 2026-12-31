@@ -116,10 +116,8 @@ test('admin shell carries the coordinated release marker',async({page})=>{
 });
 
 test('admin shell does not download the hidden customer-site photos',async({page})=>{
-  // admin.html keeps the customer site sections, hidden by portal.css. Before Oct 2026 their
-  // gallery and hero photos (~16.6 MB from postimg.cc) downloaded on every POS load and held
-  // the load event, so POS launch averaged 11-17 s. They must stay lazy so they never load.
-  // The photos now live in assets/img/gallery, so watch both places.
+  // Before Oct 2026 a hidden copy of the public website in admin.html downloaded ~16.6 MB of photos
+  // on every POS load. That copy was removed on 31 Dec 2026; no public photo may load here again.
   const photos=[];
   page.on('request',request=>{if(/postimg\.cc|\/assets\/img\/gallery\//.test(request.url()))photos.push(request.url());});
   await page.goto('/admin.html',{waitUntil:'load'});

@@ -1,5 +1,14 @@
 exclude:
   - _worktrees
+  # Finance Books loads three files straight from src/books, so only the build sources are private.
+  - src/admin
+  - src/customer
+  - src/functions
+  - src/html
+  - src/books/app
+  - ops
+  - docs
+  - playwright.config.mjs
   - functions
   - tests
   - tools

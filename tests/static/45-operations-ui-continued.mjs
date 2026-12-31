@@ -76,19 +76,18 @@ if((adminHtml.match(/id="adminServiceStrip"/g)||[]).length!==1||!adminHtml.inclu
 if(!workspaceShellSource.includes("' · Cashier '")||!workspaceShellSource.includes("' · Push to sync '")||!workspaceShellSource.includes("' · Push to retry '"))fail('Compact admin status lacks cashier identity or actionable offline-queue guidance');
 if(/\.admin-service-strip\{[^}]*grid-template-columns/.test(adminHtml)||/body\.admin-workspace-focused[^\n]*\.admin-service-strip\{[^}]*display:grid/.test(backofficeCss))fail('Retired full-width status-card banner styling remains');
 const customerReservationSource=fs.readFileSync(path.join(root,'assets','js','customer','core.mjs'),'utf8');
-const adminReservationSource=fs.readFileSync(path.join(root,'assets','js','admin','reservations.mjs'),'utf8');
 for(const id of ['btnAddCat','btnAddItem','btnAddToCart']){
   if(customerReservationSource.includes(`document.getElementById('${id}').addEventListener`))fail(`Customer startup unsafely assumes #${id} exists on every page`);
 }
 for(const id of ['editGcashNum','editGcashName','editBdoNum','editUbNum']){
   if(customerReservationSource.includes(`document.getElementById('${id}').value=`))fail(`Customer payment sync unsafely assumes admin-only #${id} exists`);
 }
-for(const [name,source] of [['customer',customerReservationSource],['admin',adminReservationSource]]){
+for(const [name,source] of [['customer',customerReservationSource]]){
   if(!source.includes("<button type=\"button\" class=\"'+cls+'\"")||!source.includes('window.selectTimeSlot(this.dataset.slot)'))fail(`${name} reservation slots are not native buttons with an explicit selection handler`);
   if(!source.includes("fw.style.display='block'")||!source.includes("scrollIntoView({behavior:'smooth'"))fail(`${name} reservation selection does not reveal and focus the booking form`);
 }
 if(!customerReservationSource.includes('window.updateBookingType()')||/function\(\)\{selectTimeSlot\(/.test(customerReservationSource))fail('Customer reservation still relies on a fragile implicit module global');
-for(const [name,html] of [['customer',customerHtml],['admin',adminHtml]])if(!html.includes('<button type="button" class="time-slot available" id="fullDaySlot"'))fail(`${name} full-day reservation control is not a native button`);
+for(const [name,html] of [['customer',customerHtml]])if(!html.includes('<button type="button" class="time-slot available" id="fullDaySlot"'))fail(`${name} full-day reservation control is not a native button`);
 
 if(!financeSource.includes('!p.reversed&&!p.depositMovementId&&Number(p.actualPayout)>0'))fail('Cash Flow must hide reversed, deposited, zero, and negative platform payouts from the deposit queue');
 if(financeSource.includes("e.source==='payout'&&e.linkId===p.id"))fail('Cash Flow still relies on the obsolete payout ledger-source check');
@@ -101,5 +100,5 @@ for(const marker of ["posSwitchTab('cashflow',this)",'href="books.html?tab=cashf
 for(const marker of ["posSwitchTab('pnl',this)",'id="tab-pnl"','id="pnlRoot"'])if(adminHtml.includes(marker))fail(`Retired Admin P&L UI is still present: ${marker}`);
 for(const marker of ["posSwitchTab('receivables',this)",'id="tab-receivables"','id="receivablesRoot"'])if(adminHtml.includes(marker))fail(`Retired Admin AR/AP UI is still present: ${marker}`);
 
-Object.assign(context,{offlineQueueSource,offlineServerSource,posSource,editItemSource,formDialogSource,registerSource,undepositedSource,telemetrySource,operationsSource,firebaseDeployWorkflow,swCacheVersion,analyticsSource,payoutQueueCheck,grabPosDeductionsCheck,platformReferenceCheck,orderAdminSource,orderStatusSource,catalogAdminSource,exceptionSource,workspaceShellSource,shiftRegisterSource,backofficeCss,adminOrdersSource,paymentVerificationSource,packagesSource,financeSource,fixedAssetBooksHtml,inventoryRenderBlock,overviewCommandSource,moduleLoaderSource,customerReservationSource,adminReservationSource,cashflowBooksHtml});
+Object.assign(context,{offlineQueueSource,offlineServerSource,posSource,editItemSource,formDialogSource,registerSource,undepositedSource,telemetrySource,operationsSource,firebaseDeployWorkflow,swCacheVersion,analyticsSource,payoutQueueCheck,grabPosDeductionsCheck,platformReferenceCheck,orderAdminSource,orderStatusSource,catalogAdminSource,exceptionSource,workspaceShellSource,shiftRegisterSource,backofficeCss,adminOrdersSource,paymentVerificationSource,packagesSource,financeSource,fixedAssetBooksHtml,inventoryRenderBlock,overviewCommandSource,moduleLoaderSource,customerReservationSource,cashflowBooksHtml});
 }

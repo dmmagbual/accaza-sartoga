@@ -5,7 +5,6 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return
 function peso(n){n=Number(n)||0;return '₱'+n.toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});}
 function uid(p){return p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
 function isTab(n){var el=document.getElementById('tab-'+n);return el&&el.style.display!=='none';}
-function pad(n){return(n<10?'0':'')+n;}
 // Business dates are Manila dates (UTC+8, no daylight saving), whatever the device's time zone (Sep 2026).
 function manilaKey(ts){var n=typeof ts==='number'?ts:new Date(ts).getTime();return isFinite(n)?new Date(n+28800000).toISOString().slice(0,10):'';}
 function todayStr(){return manilaKey(Date.now());}
@@ -17,7 +16,6 @@ var cashBalanceRefresh=null;
 if(window.AccazaRef){AccazaRef.provide('movement',function(){return financialMovementsMap;});AccazaRef.provide('custody',function(){return custodyMap;});AccazaRef.provide('payable',function(){return apMap;});AccazaRef.provide('receivable',function(){return arMap;});AccazaRef.provide('payout',function(){return payoutsMapCF;});}
 function cfRef(m){return window.AccazaRef?AccazaRef.movement(m):'';}
 var cfFrom=null,cfTo=null,cfAcctFilter='all';
-var CF_CATS=['Sales deposit','Platform payout','Purchases','Supplier payment','Rent','Utilities','Salaries','Owner draw','Capital in','Bank charges','AR collection','AP payment','Transfer','Other'];
 var tries=0,iv=setInterval(function(){if(window.__accaza){clearInterval(iv);init();}else if(++tries>150)clearInterval(iv);},100);
 function init(){var a=A();
   a.subscribe('cfAccounts',function(s){accountsMap=s.val()||{};if(isTab('cashflow'))renderCashflow();if(isTab('receivables'))renderReceivables();if(isTab('payables'))renderPayables();if(isTab('purchases')||isTab('petty'))window.dispatchEvent(new CustomEvent('accaza:cash-balances-updated'));});

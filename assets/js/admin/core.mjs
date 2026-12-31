@@ -1,16 +1,14 @@
-import{app,db,auth,callables,ref,set,get,push,update,remove,onValue,onChildAdded,onChildChanged,onChildRemoved,runTransaction,query,orderByChild,equalTo,limitToLast,startAt,endAt,endBefore,loadFirebaseMessaging,sendPasswordResetEmail,updatePassword,reauthenticateWithCredential,EmailAuthProvider}from"./firebase-client.mjs";
-import{createSubscriptionHub}from"./realtime-hub.mjs?v=814";
+import{db,auth,callables,ref,set,get,push,update,remove,onValue,onChildAdded,onChildChanged,onChildRemoved,runTransaction,query,orderByChild,equalTo,limitToLast,startAt,endAt,endBefore,sendPasswordResetEmail,updatePassword,reauthenticateWithCredential,EmailAuthProvider}from"./firebase-client.mjs";
+import{createSubscriptionHub}from"./realtime-hub.mjs?v=815";
 import{createHistoryPager}from"./history-pager.mjs";
-import{requestManagerApproval}from"./manager-approval.mjs?v=814";
+import{requestManagerApproval}from"./manager-approval.mjs?v=815";
 import{installPortalAuth}from"./portal-auth.mjs";
-import{createOrderAdmin,shouldAlertOrder}from"./admin-orders.mjs?v=814";
+import{createOrderAdmin,shouldAlertOrder}from"./admin-orders.mjs?v=815";
 import{archiveOutcome}from"./order-display.mjs";
-import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=814";
-import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=814";
+import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=815";
+import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=815";
 import{createCustomerRegistry}from"./customer-registry.mjs";
 import{createReservationManager}from"./reservations.mjs";
-import{createAppCustomerSession}from"./app-customer-session.mjs";
-import{createCustomerOrderTracker}from"./customer-order-tracker.mjs";
 import{escHtml,safeImageSrc}from"./shared-ui.mjs";
 import{installWorkspaceShell}from"./workspace-shell.mjs";
 import{sortArchivedOrders,summarizeArchivedOrders}from"./archive-order-sort.mjs";
@@ -22,51 +20,11 @@ window.__accazaAuth=auth;
 const readHistoricalOrders=function(payload){return callables.readHistoricalOrders(payload).then(function(result){return result.data||{};});};
 const readHistoricalSalesRollup=function(payload){return callables.readHistoricalSalesRollup(payload).then(function(result){return result.data||{};});};
 const subscriptionHub=createSubscriptionHub(db,{ref,onValue,onChildAdded,onChildChanged,onChildRemoved,query,orderByChild,limitToLast,startAt,endAt,endBefore,get,readHistoricalOrders,cacheScope:function(){return auth&&auth.currentUser&&auth.currentUser.uid||'';}});
-window.__accazaLiveStats=function(){return subscriptionHub.stats();};
 const renderHistoryPager=createHistoryPager(subscriptionHub);
 // Read-only audit registers (price history, cancelled invoice numbers) load only when opened (5 Nov 2026).
 document.addEventListener('click',function(e){var b=e.target&&e.target.closest&&e.target.closest('[data-audit-register]');if(!b)return;var root=document.getElementById(b.getAttribute('data-audit-target'));import('./audit-registers.mjs').then(function(m){return m.showAuditRegister(b.getAttribute('data-audit-register'),root);}).catch(function(err){if(root)root.textContent='Could not open this list: '+((err&&err.message)||err);});});
 window.__fbForgot=function(){var current=(document.getElementById('adminUser').value||'').trim();if(!window.AccazaFormDialog){alert('Form service unavailable. Refresh and try again.');return;}window.AccazaFormDialog.run({title:'Reset portal password',subtitle:'Firebase will send the reset link to this account.',submitLabel:'Send reset link',busyLabel:'Sending…',fields:[{name:'email',label:'Firebase account email',type:'email',required:true,value:current,validate:function(v){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)?'':'Enter a valid email address.';}}]},function(v){return sendPasswordResetEmail(auth,v.email).then(function(){return v;});}).then(function(v){alert('Password reset link sent to '+v.email+'. Check inbox and spam.');}).catch(function(e){if(e&&e.code!=='cancelled')alert('Could not send reset: '+((e&&e.code)||e));});};
-const VAPID_KEY="BIIVf-1RYIQger0yqeYlyV6-tQpH8YfytIgQK6-7IJg87HVITcNkYv4RYcKjyCmJBJKR1EXjJqRuiHzkFJjSvlE";
-function _pushToastWire(messaging,onMessage){onMessage(messaging,function(payload){var d=(payload&&(payload.data||payload.notification))||{};try{if(navigator.vibrate)navigator.vibrate([400,150,400,150,400,150,400]);}catch(e){}try{customerOrderTracker.playChime();}catch(e){}try{navigator.serviceWorker.ready.then(function(reg){reg.showNotification(d.title||'Accaza Coffee House',{body:d.body||'',icon:'/favicon_192x192.png',badge:'/favicon_192x192.png',vibrate:[400,150,400,150,400,150,400],requireInteraction:true,renotify:true,tag:'accaza-order',data:{link:(d.link||'/')}});});}catch(e){}try{(window.accazaToast||function(){})((d.title?d.title+': ':'')+(d.body||'New notification'),'ok');}catch(e){}});}
-async function registerPushToken(){
-  try{
-    if(!VAPID_KEY||VAPID_KEY.indexOf('PASTE_')===0)return;
-    if(!('serviceWorker' in navigator)||!('Notification' in window))return;
-    if(Notification.permission!=='granted')return;
-    var msgSdk=await loadFirebaseMessaging();
-    if(!(await msgSdk.isSupported()))return;
-    var reg=await navigator.serviceWorker.ready;
-    var messaging=msgSdk.getMessaging(app);
-    var token=await msgSdk.getToken(messaging,{vapidKey:VAPID_KEY,serviceWorkerRegistration:reg});
-    if(token){var u=appCustomerSession.getUser();var au=auth.currentUser;if(u&&au){try{await update(ref(db,'appCustomers/'+au.uid),{pushToken:token,pushTokenAt:Date.now()});if(!window.__pushToasted){window.__pushToasted=true;(window.accazaToast||function(){})('🔔 Notifications on for this device','ok');}}catch(e){}}}
-    _pushToastWire(messaging,msgSdk.onMessage);
-  }catch(e){}
-}
-async function setupPush(){
-  try{
-    if(!('Notification' in window))return;
-    if(Notification.permission==='default'){try{await Notification.requestPermission();}catch(e){}}
-    if(Notification.permission==='granted'){await registerPushToken();}
-  }catch(e){}
-  refreshNotifyPrompt();
-}
-function refreshNotifyPrompt(){
-  var b=document.getElementById('enableNotifyBtn');if(!b)return;
-  if(!appCustomerSession.isAppMode()||!('Notification' in window)){b.style.display='none';return;}
-  if(Notification.permission==='granted'){b.style.display='none';return;}
-  b.style.display='block';
-  b.textContent=(Notification.permission==='denied')?'🔔 Notifications blocked — tap for help':'🔔 Enable order-ready notifications';
-}
-window.enableNotifications=async function(){
-  if(!('Notification' in window))return;
-  if(Notification.permission==='denied'){(window.accazaToast||window.alert)('Notifications are turned off for Accaza. Please enable them in your browser/app settings (Site settings → Notifications), then reopen the app.');return;}
-  await setupPush();
-  refreshNotifyPrompt();
-};
-window.__setupPush=setupPush;
-
-const feedbacksRef=ref(db,'feedbacks'),reviewsRef=ref(db,'reviews'),availRef=ref(db,'availability'),paymentRef=ref(db,'payment'),menuRef=ref(db,'menuItems'),categoriesRef=ref(db,'categories'),optionGroupsRef=ref(db,'optionGroups');
+const reviewsRef=ref(db,'reviews'),paymentRef=ref(db,'payment');
 window.__accaza={
   getSourceJournal:function(payload){return callables.getSourceJournal(payload).then(function(result){return result.data;});},
   db,ref,set,get,update,remove,onValue,runTransaction,query,orderByChild,equalTo,limitToLast,startAt,endAt,endBefore,callables,sendPasswordResetEmail:function(email){return sendPasswordResetEmail(auth,email);},hub:subscriptionHub,readHistoricalOrders,readHistoricalSalesRollup,summarizeHistoricalSales,addLiveSales,reconcileCashierSales,
@@ -140,17 +98,7 @@ window.__accaza={
   getMenuItems, getCats, getCatLabel, getCatIcon, getItemOptionGroups, formatPrice
 };
 
-let staffLoggedIn=false,superAdminLoggedIn=false,currentUser=null,currentLoginRole=null;
-const CAFE_PHONE='639276924831',CAFE_EMAIL='admin@accazacoffee.com';
-
-const DEFAULT_CATS=[
-  {id:'coffee',label:'Coffee Based',icon:'☕',order:0},
-  {id:'noncaf',label:'Non-Coffee Based',icon:'🌿',order:1},
-  {id:'frappe',label:'Iced Blended Coffee',icon:'🥤',order:2},
-  {id:'nonfrappe',label:'Iced Blended Non-Coffee',icon:'🧊',order:3},
-  {id:'soda',label:'Soda-Based Refreshers',icon:'🍋',order:4},
-  {id:'pastry',label:'Pastries',icon:'🍞',order:5}
-];
+let staffLoggedIn=false,superAdminLoggedIn=false,currentUser=null;
 
 const DRINK_CATS=['coffee','noncaf','frappe','nonfrappe','soda'];
 const TEMP_CATS=['coffee','noncaf'];
@@ -159,14 +107,6 @@ const SHOT_CATS=['coffee','frappe'];
 const SYRUP_CATS=['coffee','noncaf','frappe','nonfrappe'];
 const TOPPING_CATS=['coffee','noncaf','frappe','nonfrappe','soda'];
 
-const DEFAULT_OPTION_GROUPS={
-  og_temp:{name:'Temperature',type:'single',required:true,order:0,choices:[{label:'Hot',price:0},{label:'Iced',price:0}]},
-  og_sweet:{name:'Sweetness',type:'single',required:true,order:1,choices:[{label:'Not Sweet',price:0},{label:'Less Sweet',price:0},{label:'Regular',price:0}]},
-  og_milk:{name:'Choice of Milk',type:'single',required:true,order:2,choices:[{label:'Whole Milk',price:0},{label:'Goodmate Sub Oat',price:65}]},
-  og_shot:{name:'Add Espresso Shot',type:'multi',required:false,order:3,choices:[{label:'Add 1 Shot',price:55}]},
-  og_syrup:{name:'Add Syrup',type:'multi',required:false,order:4,choices:[{label:'Sugar Syrup',price:25},{label:'Sea Salt Caramel Syrup',price:40},{label:'White Chocolate Syrup',price:40},{label:'Toffee Nut Syrup',price:40},{label:'Hazelnut Syrup',price:40}]},
-  og_top:{name:'Toppings',type:'multi',required:false,order:5,choices:[{label:'Sea Salt Cold Foam',price:35},{label:'Whipped Cream',price:35},{label:'Chocolate Chip',price:35}]}
-};
 function legacyOptionIdsFor(cat){
   var ids=[];
   if(TEMP_CATS.includes(cat))ids.push('og_temp');
@@ -182,29 +122,22 @@ function getItemOptionGroups(item){
   return getEffectiveOptionIds(item).map(function(id){var g=optionGroupsMap[id];return g?Object.assign({},g,{id:id}):null;}).filter(Boolean).sort(function(a,b){return(a.order||0)-(b.order||0);});
 }
 
-let overviewCashAccounts={},categoriesMap={},menuItemsMap={},adminOrdersMap={},overviewOrdersMap={},archivedOrdersMap={},feedbacksMap={},reviewsMap={},availability={},cart={},overviewOrdersLoaded=false,archivedOrdersLoaded=false,overviewCatType={};
-let optionGroupsMap={},ogLoaded=false,optSeedStarted=false,itemOptMigrated=false;
+let overviewCashAccounts={},categoriesMap={},menuItemsMap={},adminOrdersMap={},overviewOrdersMap={},archivedOrdersMap={},feedbacksMap={},reviewsMap={},availability={},overviewCatType={};
+let optionGroupsMap={},ogLoaded=false,itemOptMigrated=false;
 let orderAlertsStartedAt=null,unseenOrders=0,orderChimeTimer=null,audioCtx=null;
 const seenOrderIds=new Set();
-let orderType='pickup',paymentType='gcash',contactMethod='whatsapp';
 let adminLoggedIn=false;
-let chatOpen=false,chatStarted=false;
-let custItem=null,custSize=null,custSel={},custQty=1;
-let menuFilter='coffee',orderFilter=null;
 
 const overviewInsights=createOverviewInsights({esc:escHtml,historyStatus:function(path){return subscriptionHub.historyStatus(path);},loadOlder:function(path){return subscriptionHub.loadOlder(path);},readMonthlyRollup:function(r){return readHistoricalSalesRollup({from:r.from.slice(0,7),to:r.to.slice(0,7)});},readPeriodSummary:function(r){return readHistoricalSalesRollup({from:overviewMonth(r.start),to:overviewMonth(r.end)});},readRankingSummary:function(r){return readHistoricalSalesRollup({from:overviewMonth(r.start),to:overviewMonth(r.end)});}});
 window.addEventListener('accaza-historical-sales-change',function(){overviewInsights.invalidateSummaries();if(subscriptionHub.stats().activeScope==='dashboard')renderDashboard();});
 function overviewMonth(stamp){var d=new Date(Number(stamp)+8*3600000);return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0');}
 
-const appCustomerSession=createAppCustomerSession({setupPush:setupPush,refreshNotifyPrompt:refreshNotifyPrompt});
-const customerOrderTracker=createCustomerOrderTracker({getOrders:function(){return adminOrdersMap;},escHtml:escHtml});
-
 const reservationManager=createReservationManager({subscriptionHub:subscriptionHub,isPortalActive:function(){return adminLoggedIn||staffLoggedIn;},onReservationsChanged:updateStats,playChime:playChime,showDeletePopup:showDeletePopup});
-const renderReservations=reservationManager.renderReservations,renderCustomerCalendar=reservationManager.renderCustomerCalendar,renderAdminCalendar=reservationManager.renderAdminCalendar;
+const renderReservations=reservationManager.renderReservations,renderAdminCalendar=reservationManager.renderAdminCalendar;
 // 3 Nov 2026: the catalog screens are only used after sign-in, so the module is imported on demand
 // instead of during page load. Every call site runs post-auth (data subscriptions and loginSuccess),
 // which moves ~41 KB off the pre-auth boot path without changing what the screens do.
-const CATALOG_DEPS={getCategoriesMap:()=>categoriesMap,getMenuItemsMap:()=>menuItemsMap,getOptionGroupsMap:()=>optionGroupsMap,optionsReady:()=>ogLoaded,getAvailability:()=>availability,getCats,getMenuItems,getEffectiveOptionIds,isAvail,isStaffLoggedIn:()=>staffLoggedIn,showDeletePopup,renderMenuSection,renderOrderSection,invalidateCatalogCache:()=>subscriptionHub.invalidateMasterCache()};
+const CATALOG_DEPS={getCategoriesMap:()=>categoriesMap,getMenuItemsMap:()=>menuItemsMap,getOptionGroupsMap:()=>optionGroupsMap,optionsReady:()=>ogLoaded,getAvailability:()=>availability,getCats,getMenuItems,getEffectiveOptionIds,isAvail,isStaffLoggedIn:()=>staffLoggedIn,showDeletePopup,invalidateCatalogCache:()=>subscriptionHub.invalidateMasterCache()};
 let catalogAdmin=null;
 function withCatalog(fn){if(catalogAdmin){fn(catalogAdmin);return;}import('./catalog-admin.mjs').then(function(m){if(!catalogAdmin)catalogAdmin=m.createCatalogAdmin(CATALOG_DEPS);fn(catalogAdmin);}).catch(function(){});}
 function renderCategoryManager(){withCatalog(function(c){c.renderCategoryManager();});}
@@ -218,51 +151,20 @@ setTimeout(()=>document.getElementById('fbSync').style.display='none',4000);
 
 function getCats(){return Object.values(categoriesMap).sort((a,b)=>(a.order||0)-(b.order||0));}
 function getCatLabel(id){const c=categoriesMap[id];return c?c.icon+' '+c.label:id;}
+function isAvail(name){return availability[name]!==false;}
 function getCatIcon(id){const c=categoriesMap[id];return c?c.icon:'☕';}
 function getMenuItems(){return Object.entries(menuItemsMap).map(([k,v])=>({...v,key:k}));}
-function isAvail(name){return availability[name]!==false;}
-function isDrink(cat){return DRINK_CATS.includes(cat);}
 function formatPrice(item){if(item.priceM&&item.priceL)return'S ₱'+item.priceS+' · M ₱'+item.priceM+' · L ₱'+item.priceL;return'₱'+item.priceS;}
 
-function seedTabsFromDefaults(){
-  const cats=DEFAULT_CATS;
-  const mrow=document.getElementById('menuTabsRow');
-  const orow=document.getElementById('orderTabsRow');
-  const sel=document.getElementById('newItemCat');
-  if(mrow)mrow.innerHTML=cats.map(c=>'<button class="tab-btn'+(c.id==='coffee'?' active':'')+'" data-cat="'+c.id+'">'+c.icon+' '+c.label+'</button>').join('');
-  if(orow)orow.innerHTML=cats.map(c=>'<button class="otab" data-cat="'+c.id+'">'+c.icon+' '+c.label+'</button>').join('');
-  if(sel)sel.innerHTML=cats.map(c=>'<option value="'+c.id+'">'+c.icon+' '+c.label+'</option>').join('');
-  attachTabListeners();
-}
-seedTabsFromDefaults();
-
-function attachTabListeners(){
-  document.querySelectorAll('#menuTabsRow .tab-btn').forEach(btn=>{
-    btn.onclick=function(){filterMenu(this.dataset.cat,this);};
-  });
-  document.querySelectorAll('#orderTabsRow .otab').forEach(btn=>{
-    btn.onclick=function(){filterOrder(this.dataset.cat,this);};
-  });
-}
-
-function rebuildTabs(){
-  const cats=getCats();
-  const mrow=document.getElementById('menuTabsRow');
-  const orow=document.getElementById('orderTabsRow');
-  const sel=document.getElementById('newItemCat');
-  if(mrow){mrow.innerHTML=cats.map(c=>'<button class="tab-btn'+(menuFilter===c.id?' active':'')+'" data-cat="'+c.id+'">'+c.icon+' '+c.label+'</button>').join('');}
-  if(orow){orow.innerHTML=cats.map(c=>'<button class="otab'+(orderFilter===c.id?' active':'')+'" data-cat="'+c.id+'">'+c.icon+' '+c.label+'</button>').join('');}
-  if(sel){const prev=sel.value;sel.innerHTML=cats.map(c=>'<option value="'+c.id+'">'+c.icon+' '+c.label+'</option>').join('');if(prev&&cats.find(c=>c.id===prev))sel.value=prev;}
-  attachTabListeners();
+/* The category picker of the Add item form. */
+function renderCategoryOptions(cats){
+  const sel=document.getElementById('newItemCat');if(!sel)return;
+  const prev=sel.value;sel.innerHTML=cats.map(c=>'<option value="'+c.id+'">'+c.icon+' '+c.label+'</option>').join('');if(prev&&cats.find(c=>c.id===prev))sel.value=prev;
 }
 
 subscriptionHub.subscribe('categories',snap=>{
-  const saved=snap.val();
-  if(saved){categoriesMap=saved;}
-  else{const seed={};DEFAULT_CATS.forEach(c=>{seed[c.id]=c;});set(categoriesRef,seed);categoriesMap=seed;}
-  rebuildTabs();
-  renderMenuSection();
-  renderOrderSection();
+  categoriesMap=snap.val()||{};
+  renderCategoryOptions(getCats());
   if(adminLoggedIn){renderAvailabilityAdmin();renderCategoryManager();}
 });
 
@@ -283,13 +185,7 @@ function migrateItemOptions(){
 }
 subscriptionHub.subscribe('optionGroups',snap=>{
   ogLoaded=true;
-  var d=snap.val()||{};
-  if(Object.keys(d).length){optionGroupsMap=d;}
-  else if(!optSeedStarted){
-    optSeedStarted=true;
-    optionGroupsMap=DEFAULT_OPTION_GROUPS;
-    set(optionGroupsRef,DEFAULT_OPTION_GROUPS).catch(function(){});
-  }
+  optionGroupsMap=snap.val()||{};
   migrateItemOptions();
   if(adminLoggedIn){renderOptionManager();renderAvailabilityAdmin();}
   renderNewItemOptionChecklist();
@@ -307,67 +203,8 @@ subscriptionHub.subscribe('posSettings',snap=>{
 });
 
 subscriptionHub.subscribe('menuItems',snap=>{
-  const saved=snap.val();
-  if(saved){menuItemsMap=saved;}
-  else{
-    const seed={};
-    const defaultMenu=[
-      {cat:'coffee',name:'Espresso Tonic',desc:'Bright espresso over tonic water with a citrus kick.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Americano',desc:'Bold espresso rounded out with water.',priceS:155,priceM:165,priceL:175},
-      {cat:'coffee',name:'Cafe Latte',desc:'Smooth espresso paired with milk for a creamy, balanced finish.',priceS:175,priceM:185,priceL:195},
-      {cat:'coffee',name:'Cappuccino',desc:'Espresso with milk and light, creamy cold foam.',priceS:185,priceM:195,priceL:205},
-      {cat:'coffee',name:'French Vanilla',desc:'Espresso with french vanilla flavor, milk, and condensed milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Caramel Macchiato',desc:'Layers of espresso, vanilla, and caramel.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Spanish Latte',desc:'Rich and creamy blend of espresso, milk and sweet condensed milk.',priceS:195,priceM:205,priceL:215},
-      {cat:'coffee',name:'Sea Salt Caramel Latte',desc:'Sweet and salty caramel espresso.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Sea Salt Latte',desc:'Rich, velvety coffee with bold, creamy and subtly salty notes.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Nougat',desc:'Espresso with coconut and toffee nut notes.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'White Chocolate Mocha',desc:'Smooth espresso with sweet white chocolate and milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Mocha',desc:'Classic dark chocolate and espresso with milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Banana Oat Latte',desc:'Creamy oat milk latte with espresso and banana sweetness.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Raspberry Oat Latte',desc:'Oat milk latte with espresso and fresh raspberry notes.',priceS:205,priceM:215,priceL:225},
-      {cat:'coffee',name:'Cinnamon Oat Latte',desc:'Cinnamon spice blended with espresso and oat milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'noncaf',name:'White Chocolate',desc:'White chocolate with milk and condensed milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'noncaf',name:'Dark Chocolate',desc:'Rich dark chocolate with milk and condensed milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'noncaf',name:'Banana Oat',desc:'Oat milk and banana flavor, sweetened with condensed milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'noncaf',name:'Raspberry Oat',desc:'Oat milk with raspberry flavor, sweetened with condensed milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'noncaf',name:'Cinnamon Oat',desc:'Oat milk infused with cinnamon and condensed milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'noncaf',name:'Matcha Latte',desc:'Matcha with milk, sweetened with condensed milk.',priceS:205,priceM:215,priceL:225},
-      {cat:'frappe',name:'Caramel Frappe',desc:'Espresso blended with caramel, topped with whipped cream.',priceS:205,priceM:215,priceL:225},
-      {cat:'frappe',name:'Java Chip',desc:'Espresso and dark chocolate blended with chocolate chips.',priceS:205,priceM:215,priceL:225},
-      {cat:'frappe',name:'Toffee Nut Frappe',desc:'Espresso infused with toffee nut, blended smooth.',priceS:195,priceM:205,priceL:215},
-      {cat:'frappe',name:'Caramel Cream Frappe',desc:'Espresso blended with caramel and vanilla.',priceS:205,priceM:215,priceL:225},
-      {cat:'frappe',name:'White Mocha Frappe',desc:'Espresso blended with creamy white chocolate.',priceS:205,priceM:215,priceL:225},
-      {cat:'frappe',name:'Dark Mocha Frappe',desc:'Espresso blended with rich dark chocolate.',priceS:205,priceM:215,priceL:225},
-      {cat:'frappe',name:'Butterscotch Frappe',desc:'Espresso blended with butterscotch.',priceS:195,priceM:205,priceL:215},
-      {cat:'frappe',name:'Cappuccino Frappe',desc:'Espresso and milk blended to a smooth icy finish.',priceS:195,priceM:205,priceL:215},
-      {cat:'nonfrappe',name:'Vanilla Frappe',desc:'Ice blended vanilla and milk, topped with whipped cream.',priceS:175,priceM:185,priceL:195},
-      {cat:'nonfrappe',name:'Matcha Cream Frappe',desc:'Ice blended matcha with milk, topped with whipped cream.',priceS:205,priceM:215,priceL:225},
-      {cat:'nonfrappe',name:'Nougat Frappe',desc:'Ice blended coconut and toffee nut, topped with whipped cream.',priceS:205,priceM:215,priceL:225},
-      {cat:'nonfrappe',name:'Dark Chocolate Frappe',desc:'Ice blended rich dark chocolate, topped with whipped cream.',priceS:205,priceM:215,priceL:225},
-      {cat:'nonfrappe',name:'Strawberry Cream Frappe',desc:'Ice blended strawberry with cream, topped with whipped cream.',priceS:205,priceM:215,priceL:225},
-      {cat:'nonfrappe',name:'Strawberry Frappe',desc:'Ice blended strawberry, topped with whipped cream.',priceS:205,priceM:215,priceL:225},
-      {cat:'soda',name:'Tahitian Lime',desc:'Tahitian Lime soda-based refresher topped with dried lemon.',priceS:195,priceM:205,priceL:215},
-      {cat:'soda',name:'Pink Guava',desc:'Guava soda-based refresher topped with dried lemon.',priceS:205,priceM:215,priceL:225},
-      {cat:'soda',name:'Peach Black Tea',desc:'Peach & Black Tea soda-based refresher.',priceS:205,priceM:215,priceL:225},
-      {cat:'soda',name:'Lychee',desc:'Lychee soda-based refresher topped with dried lemon.',priceS:205,priceM:215,priceL:225},
-      {cat:'soda',name:'Raspberry Soda',desc:'Raspberry soda-based refresher topped with dried lemon.',priceS:205,priceM:215,priceL:225},
-      {cat:'soda',name:'Passionfruit',desc:'Passionfruit soda-based refresher topped with dried lemon.',priceS:205,priceM:215,priceL:225},
-      {cat:'pastry',name:'Buttered Croissant',desc:'Classic buttered croissant.',priceS:95},
-      {cat:'pastry',name:'Croffle',desc:'Buttery croissant pressed in a waffle.',priceS:135},
-      {cat:'pastry',name:'Matcha Croffle',desc:'Croissant waffle topped with whipped cream and matcha.',priceS:195},
-      {cat:'pastry',name:'Biscoff Croffle',desc:'Croissant waffle topped with Biscoff spread.',priceS:195},
-      {cat:'pastry',name:'Dark Chocolate Croffle',desc:'Croissant waffle topped with dark chocolate.',priceS:195},
-      {cat:'pastry',name:'White Chocolate Croffle',desc:'Croissant waffle topped with white chocolate.',priceS:195},
-      {cat:'pastry',name:'Pain Au Chocolat',desc:'Croissant filled with chocolate.',priceS:105},
-      {cat:'pastry',name:'Cinnamon Roll',desc:'Flaky cinnamon roll topped with cinnamon cream cheese sauce.',priceS:155}
-    ];
-    defaultMenu.forEach((item,i)=>{seed['item_'+String(i).padStart(3,'0')]=item;});
-    set(menuRef,seed);menuItemsMap=seed;
-  }
+  menuItemsMap=snap.val()||{};
   migrateItemOptions();
-  renderMenuSection();
-  renderOrderSection();
   if(adminLoggedIn){renderAvailabilityAdmin();renderOptionManager();}
   if(staffLoggedIn)renderStaffMenu();
 });
@@ -415,7 +252,6 @@ window.ackNewOrders=function(){
   var ob=document.getElementById('tabBtnOrders');if(ob)ob.click();
   var ad=document.getElementById('adminDash');if(ad)ad.scrollIntoView({behavior:'smooth'});
 };
-function checkMyReadyOrders(){return customerOrderTracker.checkReady();}
 (function(){var un=function(){try{if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==='suspended')audioCtx.resume();}catch(e){}document.removeEventListener('touchstart',un);document.removeEventListener('click',un);};document.addEventListener('touchstart',un,{passive:true});document.addEventListener('click',un);})();
 subscriptionHub.subscribe('activeOrders',snap=>{
   var previousOrders=adminOrdersMap;
@@ -431,35 +267,20 @@ subscriptionHub.subscribe('activeOrders',snap=>{
   }
   if(fresh.length){notifyNewOrders(fresh);if(window.AccazaTelemetry)fresh.forEach(function(o){window.AccazaTelemetry.metric('realtime_order_arrival',Math.max(0,now-o.timestamp),true);});}
   if(adminLoggedIn||staffLoggedIn){var ot=document.getElementById('tab-orders'),dt=document.getElementById('tab-dashboard'),ct=document.getElementById('tab-appcustomers');if(ot&&ot.style.display!=='none')patchOrderCards(previousOrders,adminOrdersMap);if(dt&&dt.style.display!=='none')renderDashboard();if(ct&&ct.style.display!=='none')renderAppCustomers();}
-  updateStats();renderCustomerOrders();checkMyReadyOrders();
+  updateStats();
 });
-subscriptionHub.subscribe('orders',snap=>{overviewOrdersMap=snap.val()||{};overviewOrdersLoaded=true;if(dashboardAllowed()){var dt=document.getElementById('tab-dashboard');if(dt&&dt.style.display!=='none')renderDashboard();}});
-subscriptionHub.subscribe('archivedOrders',snap=>{archivedOrdersMap=snap.val()||{};archivedOrdersLoaded=true;if(dashboardAllowed())renderDashboard();if(adminLoggedIn||staffLoggedIn)renderAppCustomers();var _ap=document.getElementById('archivePanel');if(_ap&&_ap.style.display!=='none'){try{renderArchive();}catch(e){}}});
+subscriptionHub.subscribe('orders',snap=>{overviewOrdersMap=snap.val()||{};if(dashboardAllowed()){var dt=document.getElementById('tab-dashboard');if(dt&&dt.style.display!=='none')renderDashboard();}});
+subscriptionHub.subscribe('archivedOrders',snap=>{archivedOrdersMap=snap.val()||{};if(dashboardAllowed())renderDashboard();if(adminLoggedIn||staffLoggedIn)renderAppCustomers();var _ap=document.getElementById('archivePanel');if(_ap&&_ap.style.display!=='none'){try{renderArchive();}catch(e){}}});
 subscriptionHub.subscribe('feedbacks',snap=>{feedbacksMap=snap.val()||{};if(adminLoggedIn||staffLoggedIn)renderComments();});
 subscriptionHub.subscribe('reviews',snap=>{
-  const saved=snap.val();
-  if(saved){reviewsMap=saved;}
-  else{
-    const seed={
-      'rev_001':{name:'Maria Theresa & Quinn Isabella Margaux',stars:5,date:'June 2, 2026',text:'Accaza Coffee House is a hidden gem right along the roadside near SM Dasmariñas — easy to find whether you\'re commuting or driving. Inside, it\'s surprisingly spacious with a calm, serene atmosphere that\'s rare among today\'s cramped cafés.\n\nThe coffee is outstanding, with well-crafted flavors from bold to smooth. But what truly sets Accaza apart is how perfectly it serves both students and professionals — it\'s a productive sanctuary where you can focus, study, or work in peace.\n\nHighly recommended for anyone looking for great coffee and a place to get things done. ☕✨'},
-      'rev_002':{name:'Molina Page',stars:5,date:'June 2026',text:'The coffee was absolutely delightful — perfectly brewed, rich in flavor, and made with genuine care. Every sip spoke to your passion and quality.\n\nBeyond the coffee, your staff made the visit truly special. From the warm greeting to the attentive service, everyone made me feel genuinely valued. It\'s rare to find a team so professional yet so kind and approachable.'},
-      'rev_003':{name:'Camilla Andrea',stars:5,date:'April 6, 2026 · via Facebook',text:'Nasa may highway ang coffee shop, ngunit nakakubli ang ganda nitong hindi mo mamamalas kung hindi sasadyain. Mukha siyang maliit sa labas, subalit malaki ang espasyo pagpasok, na tila napunta ka na sa ibang lugar.\n\nGusto ko mang ipagdamot ang lugar para patuloy akong makatambay nang matiwasay, subalit tingin ko\'y kasalanan ito sa mga mahilig sa kape (at sa may-ari rin) kung hindi ito maibabahagi sa iba.'},
-      'rev_004':{name:'Cess Borja',stars:5,date:'July 2025',text:'"10/10 would recommend!! we will surely come back 🤌"'}
-    };
-    set(reviewsRef,seed);reviewsMap=seed;
-  }
-  renderPublicReviews();
+  reviewsMap=snap.val()||{};
   if(adminLoggedIn||staffLoggedIn)renderAdminReviews();
 });
-subscriptionHub.subscribe('availability',snap=>{const s=snap.val();if(s)Object.keys(s).forEach(k=>availability[k]=s[k]);renderMenuSection();renderOrderSection();if(adminLoggedIn)renderAvailabilityAdmin();});
+subscriptionHub.subscribe('availability',snap=>{const s=snap.val();if(s)Object.keys(s).forEach(k=>availability[k]=s[k]);if(adminLoggedIn)renderAvailabilityAdmin();});
 // The link picker lives in payment-account-links.mjs to keep this bundle inside its byte budget.
 subscriptionHub.subscribe('payment',snap=>{
   const p=snap.val();if(!p)return;
   paymentAccountLinks.render(p);
-  if(p.gcashNum)document.getElementById('gcashNum').textContent=p.gcashNum;
-  if(p.gcashName)document.getElementById('gcashName').textContent=p.gcashName;
-  if(p.bdoNum)document.getElementById('bankNum').textContent=p.bdoNum;
-  if(p.ubNum)document.getElementById('bankNum2').textContent=p.ubNum;
   if(p.gcashNum)document.getElementById('editGcashNum').value=p.gcashNum;
   if(p.gcashName)document.getElementById('editGcashName').value=p.gcashName;
   if(p.bdoNum)document.getElementById('editBdoNum').value=p.bdoNum;
@@ -471,267 +292,17 @@ subscriptionHub.subscribe('payment',snap=>{
   setChk('chkMaya',p.mayaEnabled!==false);
   setChk('chkBank3',p.bank3Enabled!==false);
   setChk('chkBank4',p.bank4Enabled!==false);
-  var bdoRow=document.getElementById('bdoRow');
-  var ubRow=document.getElementById('ubRow');
-  if(bdoRow)bdoRow.style.display=p.bdoEnabled!==false?'block':'none';
-  if(ubRow)ubRow.style.display=p.ubEnabled!==false?'block':'none';
-  var qrGcash=document.getElementById('qrGcash');
-  var qrBdo=document.getElementById('qrBdo');
-  var qrSection=document.getElementById('qrSection');
-  if(qrGcash)qrGcash.style.display=p.gcashEnabled!==false?'block':'none';
-  if(qrBdo)qrBdo.style.display=p.bdoEnabled!==false?'block':'none';
-  if(qrSection)qrSection.style.display=(p.gcashEnabled!==false||p.bdoEnabled!==false)?'block':'none';
   ['Gcash','Bdo','Ub','Maya','Bank3','Bank4'].forEach(function(k){
     var note=document.getElementById('chk'+k+'Note');
     var chk=document.getElementById('chk'+k);
     if(note&&chk)note.style.display=chk.checked?'none':'block';
   });
-  var gcashBtn=document.getElementById('btnGcash');
-  if(gcashBtn)gcashBtn.style.display=p.gcashEnabled!==false?'':'none';
-  var bankBtn=document.getElementById('btnBank');
-  if(bankBtn)bankBtn.style.display=(p.bdoEnabled!==false||p.ubEnabled!==false||p.bank3Enabled!==false||p.bank4Enabled!==false)?'':'none';
-  (function(){
-    var gcashOk=p.gcashEnabled!==false;
-    var mayaOk=!!(p.mayaNum&&p.mayaEnabled!==false);
-    var bankOk=(p.bdoEnabled!==false||p.ubEnabled!==false||p.bank3Enabled!==false||p.bank4Enabled!==false);
-    var needSwitch=(paymentType==='gcash'&&!gcashOk)||(paymentType==='maya'&&!mayaOk)||(paymentType==='bank'&&!bankOk);
-    if(needSwitch){
-      var first=gcashOk?'gcash':mayaOk?'maya':bankOk?'bank':null;
-      if(first)setPayment(first);
-    }
-  })();
-  var mayaBtn=document.getElementById('btnMaya');
-  if(p.mayaNum){document.getElementById('mayaNum').textContent=p.mayaNum;
-    if(p.mayaName)document.getElementById('mayaName').textContent=p.mayaName;
-    if(document.getElementById('editMayaNum'))document.getElementById('editMayaNum').value=p.mayaNum;
-    if(document.getElementById('editMayaName'))document.getElementById('editMayaName').value=p.mayaName||'';
-    if(mayaBtn)mayaBtn.style.display=(p.mayaEnabled!==false)?'':'';
-  }else{if(mayaBtn)mayaBtn.style.display='none';}
-  if(mayaBtn&&p.mayaNum)mayaBtn.style.display=(p.mayaEnabled!==false)?'':'none';
-  var b3row=document.getElementById('bank3Row');
-  if(p.bank3Num){
-    document.getElementById('bank3Num').textContent=p.bank3Num;
-    document.getElementById('bank3AccName').textContent=p.bank3Name||'ACCAZA';
-    if(p.bank3Label){document.getElementById('bank3LabelDisp').textContent=p.bank3Label+' Account';}
-    if(document.getElementById('editBank3Label'))document.getElementById('editBank3Label').value=p.bank3Label||'';
-    if(document.getElementById('editBank3Num'))document.getElementById('editBank3Num').value=p.bank3Num;
-    if(document.getElementById('editBank3Name'))document.getElementById('editBank3Name').value=p.bank3Name||'';
-    if(b3row)b3row.style.display=p.bank3Enabled!==false?'block':'none';
-  }else{if(b3row)b3row.style.display='none';}
-  var b4row=document.getElementById('bank4Row');
-  if(p.bank4Num){
-    document.getElementById('bank4Num').textContent=p.bank4Num;
-    document.getElementById('bank4AccName').textContent=p.bank4Name||'ACCAZA';
-    if(p.bank4Label){document.getElementById('bank4LabelDisp').textContent=p.bank4Label+' Account';}
-    if(document.getElementById('editBank4Label'))document.getElementById('editBank4Label').value=p.bank4Label||'';
-    if(document.getElementById('editBank4Num'))document.getElementById('editBank4Num').value=p.bank4Num;
-    if(document.getElementById('editBank4Name'))document.getElementById('editBank4Name').value=p.bank4Name||'';
-    if(b4row)b4row.style.display=p.bank4Enabled!==false?'block':'none';
-  }else{if(b4row)b4row.style.display='none';}
+  const field=(id,value)=>{const el=document.getElementById(id);if(el)el.value=value;};
+  if(p.mayaNum){field('editMayaNum',p.mayaNum);field('editMayaName',p.mayaName||'');}
+  if(p.bank3Num){field('editBank3Label',p.bank3Label||'');field('editBank3Num',p.bank3Num);field('editBank3Name',p.bank3Name||'');}
+  if(p.bank4Num){field('editBank4Label',p.bank4Label||'');field('editBank4Num',p.bank4Num);field('editBank4Name',p.bank4Name||'');}
 });
 
-document.getElementById('btnAddToCart').addEventListener('click',function(){addCustomizedToCart();});
-
-window.filterMenu=function(cat,btn){
-  menuFilter=cat;
-  document.querySelectorAll('#menuTabsRow .tab-btn').forEach(b=>b.classList.remove('active'));
-  if(btn)btn.classList.add('active');
-  renderMenuSection();
-};
-window.filterOrder=function(cat,btn){
-  orderFilter=cat;
-  document.querySelectorAll('#orderTabsRow .otab').forEach(b=>b.classList.remove('active'));
-  if(btn)btn.classList.add('active');
-  renderOrderSection();
-};
-
-window.goToOrderItem=function(cat,key){
-  const btn=document.querySelector('#orderTabsRow .otab[data-cat="'+cat+'"]');
-  filterOrder(cat,btn);
-  const row=document.querySelector('#orderItemList .item-row[data-itemkey="'+key+'"]');
-  if(row){row.scrollIntoView({behavior:'smooth',block:'center'});row.classList.add('item-glow');setTimeout(function(){row.classList.remove('item-glow');},2400);}
-  else{const sec=document.getElementById('order');if(sec)sec.scrollIntoView({behavior:'smooth'});}
-};
-
-function renderMenuSection(){
-  const el=document.getElementById('menuGrid');if(!el)return;
-  if(!menuFilter){el.innerHTML='';return;}
-  const items=getMenuItems().filter(i=>i.cat===menuFilter).sort((a,b)=>(a.order||0)-(b.order||0));
-  if(!items.length){el.innerHTML='<div style="grid-column:1/-1;text-align:center;padding:3rem;color:rgba(224,212,198,0.5);"><p style="font-size:2rem;">'+getCatIcon(menuFilter)+'</p><p style="margin-top:0.5rem;">No items yet.</p></div>';return;}
-  el.innerHTML=items.map(function(i){
-    const ok=isAvail(i.name);
-    const imgHtml=i.img?'<img loading="lazy" decoding="async" src="'+i.img+'" class="menu-card-img" style="'+(ok?'':'opacity:0.5;')+'" onerror="this.style.display=\'none\'"/>'
-      :'<div class="menu-card-img-placeholder">'+getCatIcon(i.cat)+'</div>';
-    const priceHtml=i.priceM&&i.priceL
-      ?'<span class="price-badge">S ₱'+i.priceS+'</span><span class="price-badge">M ₱'+i.priceM+'</span><span class="price-badge">L ₱'+i.priceL+'</span>'
-      :i.priceL&&i.labelS&&i.labelL
-      ?'<span class="price-badge">'+(i.labelS||'Opt 1')+' ₱'+i.priceS+'</span><span class="price-badge">'+(i.labelL||'Opt 2')+' ₱'+i.priceL+'</span>'
-      :'<span class="price-single">₱'+i.priceS+'</span>';
-    return'<div class="menu-card'+(ok?' clickable':'')+'"'+(ok?' data-goorder="'+i.key+'" data-gocat="'+i.cat+'"':'')+'>'+imgHtml+'<div class="menu-card-body"><span class="cat-tag">'+getCatLabel(i.cat)+'</span><h4 style="'+(ok?'':'text-decoration:line-through;opacity:0.6;')+'">'+i.name+'</h4><p class="desc">'+(i.desc||'')+'</p><div class="price-row">'+priceHtml+'</div><span class="avail-badge '+(ok?'avail-yes':'avail-no')+'">'+(ok?'✅ Available':'❌ Unavailable')+'</span>'+(ok?'<span class="tap-hint">🛒 Tap to order</span>':'')+'</div></div>';
-  }).join('');
-  el.querySelectorAll('.menu-card[data-goorder]').forEach(function(card){card.addEventListener('click',function(){goToOrderItem(this.dataset.gocat,this.dataset.goorder);});});
-}
-
-function renderOrderSection(){
-  const el=document.getElementById('orderItemList');if(!el)return;
-  if(!orderFilter){el.innerHTML='<div class="order-empty-state"><span class="big-icon">☕</span><h3>What are you craving today?</h3><p>Choose a category above to explore our handcrafted drinks and pastries.</p></div>';return;}
-  const items=getMenuItems().filter(i=>i.cat===orderFilter).sort((a,b)=>(a.order||0)-(b.order||0));
-  if(!items.length){el.innerHTML='<div class="order-empty-state"><span class="big-icon">'+getCatIcon(orderFilter)+'</span><h3>No items yet.</h3></div>';return;}
-  el.innerHTML=items.map(function(i){
-    const ok=isAvail(i.name);
-    const cartQty=Object.values(cart).filter(c=>c.name===i.name||c.name.startsWith(i.name+' (')).reduce((s,c)=>s+c.qty,0);
-    const imgHtml=i.img?'<img loading="lazy" decoding="async" src="'+i.img+'" class="item-row-img" onerror="this.style.display=\'none\'"/>'
-      :'<div class="item-row-img-placeholder">'+getCatIcon(i.cat)+'</div>';
-    return'<div class="item-row" data-itemkey="'+i.key+'" style="'+(ok?'':'opacity:0.45;pointer-events:none;')+'">'
-      +imgHtml
-      +'<div class="item-row-info"><h5 style="'+(ok?'':'text-decoration:line-through;')+'">'+i.name+'</h5>'
-      +'<span class="item-cat">'+(ok?getCatLabel(i.cat):'Not Available')+'</span>'
-      +'<span class="item-prices">'+formatPrice(i)+'</span></div>'
-      +'<div class="item-row-right">'
-      +(cartQty>0?'<span style="font-size:0.78rem;font-weight:600;color:var(--bl);background:rgba(176,141,87,0.1);padding:0.2rem 0.5rem;border-radius:999px;">'+cartQty+' in cart</span>':'')
-      +'<button class="qty-btn" style="background:var(--bd);color:#fff;border-color:var(--bd);" data-key="'+i.key+'">+</button>'
-      +'</div></div>';
-  }).join('');
-  el.querySelectorAll('.qty-btn[data-key]').forEach(function(btn){
-    btn.addEventListener('click',function(){openCustomize(this.dataset.key);});
-  });
-}
-
-window.openCustomize=function(itemKey){
-  const itemData=menuItemsMap[itemKey];if(!itemData)return;
-  custItem={...itemData,key:itemKey};
-  custSize=null;custSel={};custQty=1;
-  document.getElementById('custItemName').textContent=custItem.name;
-  const imgWrap=document.getElementById('custItemImgWrap');
-  imgWrap.innerHTML=custItem.img?'<img src="'+custItem.img+'" style="width:100%;height:160px;object-fit:cover;" onerror="this.style.display=\'none\'"/>'
-    :'<div class="customize-img-placeholder">'+getCatIcon(custItem.cat)+'</div>';
-  let html='';
-  if(custItem.labelS&&custItem.labelL&&custItem.priceL){
-    html+='<div class="cust-section"><div class="cust-section-title">Serving Size <span class="cust-badge cust-badge-required">Required</span></div><div class="cust-options">'
-      +'<label class="cust-option" data-action="size" data-val="S" data-price="'+custItem.priceS+'"><input type="radio" name="custSize"/><span class="cust-option-label">'+(custItem.labelS||'Option 1')+'</span><span class="cust-option-price">₱'+custItem.priceS+'</span></label>'
-      +'<label class="cust-option" data-action="size" data-val="L" data-price="'+custItem.priceL+'"><input type="radio" name="custSize"/><span class="cust-option-label">'+(custItem.labelL||'Option 2')+'</span><span class="cust-option-price">₱'+custItem.priceL+'</span></label>'
-      +'</div></div>';
-  } else if(custItem.priceM&&custItem.priceL){
-    html+='<div class="cust-section"><div class="cust-section-title">Serving Size <span class="cust-badge cust-badge-required">Required</span></div><div class="cust-options">'
-      +'<label class="cust-option" data-action="size" data-val="S" data-price="'+custItem.priceS+'"><input type="radio" name="custSize"/><span class="cust-option-label">Small</span><span class="cust-option-price">₱'+custItem.priceS+'</span></label>'
-      +'<label class="cust-option" data-action="size" data-val="M" data-price="'+custItem.priceM+'"><input type="radio" name="custSize"/><span class="cust-option-label">Medium</span><span class="cust-option-price">₱'+custItem.priceM+'</span></label>'
-      +'<label class="cust-option" data-action="size" data-val="L" data-price="'+custItem.priceL+'"><input type="radio" name="custSize"/><span class="cust-option-label">Large</span><span class="cust-option-price">₱'+custItem.priceL+'</span></label>'
-      +'</div></div>';
-  }
-  var itemGroups=getItemOptionGroups(custItem);
-  itemGroups.forEach(function(g){
-    var isMulti=g.type==='multi';
-    var req=!isMulti&&g.required!==false;
-    html+='<div class="cust-section"><div class="cust-section-title">'+escHtml(g.name)+' <span class="cust-badge '+(req?'cust-badge-required':'cust-badge-optional')+'">'+(req?'Required':'Optional')+'</span></div><div class="cust-options">'
-      +(g.choices||[]).map(function(c,ci){
-        var pp=parseInt(c.price)||0;
-        return '<label class="cust-option" data-action="'+(isMulti?'optcheck':'optradio')+'" data-group="'+g.id+'" data-idx="'+ci+'"><input type="'+(isMulti?'checkbox':'radio')+'" name="og_'+g.id+'"/><span class="cust-option-label">'+escHtml(c.label)+'</span><span class="cust-option-price">'+(pp>0?'+₱'+pp:'Free')+'</span></label>';
-      }).join('')
-      +'</div></div>';
-  });
-  html+='<div class="cust-section"><div class="cust-section-title">Quantity</div><div class="cust-qty"><button class="cust-qty-btn" id="custQtyMinus">−</button><span class="cust-qty-num" id="custQtyNum">1</span><button class="cust-qty-btn" id="custQtyPlus">+</button></div></div>';
-  const body=document.getElementById('custBody');
-  body.innerHTML=html;
-  body.onclick=function(e){
-    const opt=e.target.closest('.cust-option');if(!opt)return;
-    const action=opt.dataset.action;
-    if(action==='size'){custSize=opt.dataset.val;custItem._selectedPrice=parseInt(opt.dataset.price);opt.closest('.cust-options').querySelectorAll('.cust-option').forEach(o=>o.classList.remove('selected'));opt.classList.add('selected');opt.querySelector('input').checked=true;}
-    else if(action==='optradio'){
-      var g=optionGroupsMap[opt.dataset.group];if(!g)return;
-      var c=(g.choices||[])[parseInt(opt.dataset.idx)];if(!c)return;
-      custSel[opt.dataset.group]={label:c.label,price:parseInt(c.price)||0};
-      opt.closest('.cust-options').querySelectorAll('.cust-option').forEach(o=>o.classList.remove('selected'));
-      opt.classList.add('selected');opt.querySelector('input').checked=true;
-    }
-    else if(action==='optcheck'){
-      var g2=optionGroupsMap[opt.dataset.group];if(!g2)return;
-      var c2=(g2.choices||[])[parseInt(opt.dataset.idx)];if(!c2)return;
-      var chk=opt.querySelector('input');
-      var arr=custSel[opt.dataset.group]||[];
-      var ix=arr.findIndex(function(x){return x.label===c2.label;});
-      if(chk.checked){if(ix===-1)arr.push({label:c2.label,price:parseInt(c2.price)||0});}
-      else{if(ix>-1)arr.splice(ix,1);}
-      custSel[opt.dataset.group]=arr;
-      opt.classList.toggle('selected',chk.checked);
-    }
-    updateCustTotal();
-  };
-    document.getElementById('custQtyMinus').addEventListener('click',function(){custQty=Math.max(1,custQty-1);document.getElementById('custQtyNum').textContent=custQty;updateCustTotal();});
-  document.getElementById('custQtyPlus').addEventListener('click',function(){custQty++;document.getElementById('custQtyNum').textContent=custQty;updateCustTotal();});
-  updateCustTotal();
-  document.getElementById('customizePopup').classList.add('show');
-};
-
-function calcCustUnitTotal(){
-  var t=custItem._selectedPrice||custItem.priceS||0;
-  Object.keys(custSel).forEach(function(gid){
-    var v=custSel[gid];if(!v)return;
-    if(Array.isArray(v)){v.forEach(function(c){t+=c.price||0;});}
-    else{t+=v.price||0;}
-  });
-  return t;
-}
-function updateCustTotal(){document.getElementById('custTotalDisplay').textContent='₱'+(calcCustUnitTotal()*custQty).toLocaleString();}
-
-function addCustomizedToCart(){
-  const item=custItem;if(!item)return;
-  if(item.priceM&&item.priceL&&!custSize){alert('Please select a size.');return;}
-  if(item.labelS&&item.labelL&&item.priceL&&!custSize){alert('Please select a serving option.');return;}
-  var itemGroups=getItemOptionGroups(item);
-  for(var gi=0;gi<itemGroups.length;gi++){
-    var gg=itemGroups[gi];
-    if(gg.type!=='multi'&&gg.required!==false&&!custSel[gg.id]){alert('Please select: '+gg.name);return;}
-  }
-  const unit=calcCustUnitTotal();
-  const sizeLabel=custSize?' ('+custSize+')':'';
-  const details=[];
-  itemGroups.forEach(function(gg){
-    var v=custSel[gg.id];if(!v)return;
-    if(Array.isArray(v)){v.forEach(function(c){details.push('+'+c.label);});}
-    else{details.push(v.label);}
-  });
-  const cartKey=Date.now()+'_'+Math.random().toString(36).substr(2,5);
-  var _optLabels=[];itemGroups.forEach(function(gg){var v=custSel[gg.id];if(!v)return;if(Array.isArray(v)){v.forEach(function(c){_optLabels.push(c.label);});}else{_optLabels.push(v.label);}});
-  cart[cartKey]={name:item.name+sizeLabel,details:details.join(', '),qty:custQty,unitTotal:unit,cat:item.cat,itemKey:item.key,size:custSize||null,optLabels:_optLabels};
-  closeCustomize();updateCartDisplay();renderOrderSection();
-  setTimeout(function(){const cb=document.querySelector('.cart-box');if(cb){cb.style.transition='box-shadow 0.3s';cb.style.boxShadow='0 0 0 3px rgba(176,141,87,0.5)';setTimeout(()=>cb.style.boxShadow='none',1000);}},400);
-}
-window.closeCustomize=function(){document.getElementById('customizePopup').classList.remove('show');custItem=null;};
-
-function updateCartDisplay(){
-  const box=document.getElementById('cartItems'),tot=document.getElementById('cartTotal');
-  const keys=Object.keys(cart);
-  if(!keys.length){box.innerHTML='<p style="color:var(--tl);font-size:0.85rem;">No items added yet.</p>';tot.style.display='none';var _cb0=document.getElementById('cartCheckoutBtn');if(_cb0)_cb0.style.display='none';return;}
-  let total=0;
-  box.innerHTML=keys.map(function(k){
-    const item=cart[k],line=item.qty*item.unitTotal;total+=line;
-    return'<div style="border-bottom:1px solid var(--cd);padding:0.5rem 0;">'
-      +'<div style="display:flex;justify-content:space-between;align-items:flex-start;">'
-      +'<div style="flex:1;"><div style="font-size:0.85rem;color:var(--bd);font-weight:500;">'+item.name+'</div>'
-      +(item.details?'<div style="font-size:0.72rem;color:var(--tl);">'+item.details+'</div>':'')
-      +'<div style="font-size:0.75rem;color:var(--tl);">₱'+item.unitTotal.toLocaleString()+' each</div></div>'
-      +'<div style="display:flex;align-items:center;gap:0.4rem;margin-left:0.5rem;">'
-      +'<button data-cartkey="'+k+'" data-delta="-1" style="width:24px;height:24px;border-radius:50%;border:1px solid var(--cd);background:var(--cr);font-size:0.9rem;cursor:pointer;color:var(--bd);">−</button>'
-      +'<span style="font-size:0.85rem;font-weight:500;min-width:18px;text-align:center;">'+item.qty+'</span>'
-      +'<button data-cartkey="'+k+'" data-delta="1" style="width:24px;height:24px;border-radius:50%;border:1px solid var(--cd);background:var(--cr);font-size:0.9rem;cursor:pointer;color:var(--bd);">+</button>'
-      +'<span style="font-size:0.85rem;font-weight:500;color:var(--bl);min-width:50px;text-align:right;">₱'+line.toLocaleString()+'</span>'
-      +'</div></div></div>';
-  }).join('');
-  box.querySelectorAll('button[data-cartkey]').forEach(function(btn){
-    btn.addEventListener('click',function(e){if(e&&e.stopPropagation)e.stopPropagation();
-      const k=this.dataset.cartkey,d=parseInt(this.dataset.delta);
-      if(!cart[k])return;cart[k].qty=Math.max(0,cart[k].qty+d);
-      if(cart[k].qty===0)delete cart[k];
-      updateCartDisplay();renderOrderSection();
-    });
-  });
-  document.getElementById('totalAmt').textContent='₱'+total.toLocaleString();
-  tot.style.display='flex';
-  var _cb1=document.getElementById('cartCheckoutBtn');if(_cb1)_cb1.style.display='block';
-}
-
-window.goToCheckout=function(e){if(e&&e.stopPropagation)e.stopPropagation();if(!Object.keys(cart).length)return;var f=document.querySelector('.form-box');if(f)f.scrollIntoView({behavior:'smooth',block:'start'});};
-window.setType=function(t){orderType=t;document.getElementById('btnPickup').classList.toggle('active',t==='pickup');document.getElementById('btnDelivery').classList.toggle('active',t==='delivery');document.getElementById('deliveryField').style.display=t==='delivery'?'block':'none';};
 window.showProof=function(src){var m=document.getElementById('proofModal');var im=document.getElementById('proofModalImg');if(im)im.src=src;if(m)m.style.display='flex';};
 window.showStoredProof=async function(orderId,button){
   var old=button?button.textContent:'';if(button){button.disabled=true;button.textContent='Loading proof…';}
@@ -739,22 +310,9 @@ window.showStoredProof=async function(orderId,button){
   catch(e){try{if(window.AccazaTelemetry)window.AccazaTelemetry.error('proof_access');}catch(_e){}alert('Could not load payment proof: '+((e&&e.message)||e));}
   finally{if(button){button.disabled=false;button.textContent=old||'📎 View payment proof';}}
 };
-window.setPayment=function(p){paymentType=p;
-  document.getElementById('btnGcash').classList.toggle('active',p==='gcash');
-  document.getElementById('btnBank').classList.toggle('active',p==='bank');
-  var mayaBtn=document.getElementById('btnMaya');
-  if(mayaBtn)mayaBtn.classList.toggle('active',p==='maya');
-  document.getElementById('gcashInfo').style.display=p==='gcash'?'block':'none';
-  document.getElementById('mayaInfo').style.display=p==='maya'?'block':'none';
-  document.getElementById('bankInfo').style.display=p==='bank'?'block':'none';
-};
-window.setContact=function(type){contactMethod=type;['Whatsapp','Viber','Sms','Call','Email'].forEach(function(t){const el=document.getElementById('btn'+t);if(el)el.classList.toggle('active',t.toLowerCase()===type);});const ph={whatsapp:'Enter your WhatsApp number',viber:'Enter your Viber number',sms:'Enter your phone number for SMS',call:'Enter your phone number',email:'Enter your email address'};document.getElementById('custContact').placeholder=ph[type]||'Enter your contact';};
-window.previewProof=function(input){if(!input.files||!input.files[0])return;const r=new FileReader();r.onload=function(e){document.getElementById('proofImg').src=e.target.result;document.getElementById('proofFileName').textContent=input.files[0].name;document.getElementById('uploadPlaceholder').style.display='none';document.getElementById('uploadPreview').style.display='block';document.getElementById('uploadBox').style.borderColor='#2d9e5f';};r.readAsDataURL(input.files[0]);};
-window.removeProof=function(e){e.stopPropagation();document.getElementById('paymentProof').value='';document.getElementById('proofImg').src='';document.getElementById('uploadPlaceholder').style.display='block';document.getElementById('uploadPreview').style.display='none';document.getElementById('uploadBox').style.borderColor='var(--cd)';};
 
 const customerRegistry=createCustomerRegistry({subscriptionHub:subscriptionHub,getOrders:function(){return adminOrdersMap;},getArchivedOrders:function(){return archivedOrdersMap;},escape:escHtml,isPortalActive:function(){return adminLoggedIn||staffLoggedIn;}});
 const renderAppCustomers=customerRegistry.renderAppCustomers;
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',appCustomerSession.init);else appCustomerSession.init();
 // Confirmation messages. Only the customer site defined this, so every Admin and POS toast was silent.
 window.accazaToast=function(message,type){
   var wrap=document.getElementById('toastWrap');
@@ -784,33 +342,6 @@ window.notifyCustomer=function(oid){
   else if(intl){go('https://wa.me/'+intl+'?text='+enc,true);t('Opening WhatsApp \u2014 message copied','ok');}
   else{t('Message copied to clipboard','ok');}
 };
-// Audit A-14 (4 Nov 2026): Admin no longer has its own checkout. The old copy priced the order in
-// the browser and wrote /orders directly; orders are now server-only, and customers order on the
-// website, which uses the server's createOnlineOrder (server pricing, proof, invoice, projections).
-window.placeOrder=async function(){alert('Orders are placed on the Accaza website or rung up in POS.');};
-window.resetOrder=function(){if(!Object.keys(cart).length&&!document.getElementById('custName').value){alert('Your order is already empty!');return;}if(confirm('Reset your order?')){cart={};updateCartDisplay();renderOrderSection();document.getElementById('custName').value='';document.getElementById('custPhone').value='';document.getElementById('custNotes').value='';setType('pickup');(function(){var gBtn=document.getElementById('btnGcash');var mBtn=document.getElementById('btnMaya');var bBtn=document.getElementById('btnBank');var first=gBtn&&gBtn.style.display!=='none'?'gcash':mBtn&&mBtn.style.display!=='none'?'maya':'bank';setPayment(first);})();document.getElementById('orderConfirm').style.display='none';document.querySelector('.btn-place-order').disabled=false;document.querySelector('.btn-place-order').style.opacity='1';}};
-
-function renderCustomerOrders(){return customerOrderTracker.render();}
-
-window.submitContact=async function(){
-  const name=document.getElementById('conName').value.trim(),contact=document.getElementById('conContact').value.trim(),subject=document.getElementById('conSubject').value.trim(),message=document.getElementById('conMessage').value.trim();
-  if(!name||!message){alert('Please fill in name and message.');return;}
-  const body=(subject?('['+subject+'] '):'')+message;
-  if(body.length>800){alert('Message is too long (max 800 characters). Please shorten it.');return;}
-  try{await push(feedbacksRef,{name,contact,type:'Contact',message:body,status:'Unread',date:new Date().toLocaleDateString('en-PH',{year:'numeric',month:'long',day:'numeric'}),timestamp:Date.now()});
-    document.getElementById('conName').value='';document.getElementById('conContact').value='';document.getElementById('conSubject').value='';document.getElementById('conMessage').value='';
-    document.getElementById('conConfirm').style.display='block';setTimeout(function(){document.getElementById('conConfirm').style.display='none';},6000);
-  }catch(e){alert('Could not send your message: '+((e&&e.message)||e));}
-};
-window.updateFbCounter=function(){const len=document.getElementById('fbMessage').value.length;const c=document.getElementById('fbCounter');c.textContent=len+' / 800';c.style.color=len>=720?'#ff8080':len>=560?'#f39c12':'rgba(224,212,198,0.5)';};
-window.submitFeedback=async function(){
-  const name=document.getElementById('fbName').value.trim(),message=document.getElementById('fbMessage').value.trim(),type=document.getElementById('fbType').value;
-  if(!name||!message){alert('Please enter your name and message.');return;}
-  try{await push(feedbacksRef,{name,contact:document.getElementById('fbContact').value.trim(),type,message,status:'Unread',date:new Date().toLocaleDateString('en-PH',{year:'numeric',month:'long',day:'numeric'}),timestamp:Date.now()});
-  document.getElementById('fbName').value='';document.getElementById('fbContact').value='';document.getElementById('fbMessage').value='';document.getElementById('fbCounter').textContent='0 / 800';
-  const msgs={Complaint:'🙏 Thank you for letting us know. We sincerely apologize and will look into this right away.',Suggestion:'💡 Thank you for your suggestion!',Compliment:"❤️ Oh, this made our day! Thank you so much. ☕🐻",Other:'💛 Thank you for reaching out!'};
-  document.getElementById('fbConfirmMsg').textContent=msgs[type]||msgs.Other;document.getElementById('fbConfirm').style.display='block';setTimeout(function(){document.getElementById('fbConfirm').style.display='none';},6000);}catch(e){alert('Error: '+e.message);}
-};
 
 function updateStats(){const orders=Object.values(adminOrdersMap),active=orders.filter(o=>o.status!=='Received');document.getElementById('statOrders').textContent=active.length;document.getElementById('statPending').textContent=active.filter(o=>o.status==='Pending').length;document.getElementById('statReservations').textContent=Object.keys(reservationManager.getReservations()).length;document.getElementById('statRevenue').textContent='₱'+active.filter(o=>o.status!=='Rejected').reduce((s,o)=>s+(o.total||0),0).toLocaleString();}
 
@@ -838,40 +369,10 @@ window.changeAdminPassword=async function(){
   catch(e){var bad=e&&(e.code==='auth/invalid-credential'||e.code==='auth/wrong-password');showMsg(bad?'Current password is incorrect.':'Password could not be updated. Please try again.',false);}
 };
 
-
-function renderPublicReviews(){
-  var el=document.getElementById('publicReviewsContainer');if(!el)return;
-  var entries=Object.entries(reviewsMap);
-  if(!entries.length){el.innerHTML='<p style="text-align:center;color:var(--tl);padding:2rem;">No reviews yet.</p>';return;}
-  function stars(n){return'⭐'.repeat(Math.max(1,Math.min(5,parseInt(n)||5)));}
-  function card(r,featured){
-    var initials=escHtml((r.name||'?').split(' ').map(function(w){return w[0];}).join('').substring(0,2).toUpperCase());
-    return'<div class="review-card"'+(featured?' style="margin-bottom:1.25rem;"':'')+'>'+
-      '<div class="review-stars">'+stars(r.stars)+'</div>'+
-      (r.title?'<p style="font-weight:600;color:var(--bd);margin-bottom:0.75rem;font-size:0.95rem;">'+escHtml(r.title)+'</p>':'')+
-      '<p class="review-text">'+escHtml(r.text).replace(/\n/g,'<br>')+'</p>'+
-      '<div class="review-author"><div class="review-avatar">'+initials+'</div>'+
-      '<div><div class="review-name">'+escHtml(r.name)+'</div>'+
-      '<div class="review-date">'+escHtml(r.date)+'</div></div></div></div>';
-  }
-  var html2='';
-  if(entries.length===1){
-    html2=card(entries[0][1],true);
-  }else{
-    html2=card(entries[0][1],true);
-    html2+='<div class="reviews-grid">';
-    for(var i=1;i<entries.length;i++)html2+=card(entries[i][1],false);
-    html2+='</div>';
-  }
-  el.innerHTML=html2;
-}
-
-
 if(window.AccazaAdminPeriods)window.AccazaAdminPeriods.setWaiter(function(){var scope=subscriptionHub.stats().activeScope,paths=scope==='saleshistory'?['orders','archivedOrders','financialMovements']:['orders'];return subscriptionHub.whenReady(paths);});
 function renderDashboard(){
   if(!dashboardAllowed()||subscriptionHub.stats().activeScope!=='dashboard'){overviewInsights.stop();return;}
   function _rows(map){return Object.entries(map||{}).map(function(pair){var o=pair[1];return o&&o.id?o:Object.assign({_overviewKey:pair[0]},o||{});});}
-  function _mergedMap(snapshot,live){return Object.assign({},snapshot||{},live||{});}
   const active=_rows(adminOrdersMap);
   const historyOrders=_rows(overviewOrdersMap);
   const archived=_rows(archivedOrdersMap);
@@ -1005,7 +506,6 @@ window.openAdmin=function(){document.getElementById('loginOverlay').classList.ad
 window.closeAdmin=function(){document.getElementById('loginOverlay').classList.remove('show');document.getElementById('loginErr').style.display='none';document.getElementById('adminPass').value='';};
 
 window.selectLoginRole=function(role){
-  currentLoginRole=role;
   document.getElementById('loginForm').style.display='block';
   var aBtn=document.getElementById('roleAdminBtn'),sBtn=document.getElementById('roleStaffBtn');
   aBtn.style.background=role==='admin'?'var(--bd)':'#fff';
@@ -1133,7 +633,7 @@ async function loginSuccess(role,username,uid,serverRole,profile){
   if(role==='admin')workspaceShell.update('dashboard');
 }
 
-installPortalAuth({subscriptionHub:subscriptionHub,onAuthorized:loginSuccess,openLogin:window.openAdmin,onSignedOut:function(){if(window.__closeSourceJournal)window.__closeSourceJournal();if(window.__accazaPayablesDeactivate)window.__accazaPayablesDeactivate();adminLoggedIn=false;superAdminLoggedIn=false;staffLoggedIn=false;staffDashboardAllowed=false;currentStaffPerms=null;staffPermissionsReady=false;currentUser=null;currentLoginRole=null;window.__posShift=null;if(window.__refreshWorkspaceStatus)window.__refreshWorkspaceStatus();}});
+installPortalAuth({subscriptionHub:subscriptionHub,onAuthorized:loginSuccess,openLogin:window.openAdmin,onSignedOut:function(){if(window.__closeSourceJournal)window.__closeSourceJournal();if(window.__accazaPayablesDeactivate)window.__accazaPayablesDeactivate();adminLoggedIn=false;superAdminLoggedIn=false;staffLoggedIn=false;staffDashboardAllowed=false;currentStaffPerms=null;staffPermissionsReady=false;currentUser=null;window.__posShift=null;if(window.__refreshWorkspaceStatus)window.__refreshWorkspaceStatus();}});
 const workspaceShell=installWorkspaceShell({currentUser:function(){return currentUser;},subscriptionHub:subscriptionHub});
 // Admin screens that moved to Finance Books. Opening one here would hide every Admin tab and
 // leave a blank page, so they open the matching Books page instead.
@@ -1178,48 +678,10 @@ window.showTabGroup=function(g,btn){
   if(!row.querySelector('.admin-tab.active')){ var first=null; row.querySelectorAll('.admin-tab').forEach(function(b){ if(!first && b.style.display!=='none') first=b; }); if(first)first.click(); }
 };
 
-const botReplies=[
-  {keys:['hour','open','close','time','schedule'],reply:'🕐 <strong>Open 24 hours, 7 days a week</strong>. ☕'},
-  {keys:['location','address','where','find'],reply:"📍 <strong>Saratoga Avenue, La Mediterranea Subdivision, Governor's Drive, Dasmariñas, Cavite</strong>. Near SM Dasmariñas! 😊"},
-  {keys:['gcash','pay','payment','bank','bdo'],reply:'💳 We accept <strong>GCash, BDO, and UnionBank</strong>. GCash: <strong>0927 692 4831</strong> (ACCAZA).'},
-  {keys:['delivery','deliver'],reply:'🛵 We deliver within <strong>Dasmariñas, Cavite</strong> only. Outside? Try <strong>🟠 foodpanda</strong> or <strong>🟢 GrabFood</strong>.'},
-  {keys:['menu','food','drink','coffee','frappe','pastry'],reply:'🍽️ We serve <strong>Coffee, Non-Coffee, Iced Blended, Soda Refreshers, and Pastries</strong>. Check our menu above! ☕'},
-  {keys:['reserve','reservation','book','table'],reply:'📅 Use our <strong>Reservations section</strong> — pick a date, time slot, and fill in your details. Our staff will confirm! 😊'},
-  {keys:['wifi','internet'],reply:'📶 Yes, we have free WiFi! Ask our staff for the password. 😊'},
-  {keys:['price','cost','how much'],reply:'💰 Prices start from <strong>₱95 for pastries</strong> and <strong>₱155 for coffee</strong>. Check our menu! ☕'},
-  {keys:['parking','park'],reply:'🚗 Yes, we have free parking! 😊'},
-  {keys:['fresco','outdoor'],reply:'🌿 Yes, we have al fresco seating! 😊'},
-  {keys:['hello','hi','hey','kumusta'],reply:'Hello! 👋 Welcome to <strong>Accaza Coffee House</strong>! How can I help you today? ☕'},
-  {keys:['thank','thanks','salamat'],reply:"You're very welcome! 😊 See you at Accaza! ☕🐻"},
-  {keys:['sms','text'],reply:'📩 You can reach us via SMS at <strong>0927 692 4831</strong>. 😊'},
-];
-function getBotReply(msg){const l=msg.toLowerCase();for(const r of botReplies){if(r.keys.some(k=>l.includes(k)))return r.reply;}return null;}
-function addBotMsg(text){const m=document.getElementById('chatMessages'),d=document.createElement('div');d.className='chat-msg bot';d.innerHTML=text;m.appendChild(d);m.scrollTop=m.scrollHeight;}
-function addUserMsg(text){const m=document.getElementById('chatMessages'),d=document.createElement('div');d.className='chat-msg user';d.textContent=text;m.appendChild(d);m.scrollTop=m.scrollHeight;}
-function showContactOptions(msg){
-  const encoded=encodeURIComponent('Hi Accaza Coffee! I have a question: '+msg);
-  const d=document.createElement('div');d.className='chat-msg bot';
-  d.innerHTML='<p style="margin-bottom:0.6rem;">🤔 Sorry, I\'m not sure about that! Reach us directly:</p>'
-    +'<div style="display:flex;flex-direction:column;gap:0.4rem;margin-bottom:0.75rem;">'
-    +'<a href="https://wa.me/'+CAFE_PHONE+'?text='+encoded+'" target="_blank" rel="noopener noreferrer" style="background:#25D366;color:#fff;border:none;border-radius:6px;padding:0.5rem 0.75rem;font-size:0.78rem;text-decoration:none;display:block;">💬 WhatsApp</a>'
-    +'<a href="viber://chat?number=%2B'+CAFE_PHONE+'&text='+encoded+'" style="background:#7360f2;color:#fff;border:none;border-radius:6px;padding:0.5rem 0.75rem;font-size:0.78rem;text-decoration:none;display:block;">📱 Viber</a>'
-    +'<a href="sms:+'+CAFE_PHONE+'?body='+encoded+'" style="background:#44523f;color:#fff;border:none;border-radius:6px;padding:0.5rem 0.75rem;font-size:0.78rem;text-decoration:none;display:block;">📩 SMS</a>'
-    +'<a href="mailto:'+CAFE_EMAIL+'?subject=Customer Inquiry&body='+encoded+'" style="background:#b08d57;color:#fff;border:none;border-radius:6px;padding:0.5rem 0.75rem;font-size:0.78rem;text-decoration:none;display:block;">📧 Email</a>'
-    +'</div><p style="font-size:0.72rem;color:#79806f;border-top:1px solid #cdbda7;padding-top:0.5rem;">📱 WhatsApp, Viber & SMS work best on mobile. On desktop? Use Email.</p>';
-  document.getElementById('chatMessages').appendChild(d);document.getElementById('chatMessages').scrollTop=document.getElementById('chatMessages').scrollHeight;
-}
-window.toggleChat=function(){chatOpen=!chatOpen;document.getElementById('chatWindow').classList.toggle('open',chatOpen);document.getElementById('chatNotif').style.display='none';if(chatOpen&&!chatStarted){chatStarted=true;setTimeout(function(){addBotMsg("👋 Hi! Welcome to <strong>Accaza Coffee House</strong>! Ask me about our hours, menu, delivery, reservations, and more! ☕");},400);}};
-window.sendChat=function(){const input=document.getElementById('chatInput'),msg=input.value.trim();if(!msg)return;input.value='';addUserMsg(msg);const typing=document.createElement('div');typing.className='chat-msg bot';typing.id='typing';typing.innerHTML='<span style="letter-spacing:2px;">•••</span>';document.getElementById('chatMessages').appendChild(typing);document.getElementById('chatMessages').scrollTop=document.getElementById('chatMessages').scrollHeight;setTimeout(function(){const t=document.getElementById('typing');if(t)t.remove();const reply=getBotReply(msg);if(reply)addBotMsg(reply);else showContactOptions(msg);},900);};
-window.quickMsg=function(msg){document.getElementById('chatInput').value=msg;sendChat();};
-setTimeout(function(){if(!chatOpen)document.getElementById('chatNotif').style.display='block';},3000);
-
-renderCustomerCalendar();
-renderCustomerOrders();
 const nmKey=new Date(Date.now()+28800000).toISOString().slice(0,10);
 const archFrom=document.getElementById('archiveFrom'),archTo=document.getElementById('archiveTo');
 if(archFrom)archFrom.value=nmKey.slice(0,7)+'-01';
 if(archTo)archTo.value=nmKey;
-setTimeout(function(){if(Object.keys(menuItemsMap).length)renderMenuSection();},1000);
 window.setPricingType = function(type) {
   var sized = document.getElementById('priceSizedFields');
   var two   = document.getElementById('priceTwoFields');
@@ -1234,34 +696,6 @@ window.setPricingType = function(type) {
   else if (type === 'flat') { flat.style.display = 'block'; }
   else { sized.style.display = 'grid'; }
 };
-(function(){
-  var GALLERY = ["assets/img/gallery/gallery-01.webp", "assets/img/gallery/gallery-02.webp", "assets/img/gallery/gallery-03.webp", "assets/img/gallery/gallery-04.webp", "assets/img/gallery/gallery-05.webp", "assets/img/gallery/gallery-06.webp", "assets/img/gallery/gallery-07.webp", "assets/img/gallery/gallery-08.webp", "assets/img/gallery/gallery-09.webp", "assets/img/gallery/gallery-10.webp", "assets/img/gallery/gallery-11.webp"];
-  var current = 0;
-  function show(idx) {
-    current = (idx + GALLERY.length) % GALLERY.length;
-    var img = document.getElementById('lightbox-img');
-    img.src = GALLERY[current];
-    document.getElementById('lightbox-counter').textContent = (current + 1) + ' / ' + GALLERY.length;
-  }
-  window.openLightbox = function(idx) {
-    show(idx);
-    var lb = document.getElementById('lightbox');
-    lb.classList.add('open');
-    document.body.style.overflow = 'hidden';
-  };
-  window.closeLightbox = function() {
-    document.getElementById('lightbox').classList.remove('open');
-    document.body.style.overflow = '';
-  };
-  window.shiftLightbox = function(dir) { show(current + dir); };
-  document.addEventListener('keydown', function(e) {
-    var lb = document.getElementById('lightbox');
-    if (!lb || !lb.classList.contains('open')) return;
-    if (e.key === 'Escape')     closeLightbox();
-    if (e.key === 'ArrowLeft')  shiftLightbox(-1);
-    if (e.key === 'ArrowRight') shiftLightbox(1);
-  });
-})();
 window.toggleNav = function() {
   var nl = document.querySelector('.nav-links');
   var hb = document.getElementById('hamburgerBtn');
