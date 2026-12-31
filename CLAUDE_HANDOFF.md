@@ -161,6 +161,8 @@ New direct electronic receipts post to the configured bank or wallet when the sa
 - POS PINs are convenience controls, not trusted financial authorization.
 - Customer ownership uses Firebase UID; customers cannot read another customer's owned order/profile.
 
+Limited accounts (31 Dec 2026): Cloud Functions run as `accaza-functions@<project>` (`setGlobalOptions` in `00-bootstrap-notifications.js`), which holds only the database, Firestore, login, push, trigger, file and named-secret rights in `tools/access/setup-functions-account.ps1`. A function that starts using a new Google service or secret needs its right added there and the script run, before it is deployed; otherwise it fails with a permission error. GitHub deploys as `accaza-deployer`, which has no stored key: Google accepts only this repository's `deploy-functions.yml` running from `main` (`tools/access/setup-deployer.ps1`). Renaming that workflow or the branch breaks deployment until the sign-in rule is changed. To go back quickly, remove the `setGlobalOptions` line and deploy, or move one function with `gcloud run services update <name> --service-account 315522485228-compute@developer.gserviceaccount.com`.
+
 ## Firebase data ownership
 
 Key nodes and authority boundaries:

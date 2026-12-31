@@ -9,9 +9,15 @@ const DatabaseTriggers = require("firebase-functions/v2/database");
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {defineSecret} = require("firebase-functions/params");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
+const {setGlobalOptions} = require("firebase-functions/v2/options");
 const {initializeApp, getApp} = require("firebase-admin/app");
 const {getAuth: getAdminAuth} = require("firebase-admin/auth");
 const {getDatabase} = require("firebase-admin/database");
+// Every function runs as the limited account from tools/access/setup-functions-account.ps1, not as the default
+// compute account, which holds Editor on the whole project. The Firebase CLI sets GCLOUD_PROJECT, so UAT and production
+// each use their own. Write the full address: the CLI passes the short "name@" form unexpanded to secrets and schedules
+// and the deployment fails. A new Google service needs its right added in that script first.
+setGlobalOptions({serviceAccount: `accaza-functions@${process.env.GCLOUD_PROJECT}.iam.gserviceaccount.com`});
 // Cold-start cost control (31 Oct 2026): Firestore, Messaging and Storage add roughly half of the
 // module load time every function instance pays on start-up, and Cloud Run bills that time. Only
 // the historical archive, Accaza AI, payment-proof and notification functions use them, so each
