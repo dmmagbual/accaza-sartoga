@@ -25,10 +25,10 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     environment: production
-    # Both deploy steps can now retry once after a transient Cloud Functions API error.
-    # The previous 25 minutes left no headroom for that, and a timeout kill in the middle
-    # of a deploy is worse than a longer wait.
-    timeout-minutes: 35
+    # Both deploy steps can retry after a transient Cloud Functions API error, and functions left on
+    # their previous version are redeployed in batches (about 90 seconds each). A timeout kill in
+    # the middle of a deploy is worse than a longer wait.
+    timeout-minutes: 75
     steps:
       - name: Check out repo
         uses: actions/checkout@v5
@@ -173,16 +173,39 @@ jobs:
       # function's runtime configuration, and functions/.env.accaza-sartoga is git-ignored so
       # it does not exist on this runner. The real lever is the committed default in
       # src/functions/00-app-check-flags.js - see APP_CHECK_ENFORCEMENT_RUNBOOK.md section 1.
+      #
+      # A function whose new version fails to start keeps serving the old one, yet the CLI records
+      # the new source hash, so repeating the full deploy skips it and exits 0 (31 Dec 2026: 89 of
+      # 169 functions left on old code behind a green run). So every pass is followed by a check of
+      # what is really serving, and the functions left behind are redeployed by name, which the CLI
+      # never skips. The step passes only when a full deploy exits 0 and no function is left behind.
       - name: Deploy Functions and rules
         run: |
-          set +e
-          firebase deploy --only functions,database,firestore,storage --project accaza-sartoga --non-interactive
-          status=$?
-          set -e
-          if [ "$status" -ne 0 ]; then
-            echo "::warning title=Retry functions and rules deploy::firebase deploy exited ${status}; the usual cause is a Cloud Functions mutation-quota straggler, so waiting 60s then retrying once."
-            sleep 60
+          max_passes=3
+          batch_size=8
+          for ((pass=1; pass<=max_passes; pass++)); do
+            set +e
             firebase deploy --only functions,database,firestore,storage --project accaza-sartoga --non-interactive
-          fi
+            status=$?
+            set -e
+            stragglers="$(node tools/deploy-stragglers.mjs)"
+            if [ "$status" -eq 0 ] && [ -z "$stragglers" ]; then
+              echo "Every function is serving the version from this commit."
+              exit 0
+            fi
+            names=()
+            if [ -n "$stragglers" ]; then mapfile -t names <<< "$stragglers"; fi
+            echo "::warning title=Functions deploy pass ${pass} incomplete::firebase deploy exited ${status}; ${#names[@]} function(s) still serving the previous version: ${names[*]}"
+            if [ "$pass" -eq "$max_passes" ]; then break; fi
+            # Let the per-minute quota window clear before the next burst.
+            sleep 60
+            for ((i=0; i<${#names[@]}; i+=batch_size)); do
+              only="$(printf 'functions:%s,' "${names[@]:i:batch_size}")"
+              firebase deploy --only "${only%,}" --project accaza-sartoga --non-interactive || echo "::warning title=Named redeploy::A batch did not finish; the next pass checks it again."
+              sleep 20
+            done
+          done
+          echo "::error title=Functions deploy incomplete::Some functions are still on the previous version. Re-run this job; do not treat this commit as live."
+          exit 1
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
