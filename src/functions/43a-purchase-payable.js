@@ -1,7 +1,8 @@
 
+let reconcilePurchasePayableCommand; // the same handler, callable by savePurchase
 exports.reconcilePurchasePayable = onCall(
   {region: ORDER_REGION, enforceAppCheck: ENFORCE_APP_CHECK, timeoutSeconds: 60, memory: "256MiB"},
-  async (request) => {
+  reconcilePurchasePayableCommand = async (request) => {
     const db = getDatabase(), actor = await requirePortalPermission(db, request, ["purchases", "payables"]), data = request.data || {};
     const requestedId = financeText(data.invoiceId, 160), requestedRef = financeText(data.invoiceRef, 120);
     // By ID only the invoice is read; a lookup by reference has to compare every invoice.

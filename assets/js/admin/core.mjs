@@ -1,12 +1,12 @@
 import{app,db,auth,callables,ref,set,get,push,update,remove,onValue,onChildAdded,onChildChanged,onChildRemoved,runTransaction,query,orderByChild,equalTo,limitToLast,startAt,endAt,endBefore,loadFirebaseMessaging,sendPasswordResetEmail,updatePassword,reauthenticateWithCredential,EmailAuthProvider}from"./firebase-client.mjs";
-import{createSubscriptionHub}from"./realtime-hub.mjs?v=812";
+import{createSubscriptionHub}from"./realtime-hub.mjs?v=813";
 import{createHistoryPager}from"./history-pager.mjs";
-import{requestManagerApproval}from"./manager-approval.mjs?v=812";
+import{requestManagerApproval}from"./manager-approval.mjs?v=813";
 import{installPortalAuth}from"./portal-auth.mjs";
-import{createOrderAdmin,shouldAlertOrder}from"./admin-orders.mjs?v=812";
+import{createOrderAdmin,shouldAlertOrder}from"./admin-orders.mjs?v=813";
 import{archiveOutcome}from"./order-display.mjs";
-import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=812";
-import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=812";
+import{createOverviewInsights,mergeOverviewOrders}from"./overview-insights.mjs?v=813";
+import{summarizeHistoricalSales,addLiveSales,reconcileCashierSales}from"./historical-sales-summary.mjs?v=813";
 import{createCustomerRegistry}from"./customer-registry.mjs";
 import{createReservationManager}from"./reservations.mjs";
 import{createAppCustomerSession}from"./app-customer-session.mjs";
@@ -72,6 +72,8 @@ window.__accaza={
   db,ref,set,get,update,remove,onValue,runTransaction,query,orderByChild,equalTo,limitToLast,startAt,endAt,endBefore,callables,sendPasswordResetEmail:function(email){return sendPasswordResetEmail(auth,email);},hub:subscriptionHub,readHistoricalOrders,readHistoricalSalesRollup,summarizeHistoricalSales,addLiveSales,reconcileCashierSales,
   subscribe:function(path,callback,opts){return subscriptionHub.subscribe(path,callback,opts);},
   postInventoryMovements:function(movements){return postInventoryMovementsCall({movements:movements});},
+  savePurchase:function(entry){return callables.savePurchase(entry);},
+  saveInternalUsage:function(entry){return callables.saveInternalUsage(entry);},
   ensureInventoryLedger:function(){return ensureInventoryLedgerCall({});},
   validateRecipeDefinition:function(recipe){return validateRecipeDefinitionCall({recipe:recipe});},
   saveSharedChoiceIngredients:function(optionCosts){return callables.saveSharedChoiceIngredients({optionCosts:optionCosts});},

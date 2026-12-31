@@ -104,6 +104,8 @@ export const GATED = {
   "44-reconciliation:repairFinanceDates": "requirePortalPermission",
   "44-reconciliation:auditFinancialControls": "requirePortalPermission",
   "50-inventory:ensureInventoryLedger": "requirePortalPermission",
+  "50aa-stock-entries:savePurchase": "requirePortalPermission",
+  "50aa-stock-entries:saveInternalUsage": "requirePortalPermission",
   "61-historical-archive:readHistoricalOrders": "requirePortalPermission",
   "61-historical-archive:readHistoricalSalesRollup": "requirePortalPermission"
 };

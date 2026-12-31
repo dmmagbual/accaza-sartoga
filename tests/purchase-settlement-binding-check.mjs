@@ -40,7 +40,7 @@ for (const file of ['assets/js/admin/pos.js', 'src/admin/pos/20-purchasing.js'])
   if (!ws.includes("pay:(inv.payMode==='none'||inv.payMode==='pending')?'':")) failures.push('A corrected re-entry of a pending/legacy purchase must ask for a payment option again.');
   const guard = "if(['paid','account','owner_funded','advance'].indexOf(P.pay)<0){alert(";
   const fn = post.slice(post.indexOf('function postPurchases('));
-  const g = fn.indexOf(guard), firstPost = fn.indexOf('postMovements(');
+  const g = fn.indexOf(guard), firstPost = fn.indexOf("saveStockEntry('savePurchase'");
   if (g < 0) failures.push('postPurchases() must refuse a purchase whose payment option is not one of the four allowed.');
   else if (firstPost < 0 || g > firstPost || g > fn.indexOf('purchaseSupplierById(')) failures.push('The payment-option check must run before the supplier check and before any stock movement posts.');
   if (/P\.pay==='pending'/.test(post)) failures.push('postPurchases() must not keep a code path for new "pending" purchases.');

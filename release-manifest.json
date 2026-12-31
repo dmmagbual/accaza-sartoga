@@ -12,10 +12,10 @@
     "productionDomain": "https://accazacoffee.com"
   },
   "builds": {
-    "admin": 812,
+    "admin": 813,
     "books": 168,
     "customer": 109,
-    "serviceWorkerCache": 817
+    "serviceWorkerCache": 818
   },
   "authoritativeFiles": [
     "assets/js/admin/historical-period-store.mjs",
@@ -174,6 +174,7 @@
     "src/functions/44c-purchase-doc-numbers.js",
     "src/functions/50-inventory.js",
     "src/functions/50a-baking.js",
+    "src/functions/50aa-stock-entries.js",
     "src/functions/60-maintenance.js",
     "src/functions/61-historical-archive.js",
     "src/functions/62-accaza-ai.js",
@@ -423,6 +424,8 @@
     "onArchivedOrderInventoryReversal",
     "preservePostedOrderOnDelete",
     "postInventoryMovements",
+    "savePurchase",
+    "saveInternalUsage",
     "ensureInventoryLedger",
     "saveSharedChoiceIngredients",
     "postFinancialCommand",

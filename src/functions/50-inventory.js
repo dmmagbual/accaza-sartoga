@@ -184,7 +184,7 @@ function inventoryAdjustmentOffset(type,movement){
 }
 async function postInventoryMovementToBooks(db, movement, item, actor, context) {
   const type = String(movement && movement.type || "");
-  if (!INVENTORY_BOOK_POSTING_TYPES.has(type)) return;
+  if (!INVENTORY_BOOK_POSTING_TYPES.has(type) || (context && context.nothingPosted)) return;
   const value = Financial.money(movement.totalCost); // signed: negative = stock out
   if (Math.abs(value) < 0.005) return;
   const invCode = inventoryBookAccountCode(item);
@@ -254,8 +254,11 @@ async function prepareInventoryMovement(db, raw) {
   }
   if(type==="usage_reversal"){
     const reversalOf=inventoryKey(raw.reversalOf,"Original inventory movement ID"),[originalInventorySnap,originalFinancialSnap]=await Promise.all([db.ref(`/inventoryMovements/${reversalOf}`).get(),db.ref(`/financialMovements/invmove_${reversalOf}`).get()]),originalInventory=originalInventorySnap.val()||{},originalFinancial=originalFinancialSnap.val();
-    if(originalInventory.sourceType!=="internal-usage"||!originalFinancial||!["inventory_staff_use","inventory_rnd_testing","inventory_waste"].includes(String(originalFinancial.type||"")))throw new HttpsError("failed-precondition","Only a posted internal-usage movement can be reversed through Internal Usage.");
-    postingContext={originalFinancial};
+    // A line worth less than half a centavo never reached Finance Books, so its return has nothing to reverse there.
+    const nothingPosted=originalInventory.sourceType==="internal-usage"&&!originalFinancial&&Math.abs(Number(originalInventory.totalCost)||0)<0.005;
+    if(nothingPosted)postingContext={nothingPosted:true};
+    else if(originalInventory.sourceType!=="internal-usage"||!originalFinancial||!["inventory_staff_use","inventory_rnd_testing","inventory_waste"].includes(String(originalFinancial.type||"")))throw new HttpsError("failed-precondition","Only a posted internal-usage movement can be reversed through Internal Usage.");
+    else postingContext={originalFinancial};
   }
   if (["purchase", "waste", "staff_use", "rnd_testing", "adjustment", "manual_edit", "production", "production_reversal"].includes(type)) {
     const invAcct = String(item.inventoryAccount || ""), costAcct = String(item.costAccount || item.cogsAccount || "");
@@ -467,6 +470,11 @@ exports.postInventoryMovements = onCall(
     const serverOnly = new Set(["opening_balance", "sale_usage", "void_reversal", "refund_reversal", "purchase_reversal", "purchase_quantity_correction", "production", "production_reversal"]);
     if (movements.some((movement) => serverOnly.has(String(movement && movement.type || "")))) {
       throw new HttpsError("permission-denied", "That inventory movement type can only be posted by the server.");
+    }
+    // Purchases and internal usage are saved whole by savePurchase and saveInternalUsage. A page opened
+    // before that change is stopped here, before stock moves, because it can no longer write the record.
+    if (movements.some((movement) => String(movement && movement.type || "") === "purchase" || String(movement && movement.sourceType || "") === "internal-usage" || ["staff_use", "rnd_testing", "usage_reversal"].includes(String(movement && movement.type || "")))) {
+      throw new HttpsError("failed-precondition", "This page is an older version. Press Ctrl + Shift + R to refresh it, then enter this again.", {stockUnchanged: true});
     }
     const actor = await requirePortalUser(db, request);
     if (!["owner", "superadmin", "admin", "manager"].includes(actor.role)) {

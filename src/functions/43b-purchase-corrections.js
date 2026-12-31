@@ -94,6 +94,7 @@ exports.managePurchaseCorrection = onCall(
       await db.ref().update(markWrites); return {invoiceId, result: "receipts_marked", receipts: Object.keys(markWrites).length};
     }
     if (invoice.reversed === true) throw new HttpsError("failed-precondition", "This purchase has already been reversed.");
+    assertPurchasePosted(invoice);
     const now = Date.now(), reason = financeText(data.reason, 300); if (!reason) throw new HttpsError("invalid-argument", "A correction reason is required.");
     if (action === "edit_lines") return await editPurchaseLines(db, actor, invoiceId, invoice, data, reason, now);
     if (action === "amend") return await amendPurchase(db, actor, invoiceId, invoice, data, reason, now);

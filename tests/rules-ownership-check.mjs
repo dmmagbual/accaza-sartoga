@@ -388,18 +388,18 @@ try{
     await assertFails(update(ref(db,'internalUsage/u1'),{cost:1}));
   }
   for(const list of ['menuItems','categories','recipes','payment','posSettings','cfAccounts','inventorySku'])await assertFails(set(ref(owner,list),null));
-  // What the screens do must still work: one multi-path save, its own retry, an expiry edit, a discard, a reversal.
+  // Purchases, receipts and usage are saved by the server only (31 Dec 2026). Expiry edits, discards and opening lots stay on the screens.
   const saved={'purchaseInvoices/new1':{total:50,payableId:'',supplier:'X',date:'2026-12-31',ts:nowTs},'stockReceipts/rcpt_new1_0':{ing:'milk',qty:10,unitCost:5,total:50,invoiceId:'new1',ts:nowTs},'inventoryBatch/bat_new1_0':{masterId:'milk',qtyRecv:10,qtyRemaining:10,unitCost:5,invoiceId:'new1',expiry:''}};
-  await assertSucceeds(update(ref(buyer),saved));
-  await assertSucceeds(update(ref(buyer),saved));
+  for(const db of [buyer,owner]){await assertFails(update(ref(db),saved));for(const [path,row] of Object.entries(saved))await assertFails(set(ref(db,path),row));}
+  await assertSucceeds(set(ref(buyer,'inventoryBatch/bat_opening'),{skuId:'',masterId:'milk',qtyRecv:5,qtyRemaining:5,unitCost:5,source:'opening',lot:'OPENING'}));
+  for(const db of [buyer,owner])await assertFails(get(ref(db,'stockEntryQueue')));
+  await assertFails(set(ref(owner,'stockEntryQueue/x'),{kind:'usage'}));
   await assertSucceeds(update(ref(buyer,'inventoryBatch/b1'),{expiry:'2027-01-31',updatedAt:nowTs}));
   await assertSucceeds(update(ref(buyer,'inventoryBatch/b1'),{closed:true,qtyRemaining:0,closedAt:nowTs,closedReason:'wastage'}));
   await assertFails(update(ref(buyer,'inventoryBatch/b1'),{closed:false}));
-  await assertSucceeds(set(ref(buyer,'internalUsage/u2'),{kind:'staff',label:'Latte',cost:20,ts:nowTs,expenseAccount:'6077',usage:{milk:200},reversed:false}));
-  await assertFails(set(ref(buyer,'internalUsage/u2'),{kind:'staff',label:'Latte',cost:20,ts:nowTs,expenseAccount:'6077',usage:{milk:200},reversed:false}));
+  for(const db of [buyer,owner])await assertFails(set(ref(db,'internalUsage/u2'),{kind:'staff',label:'Latte',cost:20,ts:nowTs,expenseAccount:'6077',usage:{milk:200},reversed:false}));
   await assertSucceeds(get(ref(buyer,'internalUsage/u2')));await assertSucceeds(get(ref(buyer,'purchaseInvoices/new1')));await assertSucceeds(get(ref(buyer,'purchaseInvoices/not_saved')));
-  await assertSucceeds(update(ref(buyer,'internalUsage/u1'),{reversed:true,reversedAt:nowTs,reversalMovementIds:['m1']}));
-  await assertFails(update(ref(buyer,'internalUsage/u1'),{reversed:false}));
+  await assertFails(update(ref(buyer,'internalUsage/u1'),{reversed:true,reversedAt:nowTs,reversalMovementIds:['m1']}));
   await assertSucceeds(set(ref(owner,'categories/tea'),{name:'Tea'}));await assertSucceeds(set(ref(owner,'categories/tea'),null));
   await assertSucceeds(set(ref(owner,'recipes/tea'),{base:[{ing:'milk',qty:1}]}));await assertSucceeds(set(ref(owner,'recipes/tea'),null));
   await assertSucceeds(update(ref(owner,'cfAccounts/bank'),{name:'BDO'}));

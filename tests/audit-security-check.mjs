@@ -81,8 +81,7 @@ for (const [file, pattern] of [['src/admin/pos/11d-stock-adjustments.js', /ts:\{
   const fund = fs.readFileSync('src/admin/register/40-revolving-fund.js', 'utf8'), body = fund.slice(fund.indexOf('function addReplenishment'), fund.indexOf('function voucherReceipt'));
   assert.ok(body.indexOf("'pettyCashReplenishments/'") < body.indexOf("payOuts:po") && /\}\)\.catch\(function\(e\)\{alert\('The replenishment was NOT recorded and no drawer pay-out was posted/.test(body), 'the drawer pay-out waits for the Revolving Fund record');
 }
-assert.match(rules.stockReceipts.$id['.validate'], /newData\.child\('qty'\)\.val\(\) > 0/);
-assert.match(rules.purchaseInvoices.$id['.validate'], /^\(\(!data\.exists\(\) && newData\.exists\(\)\) \|\|.*\) && newData\.child\('total'\)\.isNumber\(\)/, 'every purchase write checks its total');
+for (const list of ['stockReceipts', 'purchaseInvoices', 'internalUsage']) assert.equal(rules[list]['.write'], false, `${list} is written by the server only`);
 const log = fs.readFileSync('src/admin/register/00-bootstrap-payment-controls.js', 'utf8');
 assert.ok(/byUid:\(a\.currentUser&&a\.currentUser\.uid\)/.test(log), 'the POS log stamps the login');
 console.log('PASS: audit security (server-only POS PINs, append-only activity log, validated finance records).');

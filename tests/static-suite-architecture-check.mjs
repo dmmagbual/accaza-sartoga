@@ -218,6 +218,9 @@ const guardDigest=crypto.createHash('sha256').update(guardSource).digest('hex');
 // executable checks stay at 33.
 // 24 Dec 2026: one new guard in 30-server-release requires the deployment and quality workflows to use the
 // same Java version. No existing guard was changed. Guard count goes from 582 to 583; checks stay at 33.
-if(guardDigest!=='1889ce47de8f1b545e666e6aa8bc6fc9eac39b61b92e3d8c08c544793e620877')throw new Error('Static-check guard source changed; review the assertion-level change and update the baseline deliberately');
+// 31 Dec 2026 (purchases and usage saved by the server, Admin 813): the purchase, new-item brand, fixed-asset and
+// internal-usage guards pin the same IDs, accounts and links where they now live, in src/functions/50aa-stock-entries.js,
+// instead of in the browser. No guard was removed or weakened. Guard count stays at 583; checks stay at 33.
+if(guardDigest!=='57a7c918f4a1891f6329d8a8370a61e260f785b78ae189b1265aab7853a91442')throw new Error('Static-check guard source changed; review the assertion-level change and update the baseline deliberately');
 for(const domain of ['syntax','access','release','operations','regressions','finance','summary'])if(!runner.includes(`name:'${domain}'`))throw new Error(`Static-check domain routing missing: ${domain}`);
 console.log('PASS: all 583 static guards and 33 executable checks remain byte-equivalent and routed through bounded domain modules.');
